@@ -1,4 +1,4 @@
-// Modified for Reelshade on 2026-12-24. See CHANGES.md.
+// Modified for Silkfin on 2026-12-24. See CHANGES.md.
 package org.jellyfin.androidtv.ui.playback;
 
 import android.app.Activity;
@@ -180,6 +180,10 @@ public class VideoManager {
 
             @Override
             public void onPlaybackStateChanged(int playbackState) {
+                if (playbackState == Player.STATE_READY && mPlaybackControllerNotifiable instanceof PlaybackController) {
+                    ((PlaybackController) mPlaybackControllerNotifiable).onPausedTracksReady();
+                }
+
                 if (playbackState == Player.STATE_BUFFERING) {
                     Timber.d("Player is buffering");
                 }
@@ -410,6 +414,10 @@ public class VideoManager {
     }
 
     public void setMediaStreamInfo(ApiClient api, StreamInfo streamInfo) {
+        setMediaStreamInfo(api, streamInfo, C.TIME_UNSET);
+    }
+
+    void setMediaStreamInfo(ApiClient api, StreamInfo streamInfo, long startPosition) {
         captionTiming.bind(streamInfo.getItemId());
         String path = streamInfo.getMediaUrl();
         if (path == null) {
@@ -441,7 +449,7 @@ public class VideoManager {
                     .setSubtitleConfigurations(subtitleConfigurations)
                     .build();
 
-            mExoPlayer.setMediaItem(mediaItem);
+            mExoPlayer.setMediaItem(mediaItem, startPosition);
             mExoPlayer.prepare();
         } catch (IllegalStateException e) {
             Timber.e(e, "Unable to set video path.  Probably backing out.");

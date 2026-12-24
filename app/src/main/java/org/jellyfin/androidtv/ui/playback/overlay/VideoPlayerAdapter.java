@@ -1,3 +1,4 @@
+// Modified for Silkfin on 2026-12-24. See CHANGES.md.
 package org.jellyfin.androidtv.ui.playback.overlay;
 
 import androidx.annotation.NonNull;
@@ -6,6 +7,7 @@ import androidx.leanback.media.PlayerAdapter;
 import org.jellyfin.androidtv.auth.repository.UserRepository;
 import org.jellyfin.androidtv.ui.playback.CustomPlaybackOverlayFragment;
 import org.jellyfin.androidtv.ui.playback.PlaybackController;
+import org.jellyfin.androidtv.ui.playback.SubtitleSearchKt;
 import org.jellyfin.androidtv.util.Utils;
 import org.jellyfin.androidtv.util.apiclient.StreamHelper;
 import org.jellyfin.sdk.model.api.ChapterInfo;
@@ -101,7 +103,8 @@ public class VideoPlayerAdapter extends PlayerAdapter {
     }
 
     public boolean hasSubs() {
-        return StreamHelper.getSubtitleStreams(playbackController.getCurrentMediaSource()).size() > 0;
+        return !StreamHelper.getSubtitleStreams(playbackController.getCurrentMediaSource()).isEmpty()
+                || SubtitleSearchKt.canSearchSubtitles(playbackController);
     }
 
     public boolean hasMultiAudio() {

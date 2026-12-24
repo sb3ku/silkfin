@@ -16,6 +16,16 @@ Built on [Jellyfin for Android TV 0.20.2](https://github.com/jellyfin/jellyfin-a
 
 [Explore the gallery and installation guide](https://sb3ku.github.io/silkfin/) · [Release history](CHANGES.md)
 
+## New in 2.2 · Find subtitles during playback
+
+1. Open **Subtitles → Search online** during a movie or episode, even if it has no subtitle tracks.
+2. Choose a language. Your last choice moves to the front of the shortcuts. Look for **File match** first. Results can also show frame rate, SDH, forced subtitles and translation details.
+3. Review the track and select **Download & use**. Jellyfin saves it for everyone who can watch that video. Silkfin tries to switch to it immediately. If needed, reopen the video and select it under **Subtitles**.
+
+**Server setup.** Configure a subtitle provider in Jellyfin. For [Open Subtitles](https://jellyfin.org/docs/general/server/plugins/open-subtitles/), sign in once in the server plugin with your OpenSubtitles.com username and password. Use the username even if you normally sign in with email. There’s no provider login on the TV. Available languages and download limits depend on your provider.
+
+**Who can search?** Jellyfin administrators and users with subtitle management permission can search on the primary version of a movie or episode. Kids mode hides online search. If you set a TV PIN, Silkfin asks for it before downloading.
+
 ## New in 2.1
 
 **2.1.1** fixes history and list loading and improves settings contrast. The companion stays at 2.1.0.

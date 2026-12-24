@@ -1,3 +1,11 @@
+# Silkfin 2.2.0
+
+- Added **Subtitles → Search online** to movie and episode playback. Choose a language and compare exact file matches, frame rates, SDH, forced and translation labels.
+- **Download & use** saves the track in Jellyfin for everyone who can watch the video. Silkfin switches to the new track when it can identify and play it. Otherwise, reopen the video to select it.
+- Search uses Jellyfin’s configured subtitle providers. It requires the primary video version and an administrator or subtitle management permission. Kids mode hides search. A configured TV PIN protects downloads.
+
+For [Open Subtitles](https://jellyfin.org/docs/general/server/plugins/open-subtitles/), sign in once on the server. No provider login is needed on the TV. The optional Seerr companion stays at 2.1.0.
+
 # Silkfin 2.1.1
 
 Fixed a loading error in profile history and lists. Genre and franchise lookups also run off the UI thread. Featured film, accent and spacing settings now use ivory text on charcoal panels. The optional 2.1.0 server plugin is unchanged.

@@ -1,4 +1,4 @@
-// Modified for Reelshade on 2026-12-24. See CHANGES.md.
+// Modified for Silkfin on 2026-12-24. See CHANGES.md.
 package org.jellyfin.androidtv.ui.playback.overlay.action
 
 import android.content.Context
@@ -6,6 +6,8 @@ import org.jellyfin.androidtv.R
 import org.jellyfin.androidtv.ui.playback.PlaybackController
 import org.jellyfin.androidtv.ui.playback.VideoQueueManager
 import org.jellyfin.androidtv.ui.playback.captionAppearanceMenu
+import org.jellyfin.androidtv.ui.playback.canSearchSubtitles
+import org.jellyfin.androidtv.ui.playback.showSubtitleSearch
 import org.jellyfin.androidtv.ui.playback.overlay.CustomPlaybackTransportControlGlue
 import org.jellyfin.androidtv.ui.playback.setSubtitleIndex
 import org.jellyfin.androidtv.ui.playback.timingChoice
@@ -26,6 +28,11 @@ internal class ClosedCaptionsAction(context: Context, glue: CustomPlaybackTransp
 					controller.setSubtitleIndex(-1)
 				}
 			})
+			if (controller.canSearchSubtitles()) {
+				add(PlaybackChoice("Search online", "Find subtitles in another language") {
+					if (controller.currentStreamInfo === source) controller.showSubtitleSearch()
+				})
+			}
 			val tracks = source.mediaSource?.mediaStreams.orEmpty().filter { it.type == MediaStreamType.SUBTITLE }
 			addAll(tracks.trackChoices(active) { index ->
 				if (controller.currentStreamInfo === source) {

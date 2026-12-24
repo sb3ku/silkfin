@@ -1,6 +1,6 @@
 # Silkfin data and privacy
 
-This page describes the Android TV app distributed at [sb3ku/silkfin](https://github.com/sb3ku/silkfin) in versions 2.0.0 and 2.0.1. Updated 24 December 2026.
+This page describes the Android TV app distributed at [sb3ku/silkfin](https://github.com/sb3ku/silkfin) in version 2.2.0. Updated 24 December 2026.
 
 ## Connecting to Jellyfin
 
@@ -15,6 +15,12 @@ Silkfin uses the library and watch history it retrieves from your server to rank
 Home layout, hidden Continue Watching entries, chosen avatars, spoiler settings and motion preferences are local to the TV. Hiding a title keeps the server’s playback position. Marking it watched updates Jellyfin.
 
 The optional PIN is verified locally with an Android Keystore key. Silkfin stores a verifier, failed attempt count, retry time and, in Kids mode, the locked server and profile identifiers. It does not send the PIN to Jellyfin or Seerr. This lock only applies inside Silkfin, and clearing app data removes it along with saved sign-ins. Keep parental restrictions on the Jellyfin account and review Android TV search and recommendations separately.
+
+## Online subtitles
+
+When you choose a language in **Subtitles → Search online**, Silkfin sends the video identifier and language to your Jellyfin server. It remembers the last language you searched for on the TV for this profile. Jellyfin may send the requested language, title, episode details, file name or file hash to its configured subtitle providers. Provider credentials stay on the server. Server and proxy logs may include request URLs with video and subtitle identifiers.
+
+**Download & use** asks Jellyfin to fetch the chosen track from its provider. Anyone who can watch that video can use the saved track. Clearing Silkfin’s local data leaves the subtitle on the server.
 
 ## Diagnostics
 

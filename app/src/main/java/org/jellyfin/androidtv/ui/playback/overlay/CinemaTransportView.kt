@@ -11,6 +11,7 @@ import androidx.compose.ui.platform.ComposeView
 import org.jellyfin.androidtv.preference.UserPreferences
 import org.jellyfin.androidtv.preference.constant.ClockBehavior
 import org.jellyfin.androidtv.ui.playback.PlaybackController
+import org.jellyfin.androidtv.ui.playback.canSearchSubtitles
 import org.jellyfin.androidtv.ui.playback.overlay.TransportButton.*
 import org.jellyfin.androidtv.util.apiclient.StreamHelper
 import org.jellyfin.sdk.model.api.BaseItemDto
@@ -71,7 +72,8 @@ class CinemaTransportView @JvmOverloads constructor(
 			focus = TIMELINE
 		}
 		media = TransportMedia(context, item, source?.id, clock == ClockBehavior.ALWAYS || clock == ClockBehavior.IN_VIDEO,
-			StreamHelper.getSubtitleStreams(source).isNotEmpty(), StreamHelper.getAudioStreams(source).isNotEmpty())
+			StreamHelper.getSubtitleStreams(source).isNotEmpty() || controller.canSearchSubtitles(),
+			StreamHelper.getAudioStreams(source).isNotEmpty())
 		if (focus != TIMELINE && focus != BACK && media?.buttons?.contains(focus) != true) focus = TIMELINE
 		visibility = View.VISIBLE
 		requestFocus()

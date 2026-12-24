@@ -1,4 +1,4 @@
-// Modified for Reelshade on 2026-12-24. See CHANGES.md.
+// Modified for Silkfin on 2026-12-24. See CHANGES.md.
 package org.jellyfin.androidtv.ui.playback;
 
 import static org.koin.java.KoinJavaComponent.get;
@@ -117,6 +117,7 @@ public class PlaybackController implements PlaybackControllerNotifiable {
     private boolean wasSeeking = false;
     long replayUntil = -1;
     private boolean finishedInitialSeek = false;
+    private boolean preparingDownloadedCaption;
 
     private LocalDateTime mCurrentProgramEnd = null;
     private LocalDateTime mCurrentProgramStart = null;
@@ -259,6 +260,12 @@ public class PlaybackController implements PlaybackControllerNotifiable {
     }
 
     public void playerErrorEncountered() {
+        // Normal recovery restarts playback. Never do this behind a paused subtitle picker.
+        if (preparingDownloadedCaption && isPaused()) {
+            stop();
+            if (mFragment != null) Utils.showToast(mFragment.getContext(), R.string.msg_video_playback_error);
+            return;
+        }
         // reset the retry count if it's been more than 30s since previous error
         if (playbackRetries > 0 && Instant.now().toEpochMilli() - lastPlaybackError > 30000) {
             Timber.i("playback stabilized - retry count reset to 0 from %s", playbackRetries);
@@ -514,7 +521,7 @@ public class PlaybackController implements PlaybackControllerNotifiable {
     }
 
     @NonNull
-    private VideoOptions buildExoPlayerOptions(
+    VideoOptions buildExoPlayerOptions(
             @Nullable Integer forcedSubtitleIndex,
             BaseItemDto item) {
         VideoOptions internalOptions = new VideoOptions();
@@ -613,13 +620,28 @@ public class PlaybackController implements PlaybackControllerNotifiable {
         if (mFragment != null) mFragment.closePlayer();
     }
 
+    // Called only after confirming Jellyfin can deliver the new track for this exact version.
+    void reloadCaption(VideoOptions options, StreamInfo response) {
+        boolean paused = isPaused();
+        long position = Math.max(0, mVideoManager.mExoPlayer.getCurrentPosition());
+        stop();
+        mCurrentOptions = options;
+        mCurrentPosition = position;
+        finishedInitialSeek = true;
+        preparingDownloadedCaption = true;
+        mPlaybackState = paused ? PlaybackState.PAUSED : PlaybackState.BUFFERING;
+        updateBurningSubs(response);
+        startItem(getCurrentlyPlayingItem(), position, response);
+    }
+
     private void startItem(BaseItemDto item, long position, StreamInfo response) {
         if (!hasInitializedVideoManager() || !hasFragment()) {
             Timber.w("Error - attempting to play without:%s%s", hasInitializedVideoManager() ? "" : " [videoManager]", hasFragment() ? "" : " [overlay fragment]");
             return;
         }
 
-        mStartPosition = position;
+        final boolean captionReload = preparingDownloadedCaption;
+        mStartPosition = captionReload ? 0 : position;
         mCurrentStreamInfo = response;
         mCurrentOptions.setMediaSourceId(response.getMediaSource().getId());
 
@@ -673,17 +695,29 @@ public class PlaybackController implements PlaybackControllerNotifiable {
         if (mFragment != null) mFragment.updateDisplay();
 
         if (mVideoManager != null) {
-            mVideoManager.setMediaStreamInfo(api.getValue(), response);
+            if (captionReload) {
+                // Starting at the correct offset keeps the paused frame and avoids seek(), which unpauses.
+                mVideoManager.setMediaStreamInfo(api.getValue(), response, position);
+            } else {
+                mVideoManager.setMediaStreamInfo(api.getValue(), response);
+            }
         }
 
         PlaybackControllerHelperKt.applyMediaSegments(this, item, () -> {
+            if (mCurrentStreamInfo != response || mFragment == null) return null;
+            if (captionReload) {
+                // ExoPlayer retains playWhenReady through stop/prepare. Do not schedule another play().
+                reportingHelper.getValue().reportStart(mFragment, PlaybackController.this, item, response, mbPos, isPaused());
+                if (isPaused()) startPauseReportLoop();
+                return null;
+            }
             // Set video start delay
             long videoStartDelay = userPreferences.getValue().get(UserPreferences.Companion.getVideoStartDelay());
             if (videoStartDelay > 0) {
                 mHandler.postDelayed(new Runnable() {
                     @Override
                     public void run() {
-                        if (mVideoManager != null) {
+                        if (mVideoManager != null && mCurrentStreamInfo == response && !isPaused()) {
                             mVideoManager.start();
                         }
                     }
@@ -859,6 +893,7 @@ public class PlaybackController implements PlaybackControllerNotifiable {
     }
 
     private void clearPlaybackSessionOptions() {
+        preparingDownloadedCaption = false;
         mDefaultAudioIndex = -1;
         mSeekPosition = -1;
         finishedInitialSeek = false;
@@ -1188,22 +1223,32 @@ public class PlaybackController implements PlaybackControllerNotifiable {
 
         Timber.i("Play method: %s", mCurrentStreamInfo.getPlayMethod() == PlayMethod.TRANSCODE ? "Trans" : "Direct");
 
-        if (mPlaybackState == PlaybackState.PAUSED) {
+        if (mPlaybackState == PlaybackState.PAUSED && !preparingDownloadedCaption) {
             mPlaybackState = PlaybackState.PLAYING;
         } else {
-            if (!burningSubs) {
-                // Make sure the requested subtitles are enabled when external/embedded
-                Integer currentSubtitleIndex = mCurrentOptions.getSubtitleStreamIndex();
-                if (currentSubtitleIndex == null) currentSubtitleIndex = -1;
-                PlaybackControllerHelperKt.setSubtitleIndex(this, currentSubtitleIndex, true);
-            } else {
-                PlaybackControllerHelperKt.disableDefaultSubtitles(this);
-            }
+            applyPreparedTracks();
+        }
+    }
 
-            if (!isTranscoding()) {
-                Integer selected = mCurrentOptions.getAudioStreamIndex();
-                switchAudioStream(selected != null ? selected : mDefaultAudioIndex, false);
-            }
+    // ExoPlayer only calls onIsPlayingChanged(true) after an explicit resume.
+    void onPausedTracksReady() {
+        if (preparingDownloadedCaption && isPaused()) applyPreparedTracks();
+    }
+
+    private void applyPreparedTracks() {
+        preparingDownloadedCaption = false;
+        if (!burningSubs) {
+            // Make sure the requested subtitles are enabled when external/embedded
+            Integer currentSubtitleIndex = mCurrentOptions.getSubtitleStreamIndex();
+            if (currentSubtitleIndex == null) currentSubtitleIndex = -1;
+            PlaybackControllerHelperKt.setSubtitleIndex(this, currentSubtitleIndex, true);
+        } else {
+            PlaybackControllerHelperKt.disableDefaultSubtitles(this);
+        }
+
+        if (!isTranscoding()) {
+            Integer selected = mCurrentOptions.getAudioStreamIndex();
+            switchAudioStream(selected != null ? selected : mDefaultAudioIndex, false);
         }
     }
 
