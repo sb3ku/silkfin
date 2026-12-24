@@ -1,0 +1,236 @@
+package org.jellyfin.androidtv.ui.home
+
+import android.graphics.Bitmap
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import coil3.ImageLoader
+import coil3.compose.AsyncImage
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import org.jellyfin.androidtv.R
+import org.jellyfin.androidtv.data.repository.ItemRepository
+import org.jellyfin.androidtv.data.service.BackgroundService
+import org.jellyfin.androidtv.ui.base.CinemaNight
+import org.jellyfin.androidtv.ui.base.CinemaText
+import org.jellyfin.androidtv.ui.base.Icon
+import org.jellyfin.androidtv.ui.base.Text
+import org.jellyfin.androidtv.ui.presentation.cinemaCardImage
+import org.jellyfin.androidtv.ui.shared.toolbar.CinemaDrawer
+import org.jellyfin.androidtv.ui.shared.toolbar.libraryTitle
+import org.jellyfin.androidtv.util.apiclient.getUrl
+import org.jellyfin.androidtv.util.apiclient.itemImages
+import org.jellyfin.sdk.api.client.ApiClient
+import org.jellyfin.sdk.api.client.extensions.itemsApi
+import org.jellyfin.sdk.model.api.*
+import org.koin.compose.koinInject
+import timber.log.Timber
+
+// Sample only the tiny copy. Backdrops can be hardware bitmaps on the TV.
+private fun ambientColor(image: ImageBitmap): Color {
+	val small = Bitmap.createScaledBitmap(image.asAndroidBitmap(), 12, 8, true)
+		.copy(Bitmap.Config.ARGB_8888, false) ?: return CinemaNight
+	val pixels = IntArray(96)
+	small.getPixels(pixels, 0, 12, 0, 0, 12, 8)
+	return artworkTint(pixels)
+}
+
+internal fun artworkTint(pixels: IntArray): Color {
+	var red = 0f
+	var green = 0f
+	var blue = 0f
+	for (pixel in pixels) {
+		val c = Color(pixel)
+		val chroma = maxOf(c.red, c.green, c.blue) - minOf(c.red, c.green, c.blue)
+		val weight = chroma * chroma * c.alpha
+		red += c.red * weight
+		green += c.green * weight
+		blue += c.blue * weight
+	}
+	val peak = maxOf(red, green, blue)
+	if (peak < .01f) return CinemaNight
+	return Color(.027f + .115f * red / peak, .031f + .115f * green / peak, .043f + .115f * blue / peak)
+}
+
+@Composable
+internal fun CinemaBackdrop(item: BaseItemDto?, drawer: CinemaDrawer, feature: Boolean = false) {
+	val service = koinInject<BackgroundService>()
+	val owner = LocalLifecycleOwner.current
+	LaunchedEffect(item?.id, owner) {
+		owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+			service.setBackground(item)
+		}
+	}
+	val background by service.currentBackground.collectAsState()
+	val blur by service.blurBackground.collectAsState()
+	val tint by produceState(CinemaNight, background) {
+		val image = background
+		value = if (image == null) CinemaNight else withContext(Dispatchers.Default) {
+			try { ambientColor(image) } catch (_: RuntimeException) { CinemaNight }
+		}
+	}
+	val ambient by animateColorAsState(tint, tween(480), label = "Ambient color")
+	val wide = drawer == CinemaDrawer.Closed
+	val sub = drawer == CinemaDrawer.Genres
+	val featured = wide && feature
+	val artWidth = if (featured) 736 else if (wide) 738 else 690
+	val left = if (featured) 271 else if (wide) 237 else if (sub) 379 else 329
+	val clear = CinemaNight.copy(alpha = 0f)
+	Box(Modifier.fillMaxSize().background(CinemaNight)) {
+		Crossfade(background, modifier = Modifier.fillMaxSize(), animationSpec = tween(420), label = "Feature artwork") { image ->
+			if (image != null) {
+				val zoom = remember(image) { Animatable(1f) }
+				LaunchedEffect(image, featured) {
+					if (featured) zoom.animateTo(1.038f, tween(24000, easing = LinearEasing))
+					else zoom.snapTo(1f)
+				}
+				Image(
+					image, null, contentScale = ContentScale.Crop,
+					modifier = Modifier.size(artWidth.dp, (artWidth * 9f / 16).dp)
+						.graphicsLayer {
+							translationX = left.dp.toPx()
+							translationY = (if (featured) (-6.5).dp else (-12).dp).toPx()
+							scaleX = zoom.value
+							scaleY = zoom.value
+						}
+						.then(if (blur) Modifier.blur(10.dp) else Modifier),
+				)
+			}
+		}
+		if (featured) Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
+			0f to Color(0x42000000), .3f to Color.Transparent,
+		)).background(Brush.horizontalGradient(
+			0f to CinemaNight, .18f to lerp(CinemaNight, ambient, .45f), .285f to ambient,
+			.34f to ambient.copy(alpha = .95f), .43f to ambient.copy(alpha = .62f),
+			.53f to ambient.copy(alpha = .23f), .65f to ambient.copy(alpha = 0f),
+		)).background(Brush.verticalGradient(
+			.47f to clear, .62f to Color(0xB6080A0E), .71f to Color(0xFA08090C), .75f to CinemaNight,
+		)))
+		else Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(
+			0f to CinemaNight,
+			left / 960f to ambient,
+			(if (wide) 0.46f else if (sub) 0.64f else 0.47f) to CinemaNight.copy(alpha = if (wide) 0.45f else 0.69f),
+			(if (sub) 0.87f else if (wide) 0.60f else 0.66f) to clear,
+		)).background(Brush.verticalGradient(
+			0f to CinemaNight.copy(alpha = 0.12f), 0.23f to clear, 0.40f to clear,
+			(if (wide) 0.56f else 0.53f) to CinemaNight.copy(alpha = if (wide) 0.27f else 0.66f),
+			(if (wide) 0.74f else 0.68f) to CinemaNight,
+		)))
+	}
+}
+
+// A short pause avoids fetching a row for every entry passed while holding Down.
+@Composable
+internal fun drawerItems(library: BaseItemDto?, genre: String?): List<BaseItemDto> {
+	val api = koinInject<ApiClient>()
+	val type = when (library?.collectionType) {
+		CollectionType.MOVIES -> setOf(BaseItemKind.MOVIE)
+		CollectionType.TVSHOWS -> setOf(BaseItemKind.SERIES)
+		CollectionType.MUSIC -> setOf(BaseItemKind.AUDIO)
+		else -> if (genre != null) setOf(BaseItemKind.MOVIE, BaseItemKind.SERIES) else return emptyList()
+	}
+	val items by produceState(emptyList<BaseItemDto>(), api, library?.id, genre) {
+		value = emptyList()
+		delay(130)
+		value = try {
+			withContext(Dispatchers.IO) {
+				val music = library?.collectionType == CollectionType.MUSIC
+				suspend fun load(sort: ItemSortBy, played: Boolean? = null) = api.itemsApi.getItems(
+					parentId = library?.id, includeItemTypes = type,
+					genres = genre?.let { setOf(it) }, recursive = true, limit = 40, isPlayed = played,
+					sortBy = setOf(sort), sortOrder = setOf(SortOrder.DESCENDING),
+					imageTypeLimit = 1, fields = ItemRepository.browseFields + ItemFields.PROVIDER_IDS, enableTotalRecordCount = false,
+				).content.items
+				val recent = if (music) load(ItemSortBy.DATE_PLAYED, true).ifEmpty { load(ItemSortBy.DATE_CREATED) }
+					else load(ItemSortBy.DATE_CREATED)
+				cinemaGroups(recent).take(5).map { it.first() }
+			}
+		} catch (cancelled: CancellationException) {
+			throw cancelled
+		} catch (failure: Exception) {
+			Timber.w("Preview unavailable (%s)", failure.javaClass.simpleName)
+			emptyList()
+		}
+	}
+	return items
+}
+
+@Composable
+internal fun DrawerPreview(
+	items: List<BaseItemDto>, library: BaseItemDto?, genre: String?, libraries: Collection<BaseItemDto>,
+) {
+	val api = koinInject<ApiClient>()
+	val loader = koinInject<ImageLoader>()
+	val sub = genre != null
+	val offset = if (sub) 441.dp else 242.5.dp
+	val head = items.firstOrNull() ?: return
+	val heading = genre?.let { "$it  ·  Recently added" } ?: library?.let { "New in ${it.libraryTitle(libraries)}" } ?: "Featured"
+	Column(Modifier.padding(start = offset, top = if (sub) 107.dp else 129.dp)) {
+		CinemaTitle(head.name.orEmpty(), head, Modifier.size(if (sub) 280.dp else 252.dp, if (sub) 92.dp else 62.dp))
+		Spacer(Modifier.height(7.dp))
+		CinemaMetadata(head, compact = true)
+	}
+	Column(Modifier.padding(start = offset, top = 289.dp)) {
+		Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+			Text(
+				heading, color = CinemaText, fontSize = 17.5.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.6).sp,
+				lineHeight = 22.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+			)
+			Icon(ImageVector.vectorResource(R.drawable.cinema_chevron), null, Modifier.size(12.5.dp), Color(0xFFC8C8CA))
+		}
+		Spacer(Modifier.height(11.5.dp))
+		// The row is a preview, with no second focus target while the drawer owns the remote.
+		Row(Modifier.wrapContentWidth(Alignment.Start, unbounded = true), horizontalArrangement = Arrangement.spacedBy(11.5.dp)) {
+			for (item in items) key(item.id) {
+				Box(
+					Modifier.size(126.dp, if (library?.collectionType == CollectionType.MUSIC) 126.dp else 189.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFF1D1D21)),
+					contentAlignment = Alignment.Center,
+				) {
+					Text(
+						item.name.orEmpty(), Modifier.padding(10.dp), color = CinemaText,
+						fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 5, overflow = TextOverflow.Ellipsis,
+					)
+					AsyncImage(
+						model = item.cinemaCardImage(false)?.getUrl(api, maxWidth = 440),
+						contentDescription = null, imageLoader = loader,
+						modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop,
+					)
+					if (item.type == BaseItemKind.SERIES && item.productionYear != null) Text(
+						item.productionYear.toString(), Modifier.align(Alignment.TopStart).padding(7.dp)
+							.background(Color(0xE0141519), RoundedCornerShape(5.dp)).padding(horizontal = 6.dp, vertical = 3.dp),
+						fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = CinemaText,
+					)
+				}
+			}
+		}
+	}
+}

@@ -1,0 +1,18 @@
+<resources>
+    <string name="movie_details_back">Back</string>
+    <string name="movie_mark_unwatched">Mark unwatched</string>
+    <string name="movie_cast_and_crew">Cast &amp; Crew</string>
+    <string name="movie_remove_everywhere">Remove Everywhere</string>
+    <string name="movie_removal_title">%1$s (%2$d)</string>
+    <string name="movie_removal_checking">Checking the movie and its files…</string>
+    <string name="movie_removal_running">Removing the movie and refreshing Jellyfin…</string>
+    <string name="movie_removal_hold">Press and hold OK for 3 seconds</string>
+    <string name="movie_removal_release">Release OK to remove</string>
+    <string name="movie_removal_effects">Delete the movie files and subtitles from the NAS (%1$s). Remove the movie from Radarr. %2$s Refresh the Jellyfin library.</string>
+    <string name="movie_removal_request">Clear the Seerr listing and linked requests.</string>
+    <string name="movie_removal_no_request">Clear the Seerr listing.</string>
+    <string name="movie_removal_warning">This cannot be undone.</string>
+    <string name="movie_removal_unavailable">Removal unavailable. Reopen the movie and check your connection and permissions.</string>
+    <string name="movie_removal_unknown">Removal status unknown. Check Jellyfin, Radarr and Seerr before trying again.</string>
+    <string name="movie_removal_done">%1$s was removed. Jellyfin is refreshing.</string>
+</resources>

@@ -1,0 +1,236 @@
+package org.jellyfin.androidtv.ui.playback.overlay.action
+
+import android.app.Dialog
+import android.content.Context
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
+import android.text.TextUtils
+import android.view.Gravity
+import android.view.KeyEvent
+import android.view.SurfaceView
+import android.view.View
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.view.Window
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import androidx.core.content.res.ResourcesCompat
+import androidx.core.view.setPadding
+import androidx.media3.ui.PlayerView
+import org.jellyfin.androidtv.R
+import org.jellyfin.androidtv.ui.playback.PlaybackController
+import org.jellyfin.androidtv.ui.playback.overlay.CustomPlaybackTransportControlGlue
+import org.jellyfin.androidtv.ui.playback.overlay.VideoPlayerAdapter
+import org.jellyfin.androidtv.util.dp
+
+internal data class PlaybackChoice(
+	val title: String,
+	val detail: String? = null,
+	val selected: Boolean = false,
+	val page: PlaybackMenu? = null,
+	val select: () -> Unit = {},
+)
+
+internal data class PlaybackMenu(
+	val title: String,
+	val choices: List<PlaybackChoice>,
+	val subtitle: String? = null,
+) {
+	val initialFocus get() = choices.indexOfFirst { it.selected }.coerceAtLeast(0)
+}
+
+internal abstract class PlaybackMenuAction(
+	context: Context,
+	glue: CustomPlaybackTransportControlGlue,
+	iconId: Int,
+	title: String,
+) : CustomAction(context, glue) {
+	private var popup: Dialog? = null
+
+	init {
+		initializeWithIcon(iconId)
+		setLabels(arrayOf(title))
+	}
+
+	abstract fun menu(controller: PlaybackController, context: Context): PlaybackMenu?
+
+	@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+	final override fun handleClickAction(
+		playbackController: PlaybackController,
+		videoPlayerAdapter: VideoPlayerAdapter,
+		context: Context,
+		view: View,
+	) {
+		val menu = menu(playbackController, context) ?: return
+		if (menu.choices.isEmpty() || popup?.isShowing == true) return
+		val overlay = videoPlayerAdapter.leanbackOverlayFragment
+		overlay.setFading(false)
+		val video = playbackController.fragment?.view?.findViewById<PlayerView>(R.id.exoPlayerView)
+		popup = PlaybackPicker(context, menu, video?.videoSurfaceView as? SurfaceView).apply {
+			setOnDismissListener {
+				if (popup === this) {
+					popup = null
+					if (overlay.view != null) overlay.setFading(true)
+				}
+			}
+			show()
+		}
+	}
+
+	fun dismissPopup() {
+		popup?.dismiss()
+	}
+}
+
+/** Keep the player under the menu. A single dialog owns focus and Back for its subpages. */
+private class PlaybackPicker(context: Context, root: PlaybackMenu, video: SurfaceView?) : Dialog(context) {
+	private val ivory = 0xfff9f8f3.toInt()
+	private val muted = 0xffc7c7cf.toInt()
+	private val charcoal = 0xff222220.toInt()
+	private val padding = 12.dp(context)
+	private val history = ArrayDeque<Pair<PlaybackMenu, Int>>()
+	private val panel = LinearLayout(context).apply {
+		orientation = LinearLayout.VERTICAL
+	}
+
+	init {
+		requestWindowFeature(Window.FEATURE_NO_TITLE)
+		setContentView(panel)
+		window?.apply {
+			setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+			setDimAmount(0.22f)
+			setGravity(Gravity.END or Gravity.CENTER_VERTICAL)
+			attributes = attributes.apply { x = 36.dp(context) }
+			setLayout(342.dp(context), WRAP_CONTENT)
+		}
+		panel.playbackGlass(window, video)
+		panel.setPadding(padding)
+		setCanceledOnTouchOutside(true)
+		setOnKeyListener { _, key, event ->
+			if (key != KeyEvent.KEYCODE_BACK || history.isEmpty()) return@setOnKeyListener false
+			if (event.action == KeyEvent.ACTION_UP) {
+				val (parent, index) = history.removeLast()
+				render(parent, index)
+			}
+			true
+		}
+		render(root)
+	}
+
+	private fun surface(color: Int, radius: Int) = GradientDrawable().apply {
+		setColor(color)
+		cornerRadius = radius.dp(context).toFloat()
+	}
+
+	private fun label(value: String, size: Float, color: Int = ivory, bold: Boolean = true) = TextView(context).apply {
+		typeface = ResourcesCompat.getFont(context, if (bold) R.font.inter_600 else R.font.inter_400)
+		textSize = size
+		text = value
+		setTextColor(color)
+		maxLines = 2
+		ellipsize = TextUtils.TruncateAt.END
+	}
+
+	private fun render(menu: PlaybackMenu, focused: Int = menu.initialFocus) {
+		panel.removeAllViews()
+		setTitle(menu.title)
+		val glyph = when (menu.title) {
+			"Audio" -> R.drawable.wave_audio
+			"Subtitles" -> R.drawable.wave_cc
+			"Playback quality" -> R.drawable.wave_quality
+			"More" -> R.drawable.wave_dots
+			else -> R.drawable.wave_left
+		}
+		panel.addView(LinearLayout(context).apply {
+			gravity = Gravity.CENTER_VERTICAL
+			setPadding(padding, padding, padding, padding)
+			addView(ImageView(context).apply {
+				setImageResource(glyph)
+				setColorFilter(ivory)
+			}, 21.dp(context), 21.dp(context))
+			addView(label(menu.title, 20f).apply {
+				letterSpacing = -.025f
+				setPadding(10.dp(context), 0, 0, 0)
+			})
+		})
+		menu.subtitle?.let {
+			panel.addView(label(it, 13f, muted, false).apply { setPadding(padding, 0, padding, padding) })
+		}
+		val rows = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+		val list = ScrollView(context).apply {
+			isVerticalScrollBarEnabled = true
+			isFocusable = false
+			addView(rows, MATCH_PARENT, WRAP_CONTENT)
+		}
+		val maxHeight = (context.resources.displayMetrics.heightPixels * 0.62f).toInt()
+		menu.choices.forEachIndexed { index, choice ->
+			val row = choiceView(choice)
+			row.setOnClickListener {
+				if (choice.page != null) {
+					history.addLast(menu to index)
+					render(choice.page)
+				} else {
+					dismiss()
+					choice.select()
+				}
+			}
+			rows.addView(row, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+				topMargin = 3.dp(context)
+			})
+		}
+		val width = View.MeasureSpec.makeMeasureSpec(342.dp(context) - 2 * padding, View.MeasureSpec.EXACTLY)
+		rows.measure(width, View.MeasureSpec.UNSPECIFIED)
+		panel.addView(list, MATCH_PARENT, minOf(maxHeight, rows.measuredHeight))
+		list.alpha = 0f
+		list.translationX = 9.dp(context).toFloat()
+		list.animate().alpha(1f).translationX(0f).setDuration(210L).start()
+		val target = rows.getChildAt(focused)
+		target.requestFocus()
+		list.post {
+			target.requestFocus()
+			list.scrollTo(0, target.top - (list.height - target.height) / 2)
+		}
+	}
+
+	private fun choiceView(choice: PlaybackChoice) = LinearLayout(context).apply {
+		gravity = Gravity.CENTER_VERTICAL
+		isFocusable = true
+		isClickable = true
+		minimumHeight = 46.dp(context)
+		val vertical = 8.dp(context)
+		setPadding(padding, vertical, padding, vertical)
+		val name = label(choice.title, 15f)
+		val info = choice.detail?.let { label(it, 12f, muted, false) }
+		addView(LinearLayout(context).apply {
+			orientation = LinearLayout.VERTICAL
+			addView(name)
+			if (info != null) addView(info)
+		}, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+		val icon = when {
+			choice.selected -> ImageView(context).apply { setImageResource(R.drawable.wave_check) }
+			choice.page != null -> ImageView(context).apply { setImageResource(R.drawable.wave_right) }
+			else -> null
+		}
+		if (icon != null) {
+			icon.setColorFilter(ivory)
+			addView(icon, 17.dp(context), 17.dp(context))
+		}
+		contentDescription = listOfNotNull(choice.title, choice.detail, "Selected".takeIf { choice.selected }).joinToString(", ")
+		background = surface(if (choice.selected) charcoal else Color.TRANSPARENT, 10)
+		setOnFocusChangeListener { _, focused ->
+			val ink = if (focused) charcoal else ivory
+			getChildAt(0).animate().translationX(if (focused) 4.dp(context).toFloat() else 0f).setDuration(180L).start()
+			(background as GradientDrawable).setColor(when {
+				focused -> ivory
+				choice.selected -> charcoal
+				else -> Color.TRANSPARENT
+			})
+			name.setTextColor(ink)
+			info?.setTextColor(if (focused) 0xff4a4b4d.toInt() else muted)
+			icon?.setColorFilter(ink)
+		}
+	}
+}

@@ -1,0 +1,11 @@
+<!-- Modified for Reelshade on 2026-12-24. See CHANGES.md. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <group android:translateX="25" android:translateY="25" android:scaleX="0.90625" android:scaleY="0.90625">
+        <path android:fillColor="#FFFFFF" android:pathData="M2 57L13 7H40C53 7 61 14 59 25C57 34 49 40 37 40H26L28.6 28.5H39C43 28.5 45.6 26.4 46 23.8C46.5 20.7 44.1 18.5 39.9 18.5H24.8L16.3 57Z" />
+    </group>
+    <group android:translateX="25" android:translateY="25" android:scaleX="0.90625" android:scaleY="0.90625">
+        <path android:fillColor="#FFFFFF" android:pathData="M25 44H43.4L54 57H35.6Z" />
+    </group>
+</vector>

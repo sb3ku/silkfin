@@ -1,0 +1,97 @@
+package org.jellyfin.androidtv.ui.playback
+
+import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.shouldBe
+import io.mockk.every
+import io.mockk.mockk
+import org.jellyfin.androidtv.ui.playback.overlay.action.PlaybackMenu
+import org.jellyfin.androidtv.ui.playback.overlay.action.qualityMenu
+import org.jellyfin.androidtv.ui.playback.overlay.action.speedMenu
+import org.jellyfin.sdk.model.api.MediaStream
+import org.jellyfin.sdk.model.api.MediaStreamType
+
+class PlaybackMenuTests : FunSpec({
+	fun audio(id: Int, name: String) = mockk<MediaStream>(relaxed = true) {
+		every { index } returns id
+		every { title } returns name
+		every { language } returns "eng"
+		every { type } returns MediaStreamType.AUDIO
+		every { codec } returns "ac3"
+		every { channelLayout } returns "5.1"
+	}
+
+	test("Track labels identify commentary and focus follows the playing index, not the first row") {
+		val tracks = listOf(audio(1, "Director commentary"), audio(5, "English AC3"))
+		val menu = PlaybackMenu("Audio", tracks.map { it.playbackChoice(5) {} })
+		menu.initialFocus shouldBe 1
+		menu.choices.first().title shouldBe "English  ·  Commentary  ·  5.1"
+		menu.choices.last().title shouldBe "English  ·  5.1"
+		menu.choices.last().detail shouldBe "Dolby Digital"
+	}
+
+	test("Identical tracks show the real stream index and keep the original action") {
+		var picked: Int? = null
+		val tracks = listOf(audio(2, "English"), audio(5, "English"), audio(7, "Director commentary"))
+		val rows = tracks.trackChoices(5) { picked = it }
+		rows[0].detail shouldBe "Track 2  ·  Dolby Digital"
+		rows[1].detail shouldBe "Track 5  ·  Dolby Digital"
+		rows[1].selected shouldBe true
+		rows[2].detail shouldBe "Dolby Digital  ·  Director commentary"
+		rows[0].select()
+		picked shouldBe 2
+	}
+
+	test("Equivalent subtitle codec names appear once") {
+		val subtitle = mockk<MediaStream>(relaxed = true) {
+			every { language } returns "eng"
+			every { title } returns "English SRT"
+			every { codec } returns "subrip"
+			every { isForced } returns true
+			every { type } returns MediaStreamType.SUBTITLE
+		}
+		val choice = subtitle.playbackChoice(-1) {}
+		choice.title shouldBe "English  ·  Forced"
+		choice.detail shouldBe "SRT"
+	}
+
+	test("An episode with reordered audio streams preserves normal audio or intentional commentary") {
+		val queue = VideoQueueManager()
+		val streams = listOf(audio(1, "Commentary"), audio(2, "English"))
+		queue.rememberAudioTrack(audio(1, "Regular"))
+		queue.matchingAudioIndex(streams) shouldBe 2
+		queue.rememberAudioTrack(audio(2, "Writer's commentary"))
+		queue.matchingAudioIndex(streams) shouldBe 1
+		queue.clearVideoQueue()
+		queue.matchingAudioIndex(streams) shouldBe null
+	}
+
+	test("Speed menu opens at normal playback without changing the speed") {
+		var choice: Float? = null
+		val menu = speedMenu(1f) { choice = it.speed }
+		menu.initialFocus shouldBe 3
+		menu.choices[menu.initialFocus].title shouldBe "Normal  ·  1×"
+		choice shouldBe null
+		menu.choices.last().select()
+		choice shouldBe 2f
+	}
+
+	test("The current uncommon limit stays in the short menu and all limits are accessible") {
+		val profiles = listOf("200", "100", "80", "20", "15", "5", "0.42").associateWith { it }
+		var choice: String? = null
+		val menu = qualityMenu(profiles, "15", "Direct play") { choice = it }
+		menu.choices[menu.initialFocus].title shouldBe "15"
+		val all = requireNotNull(menu.choices.last().page)
+		all.choices.map { it.title } shouldBe profiles.keys.toList()
+		all.choices[all.initialFocus].title shouldBe "15"
+		choice shouldBe null
+		all.choices.last().select()
+		choice shouldBe "0.42"
+	}
+
+	test("Text clears controls and chapters, honors a higher offset and restores the original position") {
+		subtitleOffset(.08f, CONTROLS_INSET_DP, 540) shouldBe (172f / 540f)
+		subtitleOffset(.08f, CHAPTER_INSET_DP, 540) shouldBe (237f / 540f)
+		subtitleOffset(.50f, CHAPTER_INSET_DP, 540) shouldBe .50f
+		subtitleOffset(.08f, 0, 540) shouldBe .08f
+	}
+})

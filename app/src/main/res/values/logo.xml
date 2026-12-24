@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modified for Reelshade on 2026-12-24. See CHANGES.md. -->
+<resources>
+    <color name="logo_gradient_start">#CCC8BF</color>
+    <color name="logo_gradient_stop">#FFFDF6</color>
+    <color name="logo_background">#0A0A09</color>
+    <color name="logo_text">#FFFFFF</color>
+</resources>

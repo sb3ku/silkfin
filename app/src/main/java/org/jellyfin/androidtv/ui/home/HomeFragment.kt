@@ -1,0 +1,260 @@
+// Modified for Reelshade on 2026-12-24. See CHANGES.md.
+package org.jellyfin.androidtv.ui.home
+
+import android.os.Bundle
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.layout.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.*
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.fragment.app.Fragment
+import androidx.fragment.compose.AndroidFragment
+import androidx.fragment.compose.content
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.flowWithLifecycle
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
+import org.jellyfin.androidtv.auth.repository.ServerRepository
+import org.jellyfin.androidtv.auth.repository.SessionRepository
+import org.jellyfin.androidtv.data.repository.NotificationsRepository
+import org.jellyfin.androidtv.ui.base.CinemaIvory
+import org.jellyfin.androidtv.ui.base.Text
+import org.jellyfin.androidtv.ui.base.LoadingShelf
+import org.jellyfin.androidtv.ui.base.button.ButtonBase
+import org.jellyfin.androidtv.ui.navigation.Destinations
+import org.jellyfin.androidtv.ui.navigation.NavigationRepository
+import org.jellyfin.androidtv.ui.shared.toolbar.CinemaDrawer
+import org.jellyfin.androidtv.ui.shared.toolbar.CinemaPage
+import org.jellyfin.androidtv.ui.shared.toolbar.CinemaShell
+import org.jellyfin.androidtv.ui.shared.toolbar.LocalCinemaDrawer
+import org.jellyfin.androidtv.ui.shared.toolbar.LocalCinemaDrawerGenre
+import org.jellyfin.androidtv.ui.shared.toolbar.LocalCinemaDrawerLibrary
+import org.jellyfin.androidtv.ui.shared.toolbar.libraryTitle
+import org.jellyfin.androidtv.ui.shared.toolbar.navigationColors
+import org.jellyfin.sdk.api.client.ApiClient
+import org.jellyfin.sdk.model.api.BaseItemDto
+import org.jellyfin.sdk.model.api.CollectionType
+import org.koin.android.ext.android.inject
+
+class HomeFragment : Fragment() {
+	companion object {
+		const val LIBRARY = "library"
+		const val GENRE = "genre"
+		const val FAVORITES = "favorites"
+	}
+
+	// This fragment is detached while its grid is open. The returning view must restore
+	// focus after Leanback has attached its first card, even if the rail focused Home first.
+	private var returnToLibraryAction = false
+	private var restoringGrid by mutableStateOf(false)
+
+	override fun onResume() {
+		super.onResume()
+		restoringGrid = returnToLibraryAction
+		returnToLibraryAction = false
+	}
+	private val api by inject<ApiClient>()
+	private val navigation by inject<NavigationRepository>()
+	private val sessionRepository by inject<SessionRepository>()
+	private val serverRepository by inject<ServerRepository>()
+	private val notificationRepository by inject<NotificationsRepository>()
+
+	override fun onCreateView(
+		inflater: LayoutInflater,
+		container: ViewGroup?,
+		savedInstanceState: Bundle?
+	) = content {
+		val rowsFocusRequester = remember { FocusRequester() }
+		val heroFocus = remember { FocusRequester() }
+
+		var rowsSupportFragment by remember { mutableStateOf<HomeRowsFragment?>(null) }
+		val libraryId = arguments?.getString(LIBRARY)
+		val genre = arguments?.getString(GENRE)
+		val page = when {
+			libraryId != null -> CinemaPage.Library
+			genre != null -> CinemaPage.Genres
+			arguments?.getBoolean(FAVORITES) == true -> CinemaPage.Favorites
+			else -> CinemaPage.Home
+		}
+		val features by produceState<List<BaseItemDto>?>(null, page) {
+			value = if (page == CinemaPage.Home) api.featuredMovies() else emptyList()
+		}
+		var index by rememberSaveable { mutableIntStateOf(0) }
+		var featureId by rememberSaveable { mutableStateOf<String?>(null) }
+		var preferHero by rememberSaveable { mutableStateOf(page == CinemaPage.Home) }
+		val selections = features.orEmpty()
+		val selected = selections.indexOfFirst { it.id.toString() == featureId }.takeIf { it >= 0 }
+			?: index.coerceIn(0, selections.lastIndex.coerceAtLeast(0))
+		val spotlight = selections.getOrNull(selected).takeIf { preferHero }
+		val libraries = rowsSupportFragment?.libraries.orEmpty()
+		val section = libraries.firstOrNull { it.id.toString() == libraryId }
+		val gridFocus = remember { FocusRequester() }
+		val emptyFocus = remember { FocusRequester() }
+		val empty = rowsSupportFragment?.emptyLibrary == true && page != CinemaPage.Home
+		val available = libraries.filter { it.collectionType == CollectionType.MOVIES || it.collectionType == CollectionType.TVSHOWS }
+		val activeFocus = when {
+			spotlight != null -> heroFocus
+			empty && section != null -> gridFocus
+			empty -> emptyFocus
+			else -> rowsFocusRequester
+		}
+		val versions = rowsSupportFragment?.versions.orEmpty()
+		if (versions.isNotEmpty()) CinemaVersionPicker(versions, dismiss = { rowsSupportFragment?.versions = emptyList() }) {
+			rowsSupportFragment?.versions = emptyList()
+			navigation.navigate(Destinations.itemDetails(it))
+		}
+		CinemaShell(
+			page, activeFocus, libraries, libraryId, genre,
+			restoreShortcut = gridFocus.takeIf { restoringGrid && section != null },
+		) { menu ->
+			val drawer = LocalCinemaDrawer.current
+			val open = drawer != CinemaDrawer.Closed
+			val library = LocalCinemaDrawerLibrary.current
+			val category = LocalCinemaDrawerGenre.current
+			val preview = drawerItems(library, category)
+			val visible = preview.isNotEmpty()
+			val current = rowsSupportFragment?.currentItem
+			// Leanback can take focus when it attaches the first card after the feature has loaded.
+			LaunchedEffect(activeFocus, features != null, current != null, section?.id, restoringGrid) {
+				if (!restoringGrid && !open && features != null) activeFocus.requestFocus()
+			}
+			CinemaBackdrop(preview.firstOrNull() ?: spotlight ?: current?.baseItem, drawer, spotlight != null)
+			Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (visible) 0f else 1f }) {
+				val featureMode = spotlight != null
+				val onHome = page == CinemaPage.Home && rowsSupportFragment?.selectedPosition.let { it == null || it <= 0 }
+				val inset = if (open) 242.5.dp else 87.dp
+				val heading = section?.libraryTitle(libraries) ?: genre ?: "Favorites".takeIf { page == CinemaPage.Favorites }
+				if (page == CinemaPage.Home && features == null && current == null && !open) {
+					Column(Modifier.padding(start = inset, end = 39.dp, top = 58.dp)) {
+						Column(Modifier.width(235.dp)) { LoadingShelf(65.dp, 1) }
+						Column(Modifier.width(354.dp)) { LoadingShelf(15.dp, 1); LoadingShelf(15.dp, 1) }
+						Column(Modifier.width(232.dp)) { LoadingShelf(38.dp, 2) }
+						Spacer(Modifier.height(96.dp))
+						LoadingShelf(112.dp, 4)
+					}
+				}
+				if (heading != null) Text(
+					heading, Modifier.padding(start = inset, top = 25.dp), color = CinemaIvory,
+					fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+				)
+				if (!empty) Box(Modifier.padding(start = inset, top = if (featureMode) 36.5.dp else 62.dp)) {
+					CinemaPreview(current, spotlight, featureMode)
+				}
+				if (section != null) {
+					val music = section.collectionType == CollectionType.MUSIC
+					val action = when (section.collectionType) {
+						CollectionType.MUSIC -> "Music views"
+						CollectionType.TVSHOWS -> "All TV shows"
+						else -> "All movies"
+					}
+					ShelfAction(action, Modifier.padding(start = inset, top = 239.dp).focusRequester(gridFocus)
+						.focusProperties { left = menu; down = if (empty) FocusRequester.Cancel else rowsFocusRequester }) {
+						val view = section.copy(name = heading, displayPreferencesId = section.displayPreferencesId ?: section.id.toString())
+						returnToLibraryAction = true
+						navigation.navigate(if (music) Destinations.librarySmartScreen(view) else Destinations.libraryBrowser(view))
+					}
+				}
+				if (empty) Column(Modifier.padding(start = inset, top = 123.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+					val favorites = page == CinemaPage.Favorites
+					Text(if (favorites) "Your favorites will appear here" else "No titles here yet",
+						color = CinemaIvory, fontWeight = FontWeight.SemiBold, fontSize = 25.sp)
+					if (favorites) Text("Select the heart on a movie, show or episode to save it here.", color = Color(0xFFCECED3))
+					if (section == null) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+						if (available.isEmpty()) ShelfAction("Browse Home", Modifier.focusRequester(emptyFocus)
+							.focusProperties { left = menu }) { navigation.reset(clearHistory = true) }
+						available.take(2).forEachIndexed { i, view ->
+							ShelfAction("Browse " + view.libraryTitle(libraries),
+								if (i == 0) Modifier.focusRequester(emptyFocus).focusProperties { left = menu } else Modifier,
+							) { navigation.navigate(Destinations.cinemaLibrary(view)) }
+						}
+					}
+				}
+				if (spotlight != null) {
+					Box(Modifier.fillMaxSize().offset(x = inset - 87.dp)) {
+						SpotlightControls(spotlight, selected, selections.size, heroFocus, rowsFocusRequester, menu,
+							onStep = { index = it; featureId = selections[it].id.toString() }, onDown = { preferHero = false })
+					}
+				}
+				AndroidFragment<HomeRowsFragment>(
+					arguments = arguments ?: Bundle.EMPTY,
+					modifier = Modifier
+						.padding(start = inset - 16.dp, top = if (featureMode || onHome) 326.dp else 289.dp, end = if (featureMode) 32.dp else 0.dp)
+						.graphicsLayer { alpha = if (empty) 0f else 1f }
+						.focusProperties { canFocus = !empty }
+						.focusGroup()
+						.focusRequester(rowsFocusRequester)
+						.onPreviewKeyEvent {
+							val rows = rowsSupportFragment
+							when {
+								it.type != KeyEventType.KeyDown -> false
+								it.key == Key.DirectionLeft && rows?.atStartOfRow == true -> menu.requestFocus()
+								it.key == Key.DirectionUp && rows?.selectedPosition == 0 && section != null -> gridFocus.requestFocus()
+								it.key == Key.DirectionUp && rows?.selectedPosition == 0 && selections.isNotEmpty() -> {
+									if (spotlight == null) preferHero = true else heroFocus.requestFocus()
+									true
+								}
+								else -> false
+							}
+						}
+						.focusProperties {
+							onExit = {
+								val rows = rowsSupportFragment
+								when {
+									// Explicit transfers to Play and the drawer arrive as Enter.
+									requestedFocusDirection == FocusDirection.Enter -> Unit
+									requestedFocusDirection == FocusDirection.Left && rows?.atStartOfRow == true -> menu.requestFocus()
+									requestedFocusDirection == FocusDirection.Up && rows?.selectedPosition == 0 -> Unit
+									else -> cancelFocusChange()
+								}
+							}
+						}
+						.fillMaxSize(),
+					maxLifecycle = Lifecycle.State.RESUMED,
+					onUpdate = { rowsSupportFragment = it },
+				)
+			}
+			if (visible) DrawerPreview(preview, library, category, libraries)
+		}
+	}
+
+	override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+		super.onViewCreated(view, savedInstanceState)
+
+		sessionRepository.currentSession
+			.flowWithLifecycle(viewLifecycleOwner.lifecycle, Lifecycle.State.STARTED)
+			.map { session ->
+				if (session == null) null
+				else serverRepository.getServer(session.serverId)
+			}
+			.onEach { server ->
+				notificationRepository.updateServerNotifications(server)
+			}
+			.launchIn(viewLifecycleOwner.lifecycleScope)
+	}
+}
+
+@Composable
+private fun ShelfAction(label: String, modifier: Modifier, onClick: () -> Unit) {
+	ButtonBase(
+		onClick = onClick, modifier = modifier.height(34.dp),
+		colors = navigationColors(Color(0xFF292A2F)),
+	) {
+		Text(label, Modifier.padding(horizontal = 16.dp).align(Alignment.Center), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+	}
+}

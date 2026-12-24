@@ -1,0 +1,8 @@
+<resources>
+    <string name="btr_screen_preview">Preview screensaver</string>
+    <string name="btr_subtitle_preview">Preview full screen</string>
+    <string name="btr_preview_hint">Press Back to close the preview</string>
+    <string name="btr_preview_controls">Playback controls</string>
+    <string name="btr_preview_scene">Picture only</string>
+    <string name="btr_preview_switch">OK changes the view    ·    Back closes</string>
+</resources>

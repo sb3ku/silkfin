@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modified for Reelshade on 2026-12-24. See CHANGES.md. -->
+<RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@drawable/cinema_detail_scrim">
+
+    <androidx.compose.ui.platform.ComposeView
+        android:id="@+id/fdMovieBackdrop"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone" />
+
+    <View
+        android:id="@+id/fdShelfShade"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:alpha="0"
+        android:background="#AD090909" />
+
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:layout_alignParentBottom="false"
+        android:id="@+id/rowsFragment" />
+
+    <org.jellyfin.androidtv.ui.ClockUserView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:id="@+id/fdClock"
+        android:layout_alignParentEnd="true"
+        android:layout_alignParentTop="false"
+        android:layout_marginTop="20dp"
+        android:layout_marginEnd="40sp" />
+
+    <org.jellyfin.androidtv.ui.NowPlayingView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:id="@+id/npBug"
+        android:layout_alignBottom="@+id/fdClock"
+        android:layout_marginEnd="25dp"
+        android:layout_toStartOf="@+id/fdClock" />
+
+</RelativeLayout>

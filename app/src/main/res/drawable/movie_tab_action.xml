@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<selector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:enterFadeDuration="@integer/button_fade_duration"
+    android:exitFadeDuration="@integer/button_fade_duration">
+    <item android:state_focused="true">
+        <shape>
+            <corners android:radius="60dp" />
+            <solid android:color="#F9F8F3" />
+        </shape>
+    </item>
+    <item>
+        <shape>
+            <corners android:radius="60dp" />
+            <stroke android:width="0.7dp" android:color="#22FFFFFF" />
+            <gradient android:angle="315" android:startColor="#E6363740" android:endColor="#D326272E" />
+        </shape>
+    </item>
+</selector>

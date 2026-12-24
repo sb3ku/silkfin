@@ -1,0 +1,366 @@
+package org.jellyfin.androidtv.ui.shared.toolbar
+
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.font.FontWeight
+import org.jellyfin.androidtv.ui.base.Text
+import org.jellyfin.androidtv.ui.composable.rememberCurrentTime
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.first
+import org.jellyfin.androidtv.R
+import org.jellyfin.androidtv.auth.repository.AuthenticationRepository
+import org.jellyfin.androidtv.auth.repository.ServerRepository
+import org.jellyfin.androidtv.auth.repository.SessionRepository
+import org.jellyfin.androidtv.auth.repository.UserRepository
+import org.jellyfin.androidtv.data.repository.UserViewsRepository
+import org.jellyfin.androidtv.preference.TelemetryPreferences
+import org.jellyfin.androidtv.preference.UserPreferences
+import org.jellyfin.androidtv.preference.constant.ClockBehavior
+import org.jellyfin.androidtv.ui.NowPlayingComposable
+import org.jellyfin.androidtv.ui.itemhandling.ItemLauncherHelper
+import org.jellyfin.androidtv.ui.navigation.ActivityDestinations
+import org.jellyfin.androidtv.ui.navigation.Destinations
+import org.jellyfin.androidtv.ui.navigation.NavigationRepository
+import org.jellyfin.androidtv.ui.playback.MediaManager
+import org.jellyfin.androidtv.ui.requests.LocalRequestAccess
+import org.jellyfin.androidtv.ui.requests.rememberRequestAccess
+import org.jellyfin.androidtv.ui.settings.compat.SettingsViewModel
+import org.jellyfin.androidtv.util.apiclient.getUrl
+import org.jellyfin.androidtv.util.apiclient.primaryImage
+import org.jellyfin.androidtv.util.sdk.toPublicUser
+import org.jellyfin.sdk.api.client.ApiClient
+import org.jellyfin.sdk.model.api.BaseItemDto
+import org.jellyfin.sdk.model.api.CollectionType
+import org.koin.compose.koinInject
+import org.koin.compose.viewmodel.koinActivityViewModel
+
+internal enum class CinemaPage { Home, Search, Library, Genres, Requests, Favorites }
+internal enum class CinemaDrawer { Closed, Menu, Genres }
+
+internal val LocalCinemaDrawer = compositionLocalOf { CinemaDrawer.Closed }
+internal val LocalCinemaDrawerGenre = compositionLocalOf<String?> { null }
+internal val LocalCinemaDrawerLibrary = compositionLocalOf<BaseItemDto?> { null }
+
+internal fun BaseItemDto.libraryTitle(libraries: Collection<BaseItemDto>): String {
+	// Keep distinct names for multiple libraries of the same kind.
+	if (libraries.count { it.collectionType == collectionType } == 1) {
+		when (collectionType) {
+			CollectionType.MOVIES -> return "Movies"
+			CollectionType.TVSHOWS -> return "TV Shows"
+			CollectionType.MUSIC -> return "Music"
+			CollectionType.BOXSETS -> return "Collections"
+			CollectionType.LIVETV -> return "Live TV"
+			CollectionType.PHOTOS -> return "Photos"
+			else -> Unit
+		}
+	}
+	return name?.takeIf { it.isNotBlank() } ?: "Library"
+}
+
+// Fragment navigation detaches the whole Compose view while the grid is open.
+private class LibraryOpener : ViewModel() {
+	var pending: String? = null
+}
+
+@Composable
+internal fun CinemaShell(
+	page: CinemaPage,
+	contentFocus: FocusRequester,
+	libraries: Collection<BaseItemDto>? = null,
+	libraryId: String? = null,
+	selectedGenre: String? = null,
+	restoreShortcut: FocusRequester? = null,
+	content: @Composable (FocusRequester) -> Unit,
+) {
+	val navigation = koinInject<NavigationRepository>()
+	val settings = koinActivityViewModel<SettingsViewModel>()
+	val session = koinInject<SessionRepository>()
+	val media = koinInject<MediaManager>()
+	val auth = koinInject<AuthenticationRepository>()
+	val server by koinInject<ServerRepository>().currentServer.collectAsState()
+	val telemetry = koinInject<TelemetryPreferences>()
+	var profile by remember { mutableStateOf(false) }
+	val prefs = koinInject<UserPreferences>()
+	val settingsVisible by settings.visible.collectAsState()
+	val clock = remember(settingsVisible) { prefs[UserPreferences.clockBehavior] }
+	val activity = LocalActivity.current
+	val api = koinInject<ApiClient>()
+	val user by koinInject<UserRepository>().currentUser.collectAsState()
+	val access = rememberRequestAccess(api, session, user)
+	val context = androidx.compose.ui.platform.LocalContext.current
+	val profiles = remember(context) { context.getSharedPreferences("cinema-profiles", android.content.Context.MODE_PRIVATE) }
+	val avatarKey = session.currentSession.value?.let { "${it.serverId}/${it.userId}/avatar" }
+	var avatar by remember(avatarKey) { mutableStateOf(
+		Avatar.entries.firstOrNull { it.name == avatarKey?.let { key -> profiles.getString(key, null) } } ?: Avatar.Default
+	) }
+	var message by remember(avatarKey) { mutableStateOf<String?>(null) }
+	val notify: (String) -> Unit = remember(avatarKey) { { message = it } }
+	val views = koinInject<UserViewsRepository>()
+	val searchLibraries by produceState(emptyList<BaseItemDto>(), views, page) {
+		if (page == CinemaPage.Search || page == CinemaPage.Requests) {
+			value = views.views.catch { emit(emptyList()) }.first().toList()
+		}
+	}
+	val showMusic = remember(settingsVisible) { prefs[UserPreferences.showMusicInMenu] }
+	val items = remember(libraries, searchLibraries, showMusic, libraryId) {
+		(libraries ?: searchLibraries).filter {
+			showMusic || it.collectionType != CollectionType.MUSIC || it.id.toString() == libraryId
+		}.sortedBy {
+			when (it.collectionType) {
+				CollectionType.MOVIES -> 0
+				CollectionType.TVSHOWS -> 1
+				else -> 2
+			}
+		}
+	}
+	val currentLibrary = items.firstOrNull { it.id.toString() == libraryId }
+	val menu = remember { FocusRequester() }
+	val opener = viewModel { LibraryOpener() }
+	var returning by remember { mutableStateOf<String?>(null) }
+	LifecycleResumeEffect(opener) {
+		returning = opener.pending
+		onPauseOrDispose { returning = null }
+	}
+	val returnFocus = remember { FocusRequester() }
+	// Switching between the Android grid and Compose can put focus on Home when the
+	// outgoing view finally detaches. Restore the exact opener until the first remote input.
+	val restoreTarget = restoreShortcut ?: returnFocus.takeIf { returning != null && items.any { it.id.toString() == returning } }
+	var receivedInput by remember(restoreTarget) { mutableStateOf(false) }
+	val genreTrigger = remember { FocusRequester() }
+	var railFocused by remember { mutableStateOf(false) }
+	var genres by remember { mutableStateOf(false) }
+	var previewGenre by remember { mutableStateOf<String?>(null) }
+	var previewLibrary by remember { mutableStateOf<BaseItemDto?>(null) }
+	LaunchedEffect(restoreTarget, receivedInput, railFocused, previewLibrary?.id) {
+		if (receivedInput || restoreTarget == null) return@LaunchedEffect
+		if (returning != null && previewLibrary?.id?.toString() == returning) return@LaunchedEffect
+		withFrameNanos { }
+		if (!restoreTarget.requestFocus()) timber.log.Timber.w("Could not restore the library shortcut")
+	}
+	val drawer = when {
+		genres -> CinemaDrawer.Genres
+		railFocused -> CinemaDrawer.Menu
+		else -> CinemaDrawer.Closed
+	}
+	fun closeGenres() {
+		genreTrigger.requestFocus()
+		genres = false
+		previewGenre = null
+	}
+	BackHandler(enabled = drawer != CinemaDrawer.Closed) {
+		if (genres) closeGenres() else contentFocus.requestFocus()
+	}
+
+	Box(Modifier.fillMaxSize().onPreviewKeyEvent {
+		if (it.type == KeyEventType.KeyDown) {
+			receivedInput = true
+			if (returning != null) opener.pending = null
+		}
+		false
+	}) {
+		CompositionLocalProvider(
+			LocalRequestAccess provides access,
+			LocalCinemaNotice provides notify,
+			LocalCinemaDrawer provides drawer,
+			LocalCinemaDrawerGenre provides previewGenre.takeIf { genres },
+			LocalCinemaDrawerLibrary provides previewLibrary.takeIf { drawer == CinemaDrawer.Menu },
+		) {
+			if (page == CinemaPage.Search || page == CinemaPage.Requests) {
+				// Keep the full page in view, including the heading and actions at both edges.
+				val extra = when (drawer) {
+					CinemaDrawer.Closed -> 0f
+					CinemaDrawer.Menu -> 148f
+					CinemaDrawer.Genres -> 368f
+				}
+				val inset by animateFloatAsState(extra, tween(190, easing = LinearOutSlowInEasing), label = "Page inset")
+				Box(Modifier.fillMaxSize().graphicsLayer {
+					transformOrigin = TransformOrigin(0f, .5f)
+					translationX = inset.dp.toPx()
+					scaleX = 1f - translationX / size.width.coerceAtLeast(1f)
+					scaleY = scaleX
+				}) { content(menu) }
+			} else content(menu)
+		}
+		if (page != CinemaPage.Requests) Row(
+			Modifier.align(Alignment.TopEnd).padding(top = 25.5.dp, end = 37.5.dp),
+			verticalAlignment = Alignment.CenterVertically,
+		) {
+			NowPlayingComposable(modifier = Modifier, onFocusableChange = {})
+			if (clock == ClockBehavior.ALWAYS || clock == ClockBehavior.IN_MENUS) {
+				val time by rememberCurrentTime()
+				Text(time, Modifier.padding(start = 12.dp), color = Color(0xEFFFFFFF), fontSize = 14.5.sp,
+					letterSpacing = (-0.35).sp, fontWeight = FontWeight.SemiBold)
+			}
+		}
+		if (drawer != CinemaDrawer.Closed && (page == CinemaPage.Requests || page == CinemaPage.Search)) {
+			Box(Modifier.matchParentSize().background(Color(0x7807080A)))
+		}
+		fun chooseProfile() {
+			profile = false
+			media.clearAudioQueue()
+			session.destroyCurrentSession()
+			activity?.startActivity(ActivityDestinations.startup(activity))
+			activity?.finishAfterTransition()
+		}
+		if (profile) CinemaProfile(
+			name = user?.name.orEmpty(), server = server?.name,
+			avatar = avatar, image = user?.primaryImage?.getUrl(api),
+			onAvatar = { choice ->
+				if (avatarKey != null) {
+					profiles.edit().putString(avatarKey, choice.name).apply()
+					avatar = choice
+					profile = false
+					notify("Profile picture updated")
+				}
+			},
+			onClose = { profile = false },
+			onSettings = { profile = false; settings.show() },
+			onSwitch = ::chooseProfile,
+			onSignOut = {
+				val account = user?.toPublicUser()
+				val signedOut = account != null && account.serverId == session.currentSession.value?.serverId &&
+					account.id == session.currentSession.value?.userId && auth.logout(account)
+				if (signedOut) {
+					telemetry[TelemetryPreferences.crashReportToken] = ""
+					telemetry[TelemetryPreferences.crashReportUrl] = ""
+					chooseProfile()
+				}
+				signedOut
+			},
+		)
+
+		CinemaNavigation(
+			modifier = Modifier
+				.onFocusChanged { railFocused = it.hasFocus }
+				.onPreviewKeyEvent {
+					// Keep focus here until the genre list or a retry button is ready.
+					if (!genres || it.type != KeyEventType.KeyDown) false
+					else when (it.key) {
+						Key.DirectionLeft -> { closeGenres(); true }
+						Key.DirectionUp, Key.DirectionDown, Key.DirectionRight, Key.DirectionCenter, Key.Enter -> true
+						else -> false
+					}
+				}
+				.focusProperties { right = contentFocus }
+				.focusGroup(),
+			drawer = drawer,
+			userName = user?.name.orEmpty(), avatar = avatar,
+			userImage = user?.primaryImage?.getUrl(api),
+			onSettings = { settings.show() },
+			onSwitch = { profile = true },
+		) { reveal ->
+			val home = page == CinemaPage.Home || (page == CinemaPage.Library && currentLibrary == null) ||
+				(page == CinemaPage.Requests && access.client == null)
+			MenuEntry("Home", R.drawable.wave_home, reveal, menu.takeIf { home }) {
+				if (page == CinemaPage.Home) contentFocus.requestFocus() else navigation.reset(clearHistory = true)
+			}
+			MenuEntry("Search", R.drawable.wave_search, reveal, menu.takeIf { page == CinemaPage.Search }) {
+				if (page == CinemaPage.Search) contentFocus.requestFocus() else navigation.navigate(Destinations.search())
+			}
+			if (access.client != null) {
+				MenuEntry("Discover", R.drawable.wave_discover, reveal, menu.takeIf { page == CinemaPage.Requests }) {
+					if (page == CinemaPage.Requests) contentFocus.requestFocus() else navigation.navigate(Destinations.requests)
+				}
+			}
+			for (item in items) key(item.id) {
+				val icon = when (item.collectionType) {
+					CollectionType.MOVIES -> R.drawable.wave_film
+					CollectionType.TVSHOWS -> R.drawable.btr_nav_series
+					CollectionType.MUSIC -> R.drawable.wave_music
+					else -> R.drawable.cinema_library
+				}
+				val label = item.libraryTitle(items)
+				val selected = item.id.toString() == libraryId
+				val cinematic = item.collectionType in setOf(CollectionType.MOVIES, CollectionType.TVSHOWS, CollectionType.MUSIC)
+				fun openGrid() {
+					opener.pending = item.id.toString()
+					if (activity != null) ItemLauncherHelper.launchUserView(activity, item.copy(
+						name = label, displayPreferencesId = item.displayPreferencesId ?: item.id.toString(),
+					))
+				}
+				MenuEntry(
+					label, icon, reveal, menu.takeIf { selected },
+					modifier = Modifier.then(if (returning == item.id.toString()) Modifier.focusRequester(returnFocus) else Modifier).onFocusChanged {
+						if (it.isFocused) previewLibrary = item
+						else if (previewLibrary?.id == item.id) previewLibrary = null
+					},
+					onLongClick = if (cinematic) ::openGrid else null,
+				) {
+					when {
+						selected -> contentFocus.requestFocus()
+						cinematic -> navigation.navigate(Destinations.cinemaLibrary(item), replace = page == CinemaPage.Library)
+						else -> openGrid()
+					}
+				}
+			}
+			MenuEntry(
+				"Genres", R.drawable.wave_grid, reveal, menu.takeIf { page == CinemaPage.Genres },
+				modifier = Modifier.focusRequester(genreTrigger).onPreviewKeyEvent {
+					if (it.key != Key.DirectionRight || it.type != KeyEventType.KeyDown) false
+					else { genres = true; true }
+				},
+				hasDrawer = true,
+				expanded = genres,
+			) { genres = true }
+
+			MenuEntry("Favorites", R.drawable.wave_heart, reveal, menu.takeIf { page == CinemaPage.Favorites }) {
+				if (page == CinemaPage.Favorites) contentFocus.requestFocus() else navigation.navigate(Destinations.cinemaBrowse())
+			}
+		}
+
+		CinemaNotice(message) { message = null }
+
+		AnimatedVisibility(
+			visible = genres,
+			modifier = Modifier.padding(start = 201.dp),
+			enter = fadeIn(tween(160)) + slideInHorizontally(tween(210, easing = LinearOutSlowInEasing)) { -it / 8 },
+			exit = fadeOut(tween(130)) + slideOutHorizontally(tween(130)) { -it / 12 },
+		) {
+			CinemaGenres(
+				visible = genres,
+				selectedGenre = selectedGenre,
+				genreTrigger = genreTrigger,
+				onDismiss = ::closeGenres,
+				onPreview = { previewGenre = it },
+			) { name ->
+				closeGenres()
+				if (name == selectedGenre) contentFocus.requestFocus()
+				else navigation.navigate(Destinations.cinemaBrowse(name), replace = page == CinemaPage.Genres)
+			}
+		}
+	}
+}

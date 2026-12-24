@@ -1,0 +1,93 @@
+<div align="center">
+  <img src="docs/images/reelshade.svg" width="300" alt="Reelshade">
+  <p><strong>A cinematic Android TV client for your Jellyfin library</strong></p>
+  <p>
+    <a href="https://github.com/sb3ku/reelshade/releases/latest/download/reelshade.apk"><strong>Download signed APK</strong></a> &nbsp; · &nbsp;
+    <a href="#install-on-your-tv">Install on your TV</a> &nbsp; · &nbsp;
+    <a href="https://github.com/sb3ku/reelshade/releases">Release notes</a>
+  </p>
+</div>
+
+![Drive movie page with title artwork, format badges, playback controls and the cast in focus](docs/images/film.png)
+
+Reelshade brings the film artwork forward and keeps the controls close. Pick a genre from the sidebar, browse the cast, check the audio mix or jump to a chapter with the same remote you use for playback.
+
+Built on [Jellyfin for Android TV 0.20.2](https://github.com/jellyfin/jellyfin-androidtv/tree/v0.20.2). Reelshade is an independent fork. You bring your own Jellyfin server and media.
+
+## What changes from the stock app?
+
+| On the TV | In Reelshade |
+| --- | --- |
+| **Finding a film** | Libraries move into a collapsible sidebar. A second drawer opens genres beside it, keeping the artwork in view. |
+| **Picking up a series** | Continue Watching keeps one unfinished episode per show. The most recently played episode gets the spot. Switch seasons right on the series page. |
+| **Deciding what to watch** | The TV uses your playback history, shared genres and community ratings to suggest titles from your own library. |
+| **Checking a movie** | Cast, chapters, similar films and file details share one screen. Check the codec, HDR format, bitrate or audio channels before pressing Play. |
+| **Finding a scene** | A seven-frame strip shows where you’re seeking. It uses Jellyfin Trickplay, with chapter artwork as a fallback when available. |
+| **Reading subtitles** | Adjust text size, color, outline and position during playback. Picture subtitles and text burned into the video keep their original appearance. |
+
+<table>
+<tr>
+<td width="50%"><a href="docs/images/similar.png"><img src="docs/images/similar.png" alt="Similar films in a horizontal row below Drive"></a></td>
+<td width="50%"><a href="docs/images/formats.png"><img src="docs/images/formats.png" alt="The Details tab shows resolution, Dolby Vision, HDR10 and Dolby Atmos"></a></td>
+</tr>
+<tr>
+<td><strong>Similar Movies</strong><br>Explore related titles without leaving the film.</td>
+<td><strong>Details</strong><br>See what’s in the file before you play it.</td>
+</tr>
+</table>
+
+## Artwork that fits the title
+
+Reelshade uses the title logo from your server when it’s available. For titles without one, the TV renders lettering locally using bundled fonts. It leaves your library files alone.
+
+![La La Land with its original title artwork over a full-width backdrop and cast portraits](docs/images/artwork.png)
+
+*TV captures from development builds. The earlier “More Like This” tab is now called “Similar Movies”. Artwork, chapter images and technical details depend on your server’s metadata. Playback support depends on your TV, audio equipment and server.*
+
+## Install on your TV
+
+You’ll need **Android TV or Google TV running Android 6.0 or later**, a remote and an account on **Jellyfin Server 10.11 or later**. The interface is in English. A regular user account is enough.
+
+1. Download [reelshade.apk](https://github.com/sb3ku/reelshade/releases/latest/download/reelshade.apk) from [Releases](https://github.com/sb3ku/reelshade/releases). Each release includes a SHA-256 checksum.
+2. Transfer the APK to your TV and open it with a file manager. If prompted, allow that file manager to install apps, then turn the permission off after installation.
+3. Open **Reelshade**, select your server or enter its address, and sign in. Use HTTPS for remote connections.
+
+Reelshade has its own app ID, `io.github.sb3ku.reelshade`. You can keep the official client installed. To update, install the newer signed APK over the existing one.
+
+<details>
+<summary>Install with Android platform tools</summary>
+
+On an authorized device, run the following from the directory containing the APK and checksum.
+
+```sh
+shasum -a 256 -c SHA256SUMS
+adb install -r reelshade.apk
+```
+
+</details>
+
+## What’s included
+
+- **Standard Jellyfin** handles sign-in, library access, playback and watched state. For seek thumbnails, enable Trickplay or chapter image extraction on the server.
+- **Optional integrations** such as Seerr requests, Discover, My List and multi-service movie removal require a separate private server plugin and an authorized account. The plugin is unavailable in this distribution. Installing Seerr alone won’t enable those controls.
+- **Crash reporting** and log inclusion are on by default. Reports go to the configured Jellyfin server. Logs can contain playback details and filenames. Change both options under **Settings → Crash reporting**. See [data and privacy](docs/privacy.md).
+
+## Build from source
+
+Use JDK 21, the Android SDK with platform 37 and the included Gradle wrapper. Set `ANDROID_HOME` to your SDK directory or configure `local.properties` in Android Studio.
+
+```sh
+git clone https://github.com/sb3ku/reelshade.git
+cd reelshade
+./gradlew :app:testDebugUnitTest :app:assembleDebug
+```
+
+The debug APK is written to `app/build/outputs/apk/debug/`. For a release build, run `./gradlew :app:assembleRelease :app:bundleRelease`. Release artifacts are unsigned unless you supply your own signing configuration. A locally signed build with a different certificate cannot update the GitHub APK in place.
+
+## Credits and support
+
+Report Reelshade issues [here](https://github.com/sb3ku/reelshade/issues). Include your app and server versions, TV model and steps to reproduce. Remove server addresses, tokens and personal details from logs and screenshots.
+
+Reelshade is built on the work of the [Jellyfin Android TV contributors](https://github.com/jellyfin/jellyfin-androidtv/graphs/contributors). It is maintained independently and has no official affiliation with the Jellyfin project.
+
+The source is distributed under the [GNU GPL v2](LICENSE). See [changes from upstream](CHANGES.md) and [font licenses](app/src/main/assets/licenses). Film artwork and likenesses in the interface examples belong to their respective rights holders. No movies, subscriptions or streaming rights are included.

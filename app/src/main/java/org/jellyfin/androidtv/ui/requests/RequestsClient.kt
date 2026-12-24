@@ -1,0 +1,383 @@
+package org.jellyfin.androidtv.ui.requests
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.*
+import org.jellyfin.androidtv.auth.repository.Session
+import org.jellyfin.androidtv.auth.repository.SessionRepository
+import org.jellyfin.androidtv.auth.repository.SessionRepositoryState
+import org.jellyfin.androidtv.ui.home.watchedHistory
+import org.jellyfin.sdk.api.client.ApiClient
+import org.jellyfin.sdk.api.client.HttpMethod
+import org.jellyfin.sdk.api.client.exception.InvalidStatusException
+import org.jellyfin.sdk.api.client.extensions.itemsApi
+import org.jellyfin.sdk.model.api.BaseItemKind
+import org.jellyfin.sdk.model.api.ItemFields
+import java.time.LocalDate
+
+private val posterPath = Regex("""/[a-zA-Z0-9_-]{1,128}\.(jpg|jpeg|png|webp)""")
+private val statuses = setOf("Pending", "Processing", "Available", "Declined", "Failed", "Partial", "Blocked", "Deleted")
+
+internal enum class RequestAction(val label: String, val success: String) {
+	Create("Request", "Request submitted"),
+	Approve("Approve", "Request approved"),
+	Decline("Decline", "Request declined"),
+	Cancel("Cancel request", "Request canceled"),
+}
+
+internal data class QualityProfile(val id: Int, val name: String) {
+	val label get() = when (name) {
+		"Any" -> "Any resolution"
+		"SD" -> "Standard definition"
+		"HD-720p" -> "HD 720p"
+		"HD-1080p" -> "Full HD 1080p"
+		"Ultra-HD" -> "4K with upgrades"
+		else -> name
+	}
+
+	val description get() = when (name) {
+		"Any" -> "Any   ·   Accept any quality allowed by this profile."
+		"SD" -> "SD   ·   Standard definition for smaller files."
+		"HD-720p" -> "HD-720p   ·   Look for a 720p release."
+		"HD-1080p" -> "HD-1080p   ·   Look for a Full HD release."
+		"Ultra-HD" -> "Ultra-HD   ·   Start at 1080p if needed and upgrade to 4K."
+		"Best available" -> "Prefer 4K, then 1080p, 720p or SD. No automatic upgrades."
+		else -> "Use the settings of this Seerr profile."
+	}
+}
+
+internal fun requestSearchTerm(input: String?) = input?.filterNot(Char::isISOControl)?.trim()?.take(150)?.ifBlank { null }
+
+// A library shortcut only identifies a title. The server supplies availability and permissions.
+internal fun requestShortcut(query: String?, type: String?, tmdbId: Int): RequestTitle? {
+	if (query.isNullOrBlank() || (type != "tv" && type != "movie") || tmdbId <= 0) return null
+	return RequestTitle(
+		id = null, tmdbId = tmdbId, type = type, title = query, year = null, poster = null, status = "",
+		seasons = emptyList(), canManage = false, canCancel = false, canRequest = false,
+		availableSeasons = emptyList(), overview = "", qualityProfiles = emptyList(),
+		defaultProfileId = null, usesExistingProfile = false,
+	)
+}
+
+internal data class RequestTitle(
+	val id: Int?,
+	val tmdbId: Int,
+	val type: String,
+	val title: String,
+	val year: Int?,
+	val poster: String?,
+	val status: String,
+	val seasons: List<Int>,
+	val canManage: Boolean,
+	val canCancel: Boolean,
+	val canRequest: Boolean,
+	val availableSeasons: List<Int>,
+	val overview: String,
+	val qualityProfiles: List<QualityProfile>,
+	val defaultProfileId: Int?,
+	val usesExistingProfile: Boolean,
+	val downloadPercent: Int? = null,
+	val profileName: String? = null,
+	val requestedAt: String? = null,
+	val requestedBy: String? = null,
+	val requestState: String? = null,
+	val canDeleteRequest: Boolean = false,
+	val canRemoveFromRadarr: Boolean = false,
+	val origin: RequestPage = RequestPage(),
+	val backdrop: String? = null,
+	val releaseDate: LocalDate? = null,
+	val rating: Double? = null,
+	val genres: List<String> = emptyList(),
+	val runtime: Int? = null,
+	val director: String? = null,
+	val cast: List<String> = emptyList(),
+	val tagline: String? = null,
+) {
+	val key get() = type to tmdbId
+	val isSeries get() = type == "tv"
+	val kind get() = if (isSeries) "TV Show" else "Movie"
+	val metadata get() = listOfNotNull(kind, year?.toString()).joinToString("  ·  ")
+	val parameters get() = mapOf("type" to type, "tmdbId" to tmdbId.toString())
+
+	fun sameRequest(other: RequestTitle) =
+		id != null && id == other.id && type == other.type && tmdbId == other.tmdbId
+
+	fun permits(action: RequestAction): Boolean = when (action) {
+		RequestAction.Create -> id == null && canRequest && (!isSeries || availableSeasons.isNotEmpty())
+		RequestAction.Approve, RequestAction.Decline -> id != null && status == "Pending" && canManage
+		RequestAction.Cancel -> id != null && status == "Pending" && canCancel
+	}
+
+	fun requestParameters(selection: Set<Int>, profileId: Int? = defaultProfileId): Map<String, String> {
+		require(permits(RequestAction.Create))
+		val params = parameters.toMutableMap()
+		if (usesExistingProfile) {
+			require(isSeries && profileId == null)
+		} else {
+			require(profileId != null && qualityProfiles.any { it.id == profileId })
+			params["profileId"] = profileId.toString()
+		}
+		if (isSeries) {
+			require(selection.isNotEmpty() && availableSeasons.containsAll(selection))
+			params["seasons"] = selection.sorted().joinToString(",")
+		}
+		return params
+	}
+}
+
+internal fun JsonObject.requestTitle(): RequestTitle? {
+	fun text(key: String) = (get(key) as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+	fun flag(key: String) = (get(key) as? JsonPrimitive)?.booleanOrNull == true
+	fun positiveNumbers(key: String) = (get(key) as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.intOrNull }
+		.filter { it > 0 }.distinct().sorted()
+
+	fun names(key: String) = (get(key) as? JsonArray).orEmpty().mapNotNull {
+		(it as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf(String::isNotBlank)
+	}.distinct().take(6)
+	val existing = text("type") == "tv" && flag("usesExistingProfile")
+	val profiles = if (existing) emptyList() else (get("qualityProfiles") as? JsonArray).orEmpty().mapNotNull { row ->
+		val profile = row as? JsonObject ?: return@mapNotNull null
+		val id = (profile["id"] as? JsonPrimitive)?.intOrNull?.takeIf { it > 0 } ?: return@mapNotNull null
+		val name = (profile["name"] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf(String::isNotBlank)
+			?: return@mapNotNull null
+		QualityProfile(id, name)
+	}.distinctBy { it.id }
+	return RequestTitle(
+		id = text("id").toIntOrNull()?.takeIf { it > 0 },
+		tmdbId = text("tmdbId").toIntOrNull()?.takeIf { it > 0 } ?: return null,
+		type = text("type").takeIf { it == "tv" || it == "movie" } ?: return null,
+		title = text("title").takeIf { it.isNotBlank() } ?: return null,
+		year = text("year").toIntOrNull()?.takeIf { it in 1000..9999 },
+		poster = text("poster").takeIf(posterPath::matches)?.let { "https://image.tmdb.org/t/p/w342$it" },
+		status = text("status").takeIf(statuses::contains).orEmpty(),
+		seasons = positiveNumbers("seasons"),
+		canManage = flag("canManage"),
+		canCancel = flag("canCancel"),
+		canRequest = flag("canRequest"),
+		availableSeasons = positiveNumbers("availableSeasons"),
+		overview = text("overview"),
+		backdrop = text("backdrop").takeIf(posterPath::matches)?.let { "https://image.tmdb.org/t/p/w1280$it" },
+		releaseDate = text("releaseDate").takeIf { it.length == 10 }?.let { runCatching { LocalDate.parse(it) }.getOrNull() },
+		rating = text("rating").toDoubleOrNull()?.takeIf { it > 0 && it <= 10 },
+		genres = names("genres").ifEmpty { positiveNumbers("genreIds").mapNotNull(tmdbGenres::get) },
+		runtime = text("runtime").toIntOrNull()?.takeIf { it in 1..1440 },
+		director = text("director").ifBlank { null },
+		cast = names("cast"),
+		tagline = text("tagline").ifBlank { null },
+		qualityProfiles = profiles,
+		defaultProfileId = text("defaultProfileId").toIntOrNull()?.takeIf { id -> profiles.any { it.id == id } },
+		usesExistingProfile = existing,
+		downloadPercent = downloadPercent(),
+		profileName = text("profileName").ifBlank { null },
+		requestedAt = text("requestedAt").ifBlank { null },
+		requestedBy = text("requestedBy").ifBlank { null },
+		requestState = text("requestState").ifBlank { null },
+		canDeleteRequest = flag("canDeleteRequest"),
+		canRemoveFromRadarr = flag("canRemoveFromRadarr"),
+	)
+}
+
+internal data class RequestPage(val page: Int = 1, val pending: Boolean = false) {
+	init { require(page in 1..500) }
+	val params get() = mapOf("page" to page.toString(), "pending" to pending.toString())
+}
+
+internal data class RequestList(
+	val items: List<RequestTitle>,
+	val total: Int?,
+	val hasMore: Boolean = false,
+	val limited: Boolean = false,
+)
+
+internal fun JsonObject.historyPage(origin: RequestPage): RequestList {
+	val page = (get("page") as? JsonPrimitive)?.intOrNull
+	val limited = page == null && !containsKey("page")
+	if (limited) check(origin.page == 1) else {
+		check(page == origin.page && (get("pending") as? JsonPrimitive)?.booleanOrNull == origin.pending)
+	}
+	val items = getValue("items").jsonArray.mapNotNull { (it as? JsonObject)?.requestTitle() }
+		.filter { it.id != null && (!origin.pending || it.status == "Pending") }
+		.map { it.copy(origin = origin) }
+	check(items.map { it.id }.distinct().size == items.size)
+	return RequestList(
+		items, (get("total") as? JsonPrimitive)?.intOrNull?.takeIf { it >= 0 },
+		!limited && origin.page < 500 && (get("hasMore") as? JsonPrimitive)?.booleanOrNull == true,
+		limited,
+	)
+}
+
+private class RequestChanged : Exception()
+
+internal fun requestError(error: Exception, writing: Boolean = false): String = when ((error as? InvalidStatusException)?.status) {
+	401, 403 -> "Requests are unavailable for this account."
+	409 -> "This request has changed. Refresh the list."
+	429 -> "Too many requests. Try again shortly."
+	else -> if (error is RequestChanged) "This request is no longer in the latest 50. Refresh the list."
+	else if (writing) "Couldn’t confirm the change. Refresh the list before trying again."
+	else "Couldn’t load requests. Please try again."
+}
+
+internal data class DiscoveryShelf(
+	val key: String,
+	val title: String,
+	val page: Int,
+	val hasMore: Boolean,
+	val items: List<RequestTitle>,
+) {
+	fun append(next: DiscoveryShelf): DiscoveryShelf {
+		check(next.key == key && next.page == page + 1)
+		val combined = (items + next.items).distinctBy { it.type to it.tmdbId }
+		return next.copy(items = combined, hasMore = next.hasMore && combined.size > items.size)
+	}
+}
+
+// Keep category grids complete. Only trim duplicates in the adjacent shelf previews.
+internal fun List<DiscoveryShelf>.previews(): List<DiscoveryShelf> {
+	var previous = emptySet<Pair<String, Int>>()
+	return map { shelf ->
+		val visible = shelf.items.filterNot { (it.type to it.tmdbId) in previous }.ifEmpty { shelf.items }
+		previous = visible.mapTo(mutableSetOf()) { it.type to it.tmdbId }
+		shelf.copy(items = visible)
+	}
+}
+
+internal fun JsonObject.discoveryShelves(section: String?, page: Int): List<DiscoveryShelf> {
+	val rows = getValue("shelves").jsonArray.mapNotNull { entry ->
+		val row = entry as? JsonObject ?: return@mapNotNull null
+		val key = row["key"]?.jsonPrimitive?.contentOrNull?.takeIf(String::isNotBlank) ?: return@mapNotNull null
+		val title = row["title"]?.jsonPrimitive?.contentOrNull?.takeIf(String::isNotBlank) ?: return@mapNotNull null
+		if ((section != null && key != section) || row["page"]?.jsonPrimitive?.intOrNull != page) return@mapNotNull null
+		val items = row["items"]?.jsonArray.orEmpty()
+			.mapNotNull { (it as? JsonObject)?.requestTitle() }
+			.filter { it.id == null }
+			.distinctBy { it.type to it.tmdbId }
+		if (items.isEmpty()) return@mapNotNull null
+		DiscoveryShelf(key, title, page, row["hasMore"]?.jsonPrimitive?.booleanOrNull == true, items)
+	}.distinctBy { it.key }
+	check(rows.isNotEmpty())
+	return rows
+}
+
+internal data class CleanupReply(val ticket: String?, val downloading: Boolean)
+internal class CleanupFailure(message: String) : Exception(message)
+
+internal fun RequestTitle.cleanupBody(combined: Boolean, step: String, ticket: String?): JsonObject {
+	val requestId = requireNotNull(id)
+	require(canDeleteRequest && (!combined || (canRemoveFromRadarr && type == "movie")))
+	require(step == "Preview" || step == "Execute" || (combined && step == "Confirm"))
+	require(if (step == "Preview") ticket == null else !ticket.isNullOrBlank())
+	return buildJsonObject {
+		put("requestId", requestId)
+		put("type", type)
+		put("tmdbId", tmdbId)
+		put("combined", combined)
+		put("state", requireNotNull(requestState))
+		if (ticket != null) put("ticket", ticket)
+	}
+}
+
+internal class RequestsClient(
+	private val api: ApiClient,
+	private val sessions: SessionRepository,
+	private val session: Session,
+) {
+	// The shared Jellyfin API client is rebound on sign-in. Discard work from a previous user or server.
+	val listKey get() = savedTitlesKey(session)
+	private fun verifySession() {
+		check(sessions.state.value == SessionRepositoryState.READY && sessions.currentSession.value === session)
+	}
+
+	private suspend fun call(
+		path: String,
+		params: Map<String, String> = emptyMap(),
+		method: HttpMethod = HttpMethod.GET,
+		body: JsonObject? = null,
+	): JsonObject = withContext(Dispatchers.IO) {
+		verifySession()
+		val result = api.request(method, "/Btr/$path", emptyMap(), params, body)
+		verifySession()
+		check(result.status in 200..299)
+		Json.parseToJsonElement(result.body.decodeToString()).jsonObject
+	}
+
+	suspend fun available() = call("Capabilities")["requests"]?.jsonPrimitive?.booleanOrNull == true
+
+	suspend fun progress(origin: RequestPage) = call("Progress", origin.params).requestProgress()
+
+	suspend fun cleanup(item: RequestTitle, combined: Boolean, step: String, ticket: String? = null): CleanupReply {
+		val body = item.cleanupBody(combined, step, ticket)
+		val result = call("Cleanup/$step", method = HttpMethod.POST, body = body)
+		if (result["ok"]?.jsonPrimitive?.booleanOrNull == false) {
+			val reason = result["reason"]?.jsonPrimitive?.contentOrNull?.takeIf { it.length in 1..240 }
+			if (reason != null) throw CleanupFailure(reason)
+		}
+		check(result["ok"]?.jsonPrimitive?.booleanOrNull == true)
+		if (step == "Execute") return CleanupReply(null, false)
+		check(result["requestId"]?.jsonPrimitive?.intOrNull == item.id &&
+			result["tmdbId"]?.jsonPrimitive?.intOrNull == item.tmdbId &&
+			result["type"]?.jsonPrimitive?.contentOrNull == item.type &&
+			result["combined"]?.jsonPrimitive?.booleanOrNull == combined)
+		return CleanupReply(
+			result.getValue("ticket").jsonPrimitive.content,
+			checkNotNull(result["downloading"]?.jsonPrimitive?.booleanOrNull),
+		)
+	}
+
+	// Load lightweight artwork and identifiers only from the signed-in user's Jellyfin views.
+	// An explicit search always goes to the server, even when the preview sample is small.
+	suspend fun library(query: String? = null) = withContext(Dispatchers.IO) {
+		verifySession()
+		val titles = api.itemsApi.getItems(
+			searchTerm = query, recursive = true, enableTotalRecordCount = false,
+			limit = if (query == null) 250 else 50, imageTypeLimit = 1,
+			includeItemTypes = setOf(BaseItemKind.MOVIE, BaseItemKind.SERIES),
+			fields = setOf(ItemFields.GENRES, ItemFields.PROVIDER_IDS),
+		).content.items
+		verifySession()
+		titles
+	}
+
+	suspend fun watched() = withContext(Dispatchers.IO) {
+		verifySession()
+		val history = api.watchedHistory()
+		verifySession()
+		history
+	}
+
+	suspend fun discover(section: String? = null, page: Int = 1): List<DiscoveryShelf> {
+		require(page in 1..500 && (section != null || page == 1))
+		val params = if (section == null) emptyMap() else mapOf("section" to section, "page" to page.toString())
+		return call("Discover", params).discoveryShelves(section, page)
+	}
+
+	suspend fun items(query: String?, origin: RequestPage): RequestList {
+		if (query == null) return call("Requests", origin.params).historyPage(origin)
+		require(query.isNotBlank() && query.length <= 150)
+		val result = call("Search", mapOf("query" to query))
+		val titles = result.getValue("items").jsonArray.mapNotNull { (it as? JsonObject)?.requestTitle() }
+			.filter { it.id == null }
+			.distinctBy { it.type to it.tmdbId }
+		return RequestList(titles, null)
+	}
+
+	suspend fun details(item: RequestTitle): RequestTitle {
+		if (item.id != null) {
+			// A stale card cannot confer access or silently open another request for the same title.
+			return items(null, item.origin).items.singleOrNull(item::sameRequest)
+				?: throw RequestChanged()
+		}
+		val title = requireNotNull(call("Title", item.parameters).requestTitle())
+		check(title.id == null && title.type == item.type && title.tmdbId == item.tmdbId)
+		return title
+	}
+
+	suspend fun submit(item: RequestTitle, action: RequestAction, seasons: Set<Int>, profileId: Int?) {
+		require(item.permits(action))
+		val result = if (action == RequestAction.Create) {
+			call("Request", item.requestParameters(seasons, profileId), HttpMethod.POST)
+		} else {
+			call("Requests/${requireNotNull(item.id)}/${action.name.lowercase()}", method = HttpMethod.POST)
+		}
+		check(result["ok"]?.jsonPrimitive?.booleanOrNull == true)
+	}
+}

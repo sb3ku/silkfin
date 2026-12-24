@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="CinemaStartupTitle">
+        <item name="android:fontFamily">@font/inter_700</item>
+        <item name="android:textColor">@color/cinema_text</item>
+        <item name="android:textSize">28sp</item>
+        <item name="android:letterSpacing">-0.025</item>
+    </style>
+
+    <style name="CinemaStartupCopy">
+        <item name="android:fontFamily">@font/inter_400</item>
+        <item name="android:textColor">@color/cinema_muted</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:lineSpacingExtra">2dp</item>
+    </style>
+
+    <style name="CinemaStartupButton" parent="Button.Default">
+        <item name="android:textSize">14sp</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:minHeight">44dp</item>
+    </style>
+
+    <style name="CinemaStartupField" parent="Input.Default">
+        <item name="android:fontFamily">@font/inter_400</item>
+        <item name="android:minHeight">44dp</item>
+        <item name="android:paddingStart">14dp</item>
+        <item name="android:paddingEnd">14dp</item>
+        <item name="android:textSize">16sp</item>
+    </style>
+</resources>

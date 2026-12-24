@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:clipChildren="false"
+    android:orientation="vertical">
+
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:clipChildren="false"
+        android:layout_height="28dp">
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="0.5dp"
+            android:layout_gravity="bottom"
+            android:background="#21FFFFFF" />
+        <HorizontalScrollView
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:layout_marginStart="-9dp"
+            android:focusable="false"
+            android:scrollbars="none"
+            android:overScrollMode="never">
+            <LinearLayout
+                android:id="@+id/tabRow"
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:orientation="horizontal" />
+        </HorizontalScrollView>
+    </FrameLayout>
+
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="139dp"
+        android:layout_marginTop="15dp">
+        <TextView
+            android:id="@+id/noResults"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:fontFamily="@font/inter_400"
+            android:textSize="14sp"
+            android:textColor="#BDBEC5"
+            android:text="@string/movie_tab_unavailable"
+            android:visibility="gone" />
+        <org.jellyfin.androidtv.ui.ExpandableTextView
+            android:id="@+id/filmInfo"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:fontFamily="@font/inter_400"
+            android:includeFontPadding="false"
+            android:ellipsize="end"
+            android:maxLines="6"
+            android:lineSpacingExtra="3sp"
+            android:textColor="@color/cinema_text"
+            android:textSize="13sp"
+            android:visibility="gone" />
+        <androidx.leanback.widget.HorizontalGridView
+            android:id="@+id/cards"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:overScrollMode="never" />
+    </FrameLayout>
+</LinearLayout>

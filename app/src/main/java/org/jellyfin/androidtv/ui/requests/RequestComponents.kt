@@ -1,0 +1,252 @@
+package org.jellyfin.androidtv.ui.requests
+
+import androidx.annotation.DrawableRes
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil3.ImageLoader
+import coil3.compose.AsyncImage
+import org.jellyfin.androidtv.R
+import org.jellyfin.androidtv.ui.base.CinemaIvory
+import org.jellyfin.androidtv.ui.base.CinemaMuted
+import org.jellyfin.androidtv.ui.base.CinemaText
+import org.jellyfin.androidtv.ui.base.Icon
+import org.jellyfin.androidtv.ui.base.Text
+import org.jellyfin.androidtv.ui.base.button.Button
+import org.jellyfin.androidtv.ui.base.button.ButtonBase
+import org.jellyfin.androidtv.ui.base.button.ButtonDefaults
+import org.koin.compose.koinInject
+
+@Composable
+internal fun RequestButton(
+	label: String,
+	modifier: Modifier = Modifier,
+	active: Boolean = false,
+	icon: Int? = null,
+	enabled: Boolean = true,
+	holdProgress: (() -> Float)? = null,
+	onClick: () -> Unit,
+) {
+	var focused by remember { mutableStateOf(false) }
+	val destructive = holdProgress != null
+	val border = when {
+		destructive -> Color(0x75F39AA0)
+		active -> Color(0x80FFFFFF)
+		else -> Color(0x20FFFFFF)
+	}
+	val palette = if (destructive) ButtonDefaults.colors(
+		containerColor = Color(0xFF66363B), contentColor = Color(0xFFFFE6E5),
+		focusedContainerColor = Color.Transparent, focusedContentColor = Color(0xFF361216),
+	) else ButtonDefaults.colors(containerColor = if (active) Color(0x38FFFFFF) else Color(0x18FFFFFF))
+	val fill = if (focused && holdProgress != null) Modifier.clip(CircleShape).drawBehind {
+		drawRect(Color(0xFFE6A5AB))
+		drawRect(Color(0xFFFFECE4), size = Size(size.width * holdProgress(), size.height))
+	} else Modifier
+	Button(
+		onClick = onClick, enabled = enabled,
+		modifier = modifier.onFocusChanged { focused = it.isFocused }.border(0.7.dp, border, CircleShape).then(fill),
+		// Dialog focus can arrive before ButtonBase starts collecting interactions.
+		colors = if (focused) palette.copy(
+			containerColor = palette.focusedContainerColor, contentColor = palette.focusedContentColor,
+		) else palette,
+		contentPadding = PaddingValues(horizontal = if (destructive) 13.dp else 16.dp, vertical = 7.dp),
+	) {
+		if (icon != null) {
+			Icon(painterResource(icon), null, Modifier.size(15.dp))
+			Spacer(Modifier.width(6.dp))
+		}
+		Text(label, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, letterSpacing = (-0.25).sp, maxLines = 1)
+	}
+}
+
+internal data class RequestBadgeStyle(val fill: Color, @DrawableRes val icon: Int)
+
+// Opaque fills keep ivory labels legible over both light and dark poster artwork.
+internal val requestBadges = mapOf(
+	"Available" to RequestBadgeStyle(Color(0xFF2A5B46), R.drawable.cinema_check),
+	"Processing" to RequestBadgeStyle(Color(0xFF484F88), R.drawable.btr_status_processing),
+	"Pending" to RequestBadgeStyle(Color(0xFF714C1F), R.drawable.btr_status_pending),
+	"Partial" to RequestBadgeStyle(Color(0xFF235957), R.drawable.btr_status_partial),
+	"Declined" to RequestBadgeStyle(Color(0xFF724456), R.drawable.btr_status_declined),
+	"Failed" to RequestBadgeStyle(Color(0xFF813B41), R.drawable.btr_status_failed),
+	"Blocked" to RequestBadgeStyle(Color(0xFF723B36), R.drawable.btr_status_blocked),
+	"Deleted" to RequestBadgeStyle(Color(0xFF644958), R.drawable.btr_status_deleted),
+)
+
+@Composable
+internal fun RequestPoster(item: RequestTitle, modifier: Modifier, showBadge: Boolean = true) {
+	Box(
+		modifier.aspectRatio(2f / 3).clip(RoundedCornerShape(8.dp))
+			.background(Brush.linearGradient(listOf(Color(0xFF363641), Color(0xFF17171A)))),
+		contentAlignment = Alignment.Center,
+	) {
+		Text(
+			item.title, Modifier.padding(12.dp), color = CinemaText, fontWeight = FontWeight.SemiBold,
+			fontSize = 15.sp, maxLines = 5, overflow = TextOverflow.Ellipsis,
+		)
+		if (item.poster != null) AsyncImage(
+			model = item.poster, imageLoader = koinInject<ImageLoader>(), contentDescription = null,
+			modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop,
+		)
+		if (showBadge) RequestStatusBadge(
+			LocalRequestProgress.current.resolve(item), Modifier.align(Alignment.BottomStart).padding(8.dp),
+		)
+	}
+}
+
+@Composable
+internal fun RequestStatusBadge(badgeItem: DownloadBadge, modifier: Modifier = Modifier) {
+	requestBadges[badgeItem.status]?.let { badge ->
+		val percent = badgeItem.downloadPercent?.takeIf {
+			badgeItem.status == "Processing" || badgeItem.status == "Partial"
+		}?.coerceIn(0, 100)
+		val pill = if (percent != null) {
+			val progress by animateFloatAsState(percent / 100f, tween(320), label = "Download progress")
+			val track = if (badgeItem.status == "Partial") Color(0xFF0C2020) else Color(0xFF15172B)
+			modifier.width(94.dp).heightIn(min = 23.dp).clip(CircleShape)
+				.drawBehind {
+					drawRect(track)
+					drawRect(badge.fill, size = Size(size.width * progress, size.height))
+				}
+				.clearAndSetSemantics { contentDescription = "Downloading, $percent percent" }
+		} else {
+			modifier.background(badge.fill, CircleShape)
+				.padding(start = 8.dp, end = 10.dp, top = 5.dp, bottom = 5.dp)
+		}
+		Row(
+			pill,
+			verticalAlignment = Alignment.CenterVertically,
+			horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+		) {
+			val icon = if (percent != null) R.drawable.btr_status_processing else badge.icon
+			Icon(painterResource(icon), null, Modifier.size(13.dp), CinemaIvory)
+			Text(
+				if (percent != null) "$percent%" else badgeItem.status,
+				color = CinemaIvory, fontWeight = FontWeight.SemiBold,
+				fontSize = 11.sp, lineHeight = 13.sp, maxLines = 1,
+			)
+		}
+	}
+}
+
+@Composable
+internal fun Modifier.discoveryFocus(focused: Boolean, shape: RoundedCornerShape): Modifier {
+	val lift = animateFloatAsState(if (focused) 1f else 0f, tween(210), label = "Discover focus")
+	return graphicsLayer {
+		this.shape = shape
+		translationY = -2.dp.toPx() * lift.value
+		shadowElevation = 9.dp.toPx() * lift.value
+		ambientShadowColor = Color(0x99E1E5F8)
+		spotShadowColor = Color(0x77E1E5F8)
+	}
+}
+
+@Composable
+internal fun ReleasePill(item: RequestTitle, modifier: Modifier) {
+	val label = releaseLabel(item.releaseDate) ?: return
+	Text(label, modifier.background(Color(0xEA282330), CircleShape).padding(horizontal = 8.dp, vertical = 4.dp),
+		color = Color(0xFFFFE6B9), fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+}
+
+@Composable
+internal fun RequestTile(item: RequestTitle, modifier: Modifier, onClick: () -> Unit) {
+	var focused by remember { mutableStateOf(false) }
+	val shape = RoundedCornerShape(11.dp)
+	Column {
+		ButtonBase(
+			onClick = onClick,
+			modifier = modifier.fillMaxWidth().discoveryFocus(focused, shape).onFocusChanged { focused = it.isFocused }
+				.border(2.dp, if (focused) CinemaIvory else Color.Transparent, shape),
+			shape = shape,
+			colors = ButtonDefaults.colors(containerColor = Color.Transparent, focusedContainerColor = Color.Transparent),
+		) {
+			RequestPoster(item, Modifier.padding(4.dp).fillMaxWidth())
+			ReleasePill(item, Modifier.align(Alignment.TopStart).padding(10.dp))
+		}
+		Text(
+			item.title, Modifier.padding(start = 5.dp, top = 4.dp), color = CinemaText,
+			fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+		)
+		Text(
+			item.metadata, Modifier.padding(start = 5.dp, top = 2.dp), color = CinemaMuted,
+			fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+		)
+	}
+}
+
+// Discover uses a compact symbol over the poster. Keep the spoken status and
+// show its full title and year beside the shelf heading when it receives focus.
+@Composable
+internal fun DiscoveryTile(item: RequestTitle, modifier: Modifier, onClick: () -> Unit) {
+	val state = LocalRequestProgress.current.resolve(item)
+	val status = state.downloadPercent?.let { "Downloading, $it percent" } ?: state.status.ifEmpty { "View details" }
+	val shape = RoundedCornerShape(8.dp)
+	var focused by remember { mutableStateOf(false) }
+	ButtonBase(
+		onClick = onClick,
+		modifier = modifier.discoveryFocus(focused, shape).onFocusChanged { focused = it.isFocused }
+			.border(if (focused) 2.dp else .7.dp, if (focused) CinemaIvory else Color(0x18FFFFFF), shape)
+			.semantics { contentDescription = listOfNotNull(item.title, item.metadata, releaseLabel(item.releaseDate), status).joinToString() },
+		shape = shape,
+		colors = ButtonDefaults.colors(containerColor = Color.Transparent, focusedContainerColor = Color.Transparent),
+	) {
+		RequestPoster(item, Modifier.fillMaxWidth(), showBadge = false)
+		DiscoveryBadge(state, Modifier.align(Alignment.TopEnd).padding(6.dp))
+		ReleasePill(item, Modifier.align(Alignment.BottomStart).padding(6.dp))
+	}
+}
+
+@Composable
+private fun DiscoveryBadge(state: DownloadBadge, modifier: Modifier) {
+	val available = state.status == "Available"
+	val percent = state.downloadPercent?.coerceIn(0, 100)
+	val style = requestBadges[state.status]
+	val outline = modifier.height(18.dp).border(.65.dp, Color(0x38FFFFFF), CircleShape).clip(CircleShape)
+	if (percent != null) {
+		val progress by animateFloatAsState(percent / 100f, tween(320), label = "Discover download progress")
+		Row(
+			outline.widthIn(min = 47.dp).drawBehind {
+				drawRect(Color(0xEE242740))
+				drawRect(Color(0xFF5A6497), size = Size(size.width * progress, size.height))
+				val height = 1.5.dp.toPx()
+				drawRect(Color(0xFFCDD6FF), topLeft = Offset(0f, size.height - height),
+					size = Size(size.width * progress, height))
+			}.padding(horizontal = 6.dp),
+			horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally),
+			verticalAlignment = Alignment.CenterVertically,
+		) {
+			Icon(painterResource(R.drawable.wave_download), null, Modifier.size(10.dp), CinemaIvory)
+			Text("$percent%", fontWeight = FontWeight.SemiBold, fontSize = 10.sp, color = CinemaIvory)
+		}
+	} else {
+		val fill = if (available) Color(0xEE16322D) else style?.fill ?: Color(0xEE24212B)
+		val icon = if (available) R.drawable.wave_check else style?.icon ?: R.drawable.wave_plus
+		Box(outline.width(18.dp).background(fill), contentAlignment = Alignment.Center) {
+			Icon(painterResource(icon), null, Modifier.size(12.dp), if (available) Color(0xFFA6E5C4) else CinemaIvory)
+		}
+	}
+}

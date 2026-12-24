@@ -1,0 +1,200 @@
+package org.jellyfin.androidtv.ui.presentation
+
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.Image
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.progressSemantics
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil3.ImageLoader
+import coil3.compose.AsyncImagePainter
+import coil3.compose.rememberAsyncImagePainter
+import org.jellyfin.androidtv.ui.base.CinemaIvory
+import org.jellyfin.androidtv.ui.base.CinemaText
+import org.jellyfin.androidtv.ui.base.Text
+import org.jellyfin.androidtv.ui.composable.item.ItemCard
+import org.jellyfin.androidtv.ui.home.cinemaLogo
+import org.jellyfin.androidtv.ui.home.TitleWordmark
+import org.jellyfin.androidtv.util.apiclient.*
+import org.jellyfin.sdk.api.client.ApiClient
+import org.jellyfin.sdk.model.api.BaseItemDto
+import org.jellyfin.sdk.model.api.BaseItemKind
+import org.jellyfin.sdk.model.api.ImageType
+import org.jellyfin.sdk.model.extensions.ticks
+import org.koin.compose.koinInject
+import kotlin.math.roundToLong
+
+internal fun BaseItemDto.isCinemaVideo() = when (type) {
+	BaseItemKind.MOVIE, BaseItemKind.EPISODE, BaseItemKind.SEASON, BaseItemKind.SERIES, BaseItemKind.VIDEO -> true
+	else -> false
+}
+
+internal fun BaseItemDto.cinemaCardImage(landscape: Boolean): JellyfinImage? {
+	val episode = type == BaseItemKind.EPISODE
+	val primary = itemImages[ImageType.PRIMARY]
+	if (!landscape) {
+		val poster = if (episode) seriesPrimaryImage ?: parentImages[ImageType.PRIMARY] ?: primary
+		else primary ?: seriesPrimaryImage ?: parentImages[ImageType.PRIMARY]
+		return poster ?: itemBackdropImages.firstOrNull() ?: parentBackdropImages.firstOrNull()
+			?: itemImages[ImageType.THUMB] ?: seriesThumbImage
+	}
+
+	// Prefer a still without embedded lettering so we can place the series or movie logo exactly once.
+	return itemBackdropImages.firstOrNull()
+		?: parentBackdropImages.firstOrNull()
+		?: primary?.takeIf { episode }
+		?: itemImages[ImageType.THUMB] ?: seriesThumbImage ?: parentImages[ImageType.THUMB] ?: primary
+}
+
+internal fun cinemaShelfCaption(episode: String?, total: Long?, progress: Float): String {
+	val left = total?.takeIf { it > 0 && progress.isFinite() && progress > 0f && progress < 1f }?.let {
+		val seconds = (it.ticks.inWholeSeconds * (1.0 - progress)).roundToLong()
+		val minutes = ((seconds + 59) / 60).coerceAtLeast(1)
+		when {
+			minutes < 60 -> "${minutes} min left"
+			minutes % 60 == 0L -> "${minutes / 60}h left"
+			else -> "${minutes / 60}h ${minutes % 60}m left"
+		}
+	}
+	return listOfNotNull(episode, left).joinToString("  ·  ")
+}
+
+private fun BaseItemDto.progressFraction(): Float {
+	val ticks = runTimeTicks
+	val position = userData?.playbackPositionTicks
+	if (ticks != null && ticks > 0 && position != null && position > 0) return (position.toFloat() / ticks).coerceIn(0f, 1f)
+	return userData?.playedPercentage?.toFloat()?.takeIf(Float::isFinite)?.div(100f)?.coerceIn(0f, 1f) ?: 0f
+}
+
+internal fun movieCaption(name: String): String {
+	if (name.length <= 31) return name
+	return name.substringAfter(": ").substringAfter(" and the ").trim().takeIf { it.length >= 5 } ?: name
+}
+
+private val shade = Brush.verticalGradient(
+	0.35f to Color.Transparent, 1f to Color(0xDA050508),
+)
+
+@Composable
+internal fun CinemaShelfCard(item: BaseItemDto, focused: Boolean, landscape: Boolean, versions: Int = 1) {
+	val still = remember(item, landscape) { item.cinemaCardImage(landscape) }
+	val api = koinInject<ApiClient>()
+	val loader = koinInject<ImageLoader>()
+	val episode = item.type == BaseItemKind.EPISODE
+	val title = if (episode) item.seriesName?.takeIf(String::isNotBlank) ?: item.name else item.name
+	val progress = item.progressFraction()
+	val episodeNumber = if (episode && item.indexNumber != null) {
+		listOfNotNull(item.parentIndexNumber?.let { "S$it" }, "E${item.indexNumber}").joinToString(" ")
+	} else null
+	val remaining = cinemaShelfCaption(null, item.runTimeTicks, progress)
+	val showLogo = still?.type == ImageType.BACKDROP || (landscape && episode && still?.type == ImageType.PRIMARY)
+	val posterFallback = landscape && !episode && still?.type == ImageType.PRIMARY
+	val width = if (landscape) 199.5.dp else 126.dp
+	val shape = RoundedCornerShape(if (landscape) 9.dp else 8.dp)
+	val image = rememberAsyncImagePainter(still?.getUrl(api, maxWidth = if (landscape) 780 else 510), loader)
+	val imageState by image.state.collectAsState()
+
+	val lift = animateFloatAsState(if (focused) 1f else 0f, tween(210), label = "Card lift")
+	Column(Modifier.width(width).graphicsLayer { translationY = -2.dp.toPx() * lift.value }.semantics(mergeDescendants = true) { contentDescription = title.orEmpty() }) {
+		ItemCard(
+			image = {
+				if (imageState is AsyncImagePainter.State.Loading) {
+					val pulse = rememberInfiniteTransition(label = "Artwork loading")
+					val light by pulse.animateFloat(.05f, .14f, infiniteRepeatable(tween(740), RepeatMode.Reverse), label = "Pulse")
+					Box(Modifier.fillMaxSize().drawBehind { drawRect(Color.White.copy(alpha = light)) })
+				}
+				Image(image, null, Modifier.fillMaxSize(), contentScale = if (posterFallback) ContentScale.Fit else ContentScale.Crop)
+			},
+			shape = shape,
+			modifier = Modifier
+				.fillMaxWidth()
+				.height(if (landscape) 112.5.dp else 189.dp)
+				.drawBehind {
+					if (lift.value > 0f) {
+						for (i in 1..5) {
+							val radius = i.dp.toPx()
+							drawRoundRect(CinemaIvory.copy(alpha = .14f * lift.value / i),
+								Offset(-radius, -radius), Size(size.width + 2 * radius, size.height + 2 * radius),
+								CornerRadius(8.dp.toPx() + radius), style = Stroke(1.3.dp.toPx()))
+						}
+					}
+				}
+				.border(if (focused) 2.dp else 0.6.dp, if (focused) CinemaIvory else Color(0x17FFFFFF), shape),
+			overlay = {
+				if (landscape) Box(Modifier.fillMaxSize().background(shade))
+				if (showLogo || still == null || imageState is AsyncImagePainter.State.Error) {
+					val logo = remember(item) { item.cinemaLogo() }
+					val painter = rememberAsyncImagePainter(logo?.getUrl(api, maxWidth = 490, maxHeight = 160), loader)
+					val logoState by painter.state.collectAsState()
+					val align = Modifier.align(Alignment.BottomStart)
+						.padding(start = 11.dp, end = 11.dp, bottom = if (landscape && progress > 0f) 17.5.dp else 11.dp)
+					if (logoState is AsyncImagePainter.State.Success) {
+						Image(painter, null, align.size(119.dp, if (episode) 29.dp else 39.dp), alignment = Alignment.BottomStart, contentScale = ContentScale.Fit)
+					} else {
+						TitleWordmark(title.orEmpty(), item, align.size(135.dp, 38.dp), compact = true)
+					}
+				}
+				if (!landscape) {
+					val badge = if (versions > 1) "$versions versions" else when (item.type) {
+						BaseItemKind.SEASON -> item.indexNumber?.let { "Season $it" }
+						BaseItemKind.SERIES -> item.productionYear?.toString()
+						else -> null
+					}
+					if (badge != null) Text(badge, Modifier.align(Alignment.TopStart).padding(7.dp)
+						.background(Color(0xE0141519), RoundedCornerShape(5.dp)).padding(horizontal = 6.dp, vertical = 3.dp),
+						fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = CinemaText)
+				}
+				if (landscape && progress > 0f) {
+					Box(Modifier.align(Alignment.BottomCenter).padding(horizontal = 10.dp, vertical = 8.5.dp)
+						.fillMaxWidth().height(3.dp).progressSemantics(progress).background(Color(0x49FFFFFF), CircleShape)) {
+						Box(Modifier.fillMaxWidth(progress).fillMaxHeight().background(CinemaText, CircleShape))
+					}
+				}
+			},
+		)
+		if (landscape) {
+			val label = episodeNumber ?: when (item.type) {
+				BaseItemKind.MOVIE -> "Movie"
+				BaseItemKind.SERIES -> "TV show"
+				else -> if (episode) "Episode" else "Video"
+			}
+			Row(Modifier.padding(start = 1.5.dp, top = 8.dp).height(16.dp),
+				verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+				Text(label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFE9E9EB),
+					letterSpacing = (-0.2).sp, maxLines = 1)
+				if (remaining.isNotBlank()) {
+					Box(Modifier.size(2.dp).background(Color(0xB8C9CBD1), CircleShape))
+					Text(remaining, color = Color(0xFFBDBEC5), fontSize = 12.sp,
+						letterSpacing = (-0.2).sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+				}
+			}
+			val subtitle = item.name?.takeIf { it.isNotBlank() } ?: title.orEmpty()
+			Text(if (item.type == BaseItemKind.MOVIE) movieCaption(subtitle) else subtitle, Modifier.width(width).padding(start = 1.5.dp, top = 2.5.dp).height(16.dp),
+				fontSize = 12.sp, letterSpacing = (-0.22).sp, color = if (focused) CinemaText else Color(0xFFA6A8B1),
+				maxLines = 1, overflow = TextOverflow.Ellipsis)
+		}
+	}
+}

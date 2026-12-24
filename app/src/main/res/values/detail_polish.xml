@@ -1,0 +1,21 @@
+<resources>
+    <string name="detail_more">More</string>
+    <string name="detail_read_more">Read more</string>
+    <string name="detail_library_seasons">Seasons in your library</string>
+    <string name="detail_check_seasons">Check seasons in Requests</string>
+    <string name="detail_first_episode">First episode</string>
+    <string name="detail_delete_series">Delete entire series</string>
+    <string name="detail_delete_episode">Delete episode</string>
+    <string name="detail_delete_season">Delete season</string>
+    <string name="detail_delete_person">Delete person</string>
+    <string name="detail_delete_series_scope">Permanently delete this series and all its seasons and episode files through Jellyfin. Sonarr tracking and Seerr requests will remain.</string>
+    <string name="detail_delete_episode_scope">Permanently delete this episode and its associated files through Jellyfin. Sonarr tracking and Seerr requests will remain.</string>
+    <string name="detail_delete_season_scope">Permanently delete this season and all its episode files through Jellyfin. Sonarr tracking and Seerr requests will remain.</string>
+    <string name="detail_delete_person_scope">Permanently delete this person record through Jellyfin.</string>
+    <string name="detail_delete_running">Deleting through Jellyfin…</string>
+    <string name="detail_manage">Manage</string>
+    <string name="detail_playback">Playback</string>
+    <string name="detail_play_next">Play %1$s</string>
+    <string name="detail_unwatched">%1$d unwatched</string>
+    <string name="detail_trailer">Trailer</string>
+</resources>

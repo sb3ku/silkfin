@@ -1,0 +1,383 @@
+package org.jellyfin.androidtv.ui.itemdetail
+
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.view.Gravity
+import android.view.KeyEvent
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.core.content.res.ResourcesCompat
+import androidx.core.text.bold
+import androidx.core.text.buildSpannedString
+import androidx.core.text.color
+import androidx.core.view.children
+import androidx.core.view.isVisible
+import androidx.leanback.widget.ItemBridgeAdapter
+import androidx.leanback.widget.ListRow
+import androidx.leanback.widget.ObjectAdapter
+import androidx.leanback.widget.Row
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.jellyfin.androidtv.R
+import org.jellyfin.androidtv.data.repository.ItemRepository
+import org.jellyfin.androidtv.databinding.MovieTabsBinding
+import org.jellyfin.androidtv.databinding.ViewRowDetailsBinding
+import org.jellyfin.androidtv.ui.home.cinemaRange
+import org.jellyfin.androidtv.ui.home.movieIntro
+import org.jellyfin.androidtv.ui.itemhandling.BaseRowItem
+import org.jellyfin.androidtv.ui.itemhandling.ItemRowAdapter
+import org.jellyfin.androidtv.ui.presentation.MutableObjectAdapter
+import org.jellyfin.androidtv.util.dp
+import org.jellyfin.androidtv.util.stripHtml
+import org.jellyfin.sdk.api.client.ApiClient
+import org.jellyfin.sdk.api.client.exception.ApiClientException
+import org.jellyfin.sdk.api.client.extensions.tvShowsApi
+import org.jellyfin.sdk.model.api.BaseItemDto
+import org.jellyfin.sdk.model.api.BaseItemKind
+import org.jellyfin.sdk.model.api.MediaStreamType
+import org.jellyfin.sdk.model.api.VideoRangeType
+import org.koin.android.ext.android.inject
+import timber.log.Timber
+import java.util.Locale
+
+// FullDetailsFragment keeps this small value across detaching and reattaching its view.
+// Never retain a grid or a view holder after opening a person, another film or a chapter.
+class MovieTabSelection {
+	var section: Long? = null
+		private set
+	var card = 0
+	var restoreCard = false
+
+	fun select(id: Long) {
+		if (section == id) return
+		section = id
+		card = 0
+		restoreCard = false
+	}
+}
+
+private const val CAST = 1L
+private const val CHAPTERS = 2L
+private const val SIMILAR = 5L
+private const val DETAILS = -2L
+
+internal fun movieTabOrder(id: Long) = when (id) {
+	CAST -> 0
+	CHAPTERS -> 1
+	SIMILAR -> 2
+	DETAILS -> 3
+	else -> 4 // Extra parts, local trailers, specials and optional media stream diagnostics.
+}
+
+private class Tab(val id: Long, val label: String, var items: ObjectAdapter?, val season: BaseItemDto? = null)
+
+internal fun videoFormats(range: VideoRangeType?) = when (range) {
+	VideoRangeType.DOVI_WITH_HDR10 -> "Dolby Vision / HDR10"
+	VideoRangeType.DOVI_WITH_HDR10_PLUS, VideoRangeType.DOVI_WITH_ELHDR10_PLUS -> "Dolby Vision / HDR10+"
+	VideoRangeType.DOVI_WITH_HLG -> "Dolby Vision / HLG"
+	VideoRangeType.SDR -> "SDR"
+	else -> cinemaRange(range)
+}
+
+internal fun formatMbps(bits: Int?) = bits?.takeIf { it > 0 }?.let {
+	String.format(Locale.ENGLISH, "%.1f Mbps", it / 1_000_000.0)
+}
+
+// Reuse the server-backed adapters and the existing item launcher so chapter starts,
+// long presses, playback permissions and returning from a cast detail page still work.
+class MovieTabs @JvmOverloads constructor(
+	private val host: FullDetailsFragment,
+	rows: MutableObjectAdapter<Row>,
+	private val selection: MovieTabSelection,
+	seasons: List<BaseItemDto> = emptyList(),
+) {
+	private val api by host.inject<ApiClient>()
+	private var reloadSeason: (() -> Unit)? = null
+
+	fun refreshEpisodes() = reloadSeason?.invoke()
+
+	private val tabs = seasons.mapIndexed { index, season ->
+		Tab(-1000L - index, season.seasonLabel(), null, season)
+	} + buildList {
+		rows.filterIsInstance<ListRow>().forEachIndexed { index, row ->
+			val header = row.headerItem ?: return@forEachIndexed
+			if (row.adapter is ItemRowAdapter || (host.mBaseItem.type == BaseItemKind.MOVIE && row.adapter.size() > 0)) {
+				val id = header.id.takeIf { it >= 0 } ?: (100L + index)
+				add(Tab(id, header.name.orEmpty(), row.adapter))
+			}
+		}
+		add(Tab(DETAILS, host.getString(R.string.movie_tab_details), null))
+	}.sortedBy { movieTabOrder(it.id) }
+
+	fun attach(overview: ViewRowDetailsBinding, row: MyDetailsOverviewRow) {
+		val container = overview.fdMovieTabs
+		val context = container.context
+		container.isVisible = true
+		if (container.childCount != 0) {
+			MovieTabsBinding.bind(container.getChildAt(0)).filmInfo.text = details(row)
+			return
+		}
+		val ui = MovieTabsBinding.inflate(LayoutInflater.from(context), container, true)
+		ui.filmInfo.text = details(row)
+		val grid = ui.cards
+		grid.setHorizontalSpacing((12.5f * context.resources.displayMetrics.density).toInt())
+		grid.setNumRows(1)
+		grid.itemAnimator = null
+
+		val bridge = ItemBridgeAdapter()
+		var current: Tab? = null
+		var load: Job? = null
+		var failed = false
+		var enterWhenLoaded = false
+		fun currentButton() = current?.let { ui.tabRow.getChildAt(tabs.indexOf(it)) }
+		fun enterSection(): Boolean {
+			if (current?.season != null && current?.items == null) {
+				enterWhenLoaded = true
+				if (failed) reloadSeason?.invoke()
+				return true
+			}
+			if (ui.filmInfo.isVisible) return ui.filmInfo.requestFocus()
+			return bridge.itemCount > 0 && grid.requestFocus()
+		}
+		fun updateVisibility() {
+			val populated = current?.items != null && bridge.itemCount > 0
+			grid.isVisible = populated
+			val season = current?.season != null
+			ui.noResults.isVisible = (season || current?.items != null) && !populated
+			ui.noResults.setText(when {
+				!season -> R.string.movie_tab_unavailable
+				failed -> R.string.series_episodes_error
+				current?.items == null -> R.string.series_episodes_loading
+				else -> R.string.series_no_episodes
+			})
+			ui.filmInfo.isVisible = !season && current?.items == null
+			if (selection.restoreCard && populated) {
+				grid.selectedPosition = selection.card.coerceIn(0, bridge.itemCount - 1)
+				grid.post {
+					if (selection.restoreCard && grid.isAttachedToWindow && grid.requestFocus()) {
+						selection.restoreCard = false
+					}
+				}
+			}
+		}
+
+		fun fetchSeason(tab: Tab) {
+			val season = tab.season ?: return
+			load?.cancel()
+			failed = false
+			updateVisibility()
+			load = host.viewLifecycleOwner.lifecycleScope.launch {
+				val episodes = try {
+					withContext(Dispatchers.IO) {
+						api.tvShowsApi.getEpisodes(
+							seriesId = row.item.id, seasonId = season.id, isMissing = false,
+							fields = ItemRepository.browseFields,
+						).content.items
+					}
+				} catch (error: ApiClientException) {
+					Timber.w(error, "Unable to load episodes")
+					failed = true
+					updateVisibility()
+					return@launch
+				}
+				if (tab !== current || host.mBaseItem.id != row.item.id) return@launch
+				val adapter = ItemRowAdapter(context, episodes, EpisodePresenter(), null, true)
+				adapter.Retrieve()
+				tab.items = adapter
+				bridge.setAdapter(adapter)
+				if (episodes.isNotEmpty() && !selection.restoreCard) {
+					grid.selectedPosition = episodes.indexOfFirst { it.id == host.seriesNextEpisode?.id }.coerceAtLeast(0)
+				}
+				updateVisibility()
+				if (enterWhenLoaded && episodes.isNotEmpty()) grid.post {
+					if (tab === current && currentButton()?.hasFocus() == true) grid.requestFocus()
+					enterWhenLoaded = false
+				}
+			}
+		}
+
+		reloadSeason = {
+			tabs.filter { it.season != null && it !== current }.forEach { it.items = null }
+			current?.let { fetchSeason(it) }
+		}
+
+		val observer = object : ObjectAdapter.DataObserver() {
+			override fun onChanged() { grid.post { updateVisibility() } }
+		}
+		bridge.setAdapterListener(object : ItemBridgeAdapter.AdapterListener() {
+			override fun onCreate(holder: ItemBridgeAdapter.ViewHolder) {
+				val card = holder.itemView
+				val presenterFocus = card.onFocusChangeListener
+				var seriesSummary: CharSequence? = null
+				var summaryVisible = false
+				var seriesCredit: CharSequence? = null
+				card.setOnFocusChangeListener { view, hasFocus ->
+					presenterFocus?.onFocusChange(view, hasFocus)
+					if (hasFocus) {
+						host.mCurrentItem = holder.item as? BaseRowItem
+						selection.card = holder.bindingAdapterPosition.coerceAtLeast(0)
+						val episode = host.mCurrentItem?.baseItem
+						if (row.item.type == BaseItemKind.SERIES && episode?.type == BaseItemKind.EPISODE) {
+							summaryVisible = overview.fdSummaryText.isVisible
+							seriesSummary = overview.fdSummaryText.text
+							seriesCredit = overview.fdMovieCredit.text
+							overview.fdMovieCredit.text = listOfNotNull(episode.detailNumber(), episode.name).joinToString("   ·   ")
+							episode.overview?.takeIf(String::isNotBlank)?.let {
+								overview.fdSummaryText.isVisible = true
+								overview.fdSummaryText.text = movieIntro(null, null, it.stripHtml())
+							}
+						}
+					} else {
+						if (host.mCurrentItem === holder.item) host.mCurrentItem = null
+						seriesCredit?.let { overview.fdMovieCredit.text = it }
+						seriesSummary?.let {
+							overview.fdSummaryText.text = it
+							overview.fdSummaryText.isVisible = summaryVisible
+						}
+						seriesCredit = null
+						seriesSummary = null
+					}
+				}
+			}
+
+			override fun onBind(holder: ItemBridgeAdapter.ViewHolder) {
+				val item = holder.item as? BaseRowItem ?: return
+				val adapter = current?.items as? ItemRowAdapter ?: return
+				holder.itemView.setOnClickListener {
+					selection.restoreCard = true
+					host.openMovieCard(item, adapter)
+				}
+			}
+
+			override fun onUnbind(holder: ItemBridgeAdapter.ViewHolder) {
+				holder.itemView.setOnClickListener(null)
+			}
+		})
+		grid.adapter = bridge
+
+		fun activate(tab: Tab) {
+			if (current != tab) {
+				load?.cancel()
+				failed = false
+				enterWhenLoaded = false
+				selection.select(tab.id)
+				current?.takeIf { it.season == null }?.items?.unregisterObserver(observer)
+				current = tab
+				bridge.setAdapter(tab.items)
+				if (tab.season == null) tab.items?.registerObserver(observer)
+				else if (tab.items == null) fetchSeason(tab)
+				if (!selection.restoreCard && bridge.itemCount > 0) {
+					val resume = host.seriesNextEpisode?.id
+					grid.selectedPosition = if (tab.season == null || resume == null) 0 else
+						(0 until bridge.itemCount).firstOrNull { (tab.items?.get(it) as? BaseRowItem)?.itemId == resume } ?: 0
+				}
+				updateVisibility()
+			}
+			val selectedButton = currentButton()
+			ui.tabRow.children.forEach { child ->
+				val active = child === selectedButton
+				child.isSelected = active
+				(child as TextView).setTextColor(when {
+					child.isFocused -> Color.rgb(16, 17, 21)
+					active -> Color.rgb(249, 248, 243)
+					else -> Color.rgb(170, 169, 181)
+				})
+				child.background = when {
+					child.isFocused -> GradientDrawable().apply {
+						cornerRadius = 18.dp(context).toFloat()
+						setColor(Color.rgb(249, 248, 243))
+					}
+					active -> context.getDrawable(R.drawable.movie_tab_active)
+					else -> null
+				}
+			}
+		}
+
+		tabs.forEachIndexed { index, tab ->
+			val label = TextView(context).apply {
+				id = View.generateViewId()
+				text = tab.label
+				isFocusable = true
+				isFocusableInTouchMode = true
+				typeface = ResourcesCompat.getFont(context, R.font.inter_600)
+				textSize = 15f
+				letterSpacing = -.027f
+				includeFontPadding = false
+				setSingleLine()
+				gravity = Gravity.CENTER
+				val inset = 9.dp(context)
+				setPadding(inset, 0, inset, 0)
+				setOnFocusChangeListener { _, hasFocus ->
+					if (hasFocus) {
+						host.mCurrentItem = null
+						selection.restoreCard = false
+						activate(tab)
+					} else current?.let { activate(it) }
+				}
+				setOnClickListener {
+					activate(tab)
+					enterSection()
+				}
+				setOnKeyListener { _, code, event ->
+					event.action == KeyEvent.ACTION_DOWN && when (code) {
+						KeyEvent.KEYCODE_DPAD_DOWN -> enterSection()
+						KeyEvent.KEYCODE_DPAD_UP -> overview.fdButtonRow.requestFocus()
+						else -> false
+					}
+				}
+			}
+			ui.tabRow.addView(label, LinearLayout.LayoutParams(
+				ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT,
+			).apply { if (index > 0) marginStart = 7.dp(context) })
+		}
+		grid.setOnKeyInterceptListener { event ->
+			event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_DPAD_UP &&
+				currentButton()?.requestFocus() == true
+		}
+		ui.filmInfo.setOnKeyListener { _, code, event ->
+			event.action == KeyEvent.ACTION_DOWN && code == KeyEvent.KEYCODE_DPAD_UP && currentButton()?.requestFocus() == true
+		}
+		for (button in row.actions) button.setOnKeyListener { _, code, event ->
+			event.action == KeyEvent.ACTION_DOWN && code == KeyEvent.KEYCODE_DPAD_DOWN && currentButton()?.requestFocus() == true
+		}
+		val nextSeason = host.seriesNextEpisode?.seasonId
+		activate(tabs.firstOrNull { it.id == selection.section }
+			?: tabs.firstOrNull { nextSeason != null && it.season?.id == nextSeason }
+			?: tabs.firstOrNull { it.season != null && it.season.indexNumber != 0 }
+			?: tabs.first())
+		currentButton()?.let { button ->
+			ui.tabRow.post {
+				val scroll = ui.tabRow.parent as android.widget.HorizontalScrollView
+				if (button.right > scroll.width) scroll.scrollTo(button.left - scroll.width / 2, 0)
+			}
+		}
+	}
+
+	private fun details(row: MyDetailsOverviewRow) = buildSpannedString {
+		val item = row.item
+		val source = item.mediaSources?.getOrNull(row.selectedMediaSourceIndex)
+		val streams = source?.mediaStreams?.takeIf { it.isNotEmpty() } ?: item.mediaStreams.orEmpty()
+		val video = streams.firstOrNull { it.type == MediaStreamType.VIDEO }
+		val audio = streams.filter { it.type == MediaStreamType.AUDIO }
+		val selectedAudio = audio.firstOrNull { it.index == source?.defaultAudioStreamIndex } ?: audio.firstOrNull()
+		bold { append(listOfNotNull(item.name, item.productionYear?.toString(), item.genres?.joinToString(", ")?.ifBlank { null }).joinToString("   ·   ")) }
+		val format = listOfNotNull(
+			source?.container?.uppercase(Locale.ROOT),
+			video?.width?.let { width -> video.height?.let { height -> "$width × $height" } },
+			video?.codec?.uppercase(Locale.ROOT),
+			videoFormats(video?.videoRangeType),
+			formatMbps(source?.bitrate?.takeIf { it > 0 } ?: video?.bitRate),
+			selectedAudio?.codec?.uppercase(Locale.ROOT),
+			selectedAudio?.channelLayout,
+			if (audio.any { it.profile?.contains("Atmos", true) == true }) "Dolby Atmos" else null,
+		)
+		if (format.isNotEmpty()) color(Color.rgb(197, 197, 204)) { append("\n" + format.joinToString("   ·   ")) }
+		item.overview?.takeIf(String::isNotBlank)?.let { append("\n\n" + it.stripHtml()) }
+	}
+}
