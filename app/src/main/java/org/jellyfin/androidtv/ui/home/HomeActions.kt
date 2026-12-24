@@ -156,7 +156,9 @@ internal fun SurpriseMe(tonight: Boolean = false, onDismiss: () -> Unit) {
 			return@LaunchedEffect
 		}
 		try {
-			val movies = api.genresApi.getGenres(includeItemTypes = setOf(BaseItemKind.MOVIE), enableImages = false)
+			val movies = withContext(Dispatchers.IO) {
+				api.genresApi.getGenres(includeItemTypes = setOf(BaseItemKind.MOVIE), enableImages = false)
+			}
 			genres = listOf(null) + genreNames(movies.content.items.map { it.name })
 		} catch (cancelled: CancellationException) {
 			throw cancelled

@@ -1,3 +1,7 @@
+# Silkfin 2.1.1
+
+Fixed a loading error in profile history and lists. Genre and franchise lookups also run off the UI thread. Featured film, accent and spacing settings now use ivory text on charcoal panels. The optional 2.1.0 server plugin is unchanged.
+
 # Silkfin 2.1.0
 
 1. **Find a film for tonight.** Choose a mood and a runtime in Tonight’s Pick. Home uses recent viewing and your ratings. Pin films to the full-screen banner, choose its source or let it rotate.

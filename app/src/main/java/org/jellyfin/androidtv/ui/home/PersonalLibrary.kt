@@ -25,6 +25,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.fragment.app.Fragment
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.jellyfin.androidtv.R
 import org.jellyfin.androidtv.data.repository.ItemRepository
 import org.jellyfin.androidtv.ui.base.*
@@ -179,19 +181,24 @@ internal fun PersonalLibrary(close: () -> Unit) {
 		try {
 			val slice = ids.drop(page * batch).take(batch)
 			if (!history && slice.isEmpty()) { items = emptyList(); return@LaunchedEffect }
-			val titles = if (history) api.itemsApi.getItems(
-				recursive = true, includeItemTypes = setOf(BaseItemKind.MOVIE, BaseItemKind.EPISODE),
-				sortBy = setOf(ItemSortBy.DATE_PLAYED), sortOrder = setOf(SortOrder.DESCENDING),
-				fields = ItemRepository.browseFields, imageTypeLimit = 1, startIndex = page * batch, limit = batch + 1,
-				enableTotalRecordCount = false,
-			).content.items.filter { it.userData?.lastPlayedDate != null }
-			else api.itemsApi.getItems(ids = slice, fields = ItemRepository.browseFields, imageTypeLimit = 1,
-				recursive = true, collapseBoxSetItems = false).content.items
-				.filter { it.id in slice }.sortedBy { slice.indexOf(it.id) }
+			val titles = withContext(Dispatchers.IO) {
+				if (history) api.itemsApi.getItems(
+					recursive = true, includeItemTypes = setOf(BaseItemKind.MOVIE, BaseItemKind.EPISODE),
+					sortBy = setOf(ItemSortBy.DATE_PLAYED), sortOrder = setOf(SortOrder.DESCENDING),
+					fields = ItemRepository.browseFields, imageTypeLimit = 1, startIndex = page * batch, limit = batch + 1,
+					enableTotalRecordCount = false,
+				).content.items.filter { it.userData?.lastPlayedDate != null }
+				else api.itemsApi.getItems(ids = slice, fields = ItemRepository.browseFields, imageTypeLimit = 1,
+					recursive = true, collapseBoxSetItems = false).content.items
+					.filter { it.id in slice }.sortedBy { slice.indexOf(it.id) }
+			}
 			hasMore = if (history) titles.size > batch else ids.size > (page + 1) * batch
 			items = titles.take(batch)
 		} catch (cancelled: CancellationException) { throw cancelled }
-		catch (_: Exception) { failed = true }
+		catch (failure: Exception) {
+			timber.log.Timber.w("My library unavailable (%s)", failure.javaClass.simpleName)
+			failed = true
+		}
 	}
 	DialogBase(true, close) {
 		Column(Modifier.fillMaxSize().background(CinemaNight).padding(horizontal = 42.dp, vertical = 28.dp)) {

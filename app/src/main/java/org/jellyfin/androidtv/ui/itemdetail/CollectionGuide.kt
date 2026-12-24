@@ -95,12 +95,14 @@ internal suspend fun ApiClient.completeFranchise(
 			val catalog = seeds.flatMap { film -> client.collection(requireNotNull(film.tmdbNumber())).verifiedCollection(film) }
 				.distinctBy { it.tmdbId }
 			if (catalog.isEmpty()) return@withTimeoutOrNull local
-			val found = itemsApi.getItems(
-				years = catalog.mapNotNull { it.year }.distinct(), recursive = true, collapseBoxSetItems = false,
-				includeItemTypes = setOf(BaseItemKind.MOVIE), imageTypeLimit = 1, enableUserData = true,
-				fields = setOf(ItemFields.PROVIDER_IDS, ItemFields.ORIGINAL_TITLE, ItemFields.TAGS),
-				limit = 500, enableTotalRecordCount = true,
-			).content
+			val found = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+				itemsApi.getItems(
+					years = catalog.mapNotNull { it.year }.distinct(), recursive = true, collapseBoxSetItems = false,
+					includeItemTypes = setOf(BaseItemKind.MOVIE), imageTypeLimit = 1, enableUserData = true,
+					fields = setOf(ItemFields.PROVIDER_IDS, ItemFields.ORIGINAL_TITLE, ItemFields.TAGS),
+					limit = 500, enableTotalRecordCount = true,
+				).content
+			}
 			if (found.totalRecordCount > found.items.size) return@withTimeoutOrNull local
 			val available = found.items.filter { movie -> catalog.any { it.matches(movie) } }
 			val owned = collectionReleases(anchor.id, (members + available).distinctBy { it.id }).ifEmpty { members }

@@ -51,7 +51,7 @@ internal fun ProfileChoice(key: String, title: String, options: List<String>, hi
 		trailingContent = {
 			Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
 				if (key == ACCENT) Box(Modifier.size(11.dp).background(accent(index), CircleShape))
-				Text(options[index], fontSize = 13.sp)
+				Text(options[index], fontSize = 13.sp, color = CinemaIvory)
 			}
 		},
 		modifier = Modifier.focusKey(key),

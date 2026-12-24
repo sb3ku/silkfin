@@ -16,7 +16,9 @@ Built on [Jellyfin for Android TV 0.20.2](https://github.com/jellyfin/jellyfin-a
 
 [Explore the gallery and installation guide](https://sb3ku.github.io/silkfin/) · [Release history](CHANGES.md)
 
-## New in 2.1.0
+## New in 2.1
+
+**2.1.1** fixes history and list loading and improves settings contrast. The companion stays at 2.1.0.
 
 1. **Find a film for tonight.** Choose a mood and a runtime in Tonight’s Pick. Home uses recent viewing and your ratings. Pin films to the full-screen banner, choose its source or let it rotate.
 2. **Follow a story.** See viewing dates, episode gaps and upcoming premieres. Browse available and missing films together with the companion. Story order appears for recognized Middle-earth and Star Wars films or collections with complete, unique `Story order: N` tags.
