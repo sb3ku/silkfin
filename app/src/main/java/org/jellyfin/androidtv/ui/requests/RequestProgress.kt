@@ -67,3 +67,37 @@ internal fun rememberRequestProgress(client: RequestsClient, origin: RequestPage
 	}
 	return progress
 }
+
+// Cache only active IDs, scoped to this server and profile. Never announce an existing library on first sign-in.
+internal fun RequestTitle.noticeKey() = "$id/$type/$tmdbId"
+
+@Composable
+internal fun RequestNotices(client: RequestsClient, notify: (String) -> Unit) {
+	val owner = LocalLifecycleOwner.current
+	val context = androidx.compose.ui.platform.LocalContext.current
+	LaunchedEffect(client, owner) {
+		val prefs = context.getSharedPreferences("silkfin_request_state", android.content.Context.MODE_PRIVATE)
+		val key = client.listKey
+		owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+			while (isActive) {
+				try {
+					val last = prefs.getLong("$key/last", 0)
+					val now = System.currentTimeMillis()
+					if (now - last !in 0L..59_999L) {
+						val list = client.items(null, RequestPage()).items
+						val waiting = prefs.getStringSet(key, emptySet()).orEmpty()
+						val ready = list.filter { it.status == "Available" && it.noticeKey() in waiting }
+						val pending = list.filter { it.status in setOf("Processing", "Partial", "Pending") }.mapTo(mutableSetOf()) { it.noticeKey() }
+						prefs.edit().putStringSet(key, pending).putLong("$key/last", now).apply()
+						if (ready.isNotEmpty()) notify(if (ready.size == 1) "Now available  ·  ${ready.first().title}" else "${ready.size} requests are now available")
+					}
+				} catch (cancelled: CancellationException) {
+					throw cancelled
+				} catch (_: Exception) {
+					// Keep the last successful snapshot when the companion is offline.
+				}
+				delay(60_000)
+			}
+		}
+	}
+}

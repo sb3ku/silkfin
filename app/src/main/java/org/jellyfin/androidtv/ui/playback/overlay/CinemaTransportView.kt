@@ -38,7 +38,7 @@ class CinemaTransportView @JvmOverloads constructor(
 	private var visible by mutableStateOf(false)
 	private var focus by mutableStateOf(TIMELINE)
 	private var position by mutableStateOf(TransportPosition(0, 0, false, 1f))
-	private var pending: Long? = null
+	private var pending by mutableStateOf<Long?>(null)
 	private var resumeOnCancel = false
 	private var lastBoundId: String? = null
 	private val owner get() = controller.fragment
@@ -52,7 +52,7 @@ class CinemaTransportView @JvmOverloads constructor(
 		addView(ComposeView(context).apply {
 			setContent {
 				val item = media
-				if (visible && item != null) CinemaPlayer(item, position, focus, hasPreview, ::choose)
+				if (visible && item != null) CinemaPlayer(item, position, focus, hasPreview, pending != null, ::choose)
 			}
 		}, LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
 	}

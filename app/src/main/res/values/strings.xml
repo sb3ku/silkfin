@@ -567,7 +567,7 @@
     <string name="segment_action_skip">Skip</string>
     <string name="segment_type_commercial">Commercials</string>
     <string name="segment_type_intro">Intros</string>
-    <string name="segment_type_outro">Outros</string>
+    <string name="segment_type_outro">Credits</string>
     <string name="segment_type_preview">Previews</string>
     <string name="segment_type_recap">Recaps</string>
     <string name="segment_type_unknown">Unknown segments</string>

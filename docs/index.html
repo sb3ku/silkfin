@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101113">
+  <meta name="referrer" content="no-referrer">
+  <meta name="description" content="Silkfin is an independent, open-source Jellyfin client for Android TV and Google TV. Explore TV screenshots, download the signed APK and set it up on your TV.">
+  <title>Silkfin — Jellyfin for Android TV and Google TV</title>
+  <link rel="icon" href="images/silkfin-mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="wrap">
+    <img class="brand" src="images/silkfin.svg" width="360" height="104" alt="Silkfin">
+    <nav aria-label="Main">
+      <a href="#install">Install</a>
+      <a href="#releases">Releases</a>
+      <a href="https://github.com/sb3ku/silkfin">GitHub</a>
+    </nav>
+  </header>
+  <main id="main">
+    <section class="hero wrap" aria-labelledby="headline">
+      <div class="intro">
+        <h1 id="headline">Your Jellyfin library on the big screen.</h1>
+        <p>Silkfin is an independent, open-source app for Android TV and Google TV. Browse by genre, explore the cast and find a scene with your remote.</p>
+        <div class="actions">
+          <a class="download" href="https://github.com/sb3ku/silkfin/releases/latest/download/silkfin.apk">
+            <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
+            Download APK
+          </a>
+          <a href="#install">How to install</a>
+        </div>
+        <p class="version">Signed release <a href="#releases">v1.1.0</a></p>
+      </div>
+      <fieldset class="gallery">
+        <legend class="sr">Select a TV screenshot</legend>
+        <input class="sr" type="radio" name="shot" id="film" checked>
+        <input class="sr" type="radio" name="shot" id="similar">
+        <input class="sr" type="radio" name="shot" id="formats">
+        <input class="sr" type="radio" name="shot" id="artwork">
+        <div class="screen">
+          <a class="film" href="images/film.png">
+            <img src="images/film.png" width="1920" height="1080" fetchpriority="high" alt="Open full-size Drive movie page with play controls, format badges and cast portraits">
+          </a>
+          <a class="similar" href="images/similar.png">
+            <img src="images/similar.png" width="1920" height="1080" loading="lazy" alt="Open full-size row of similar movies below Drive">
+          </a>
+          <a class="formats" href="images/formats.png">
+            <img src="images/formats.png" width="1920" height="1080" loading="lazy" alt="Open full-size Details tab showing resolution, video formats and audio tracks">
+          </a>
+          <a class="artwork" href="images/artwork.png">
+            <img src="images/artwork.png" width="1920" height="1080" loading="lazy" alt="Open full-size La La Land page with its title artwork and backdrop">
+          </a>
+        </div>
+        <div class="tabs">
+          <label for="film">Cast</label>
+          <label for="similar">Similar movies</label>
+          <label for="formats">Details</label>
+          <label for="artwork">Artwork</label>
+        </div>
+      </fieldset>
+    </section>
+
+    <section class="features wrap" aria-label="On your TV">
+      <article>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 9-7 9 7v9a2 2 0 0 1-2 2h-4v-8H9v8H5a2 2 0 0 1-2-2Z"/></svg>
+        <h2>Home</h2>
+        <p>Short on time? Open 90-Minute Movies. Explore Hidden Gems or turn on muted previews for featured movies with local trailers.</p>
+      </article>
+      <article>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="m10 9 5 3-5 3Z"/></svg>
+        <h2>Player</h2>
+        <p>Pause to see when the film will finish. Browse seven frames with Jellyfin Trickplay. Keep your preferred audio and subtitles for each series.</p>
+      </article>
+      <article>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="m16 8-2.5 5.5L8 16l2.5-5.5Z"/></svg>
+        <h2>Discover</h2>
+        <p>Filter by provider, explore upcoming releases and track requests with Seerr and the optional <a href="https://github.com/sb3ku/silkfin/tree/main/companion">server plugin</a>.</p>
+      </article>
+      <article>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 5v6h-6M3 19v-6h6M21 11a9 9 0 0 0-16-5m-2 7a9 9 0 0 0 16 5"/></svg>
+        <h2>Updates</h2>
+        <p>Home checks GitHub once a day. Open <strong>Settings → Updates</strong> to turn off checks or install a release. Android asks before installing.</p>
+      </article>
+    </section>
+
+    <div class="guide">
+      <div class="wrap columns">
+        <section id="install" aria-labelledby="installation">
+          <h2 id="installation">Install on your TV</h2>
+          <p>Use Android TV or Google TV running Android 6.0 or later and an account on Jellyfin Server 10.11 or later. You provide the server and media.</p>
+          <ol>
+            <li>Download <a href="https://github.com/sb3ku/silkfin/releases/latest/download/silkfin.apk">silkfin.apk</a> and transfer it to your TV. The <a href="https://github.com/sb3ku/silkfin/releases/latest">release page</a> includes the SHA-256 checksum.</li>
+            <li>Open the APK in a file manager. If prompted, allow that file manager to install apps. Turn the permission off again after installation.</li>
+            <li>Launch Silkfin, select your Jellyfin server and sign in. Use HTTPS for remote connections.</li>
+          </ol>
+          <details>
+            <summary>Install with Android platform tools</summary>
+            <p>With the TV connected and authorized, run these commands in the folder containing the APK and checksum.</p>
+            <pre><code>grep &apos;  silkfin.apk$&apos; SHA256SUMS | shasum -a 256 -c -
+adb install -r silkfin.apk</code></pre>
+          </details>
+        </section>
+        <section id="releases" aria-labelledby="history">
+          <h2 id="history">Release history</h2>
+          <h3><a href="https://github.com/sb3ku/silkfin/releases/tag/v1.1.0">v1.1.0</a></h3>
+          <p>New Home collections, optional trailer previews, TV updates and a companion plugin for Discover and Seerr requests.</p>
+          <h3><a href="https://github.com/sb3ku/silkfin/releases/tag/v1.0.1">v1.0.1</a></h3>
+          <p>Reelshade became Silkfin. Install the signed GitHub release over the earlier build to keep your sign-in and settings.</p>
+          <a href="https://github.com/sb3ku/silkfin/releases">All releases and checksums</a>
+        </section>
+      </div>
+    </div>
+  </main>
+  <footer class="wrap">
+    <img src="images/silkfin-mark.svg" width="38" height="38" alt="Silkfin">
+    <p>Independent of the Jellyfin project. TV captures show development builds. Film artwork belongs to its respective owners.</p>
+    <nav aria-label="Resources">
+      <a href="https://github.com/sb3ku/silkfin/blob/main/docs/privacy.md">App privacy</a>
+      <a href="https://github.com/sb3ku/silkfin/issues">Support</a>
+      <a href="https://github.com/sb3ku/silkfin/blob/main/LICENSE">GPL v2</a>
+    </nav>
+  </footer>
+</body>
+</html>

@@ -158,7 +158,9 @@ internal fun Modifier.discoveryFocus(focused: Boolean, shape: RoundedCornerShape
 	val lift = animateFloatAsState(if (focused) 1f else 0f, tween(210), label = "Discover focus")
 	return graphicsLayer {
 		this.shape = shape
-		translationY = -2.dp.toPx() * lift.value
+		// Keep the focus rectangle aligned with its row on D-pad navigation.
+		scaleX = 1f + .012f * lift.value
+		scaleY = scaleX
 		shadowElevation = 9.dp.toPx() * lift.value
 		ambientShadowColor = Color(0x99E1E5F8)
 		spotShadowColor = Color(0x77E1E5F8)
@@ -173,7 +175,7 @@ internal fun ReleasePill(item: RequestTitle, modifier: Modifier) {
 }
 
 @Composable
-internal fun RequestTile(item: RequestTitle, modifier: Modifier, onClick: () -> Unit) {
+internal fun RequestTile(item: RequestTitle, modifier: Modifier, caption: String = item.metadata, onClick: () -> Unit) {
 	var focused by remember { mutableStateOf(false) }
 	val shape = RoundedCornerShape(11.dp)
 	Column {
@@ -192,7 +194,7 @@ internal fun RequestTile(item: RequestTitle, modifier: Modifier, onClick: () -> 
 			fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
 		)
 		Text(
-			item.metadata, Modifier.padding(start = 5.dp, top = 2.dp), color = CinemaMuted,
+			caption, Modifier.padding(start = 5.dp, top = 2.dp), color = CinemaMuted,
 			fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
 		)
 	}

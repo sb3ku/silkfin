@@ -6,6 +6,14 @@ import org.jellyfin.androidtv.ui.playback.overlay.*
 import java.util.UUID
 
 class CinemaTransportTests : FunSpec({
+	test("Paused runtime uses real time at the chosen speed without showing zero minutes") {
+		remainingLabel(0L) shouldBe null
+		remainingLabel(59_999L) shouldBe "Under a minute left"
+		remainingLabel(60_000L) shouldBe "1m left"
+		remainingLabel(TransportPosition(1000L, 7_201_000L, true, 2f).realRemaining) shouldBe "1h left"
+		remainingLabel(3_600_001L) shouldBe "1h 1m left"
+	}
+
 	test("Chapter transitions use the exact chapter start and allow missing opening chapters") {
 		val starts = listOf(1_000L, 30_000L, 150_000L)
 		chapterAt(emptyList(), 10_000) shouldBe -1

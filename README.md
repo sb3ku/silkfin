@@ -14,6 +14,16 @@ Silkfin brings the film artwork forward and keeps the controls close. Pick a gen
 
 Built on [Jellyfin for Android TV 0.20.2](https://github.com/jellyfin/jellyfin-androidtv/tree/v0.20.2). Silkfin is an independent fork. You bring your own Jellyfin server and media.
 
+[Explore the gallery and installation guide](https://sb3ku.github.io/silkfin/) · [Release history](CHANGES.md)
+
+## New in 1.1.0
+
+Find a film that fits your evening with **90-Minute Movies**, **Critically Acclaimed**, **Hidden Gems**, **Weekend Picks** and **Recently Released**. Rows depend on available titles and metadata. Optional muted previews play local trailers after five seconds on a featured film. Enable them under **Settings → Appearance**.
+
+Explore a film series in release order, read an actor’s full biography or browse trailers and extras. The pause screen shows the story, time left and estimated finish. Audio and subtitle choices follow the series. Use the player’s **More** menu to change intro and credits behavior. Chapter-only markers always ask before skipping.
+
+[Set up the optional Seerr companion](companion/) for Discover charts, the release calendar, streaming provider and region filters, genre, year and rating. Request films and seasons, track progress, see availability notices on Home and play a matching library copy.
+
 ## What changes from the stock app?
 
 | On the TV | In Silkfin |
@@ -52,7 +62,9 @@ You’ll need **Android TV or Google TV running Android 6.0 or later**, a remote
 2. Transfer the APK to your TV and open it with a file manager. If prompted, allow that file manager to install apps, then turn the permission off after installation.
 3. Open **Silkfin**, select your server or enter its address, and sign in. Use HTTPS for remote connections.
 
-**Updating from Reelshade?** Install Silkfin over your current GitHub build to keep your sign-in and settings. The Android package (`io.github.sb3ku.reelshade`) and signing certificate are unchanged. You can keep the official Jellyfin app installed alongside Silkfin.
+**Updating from 1.1.0 onward?** Home checks GitHub once a day. Choose **Settings → Updates** for manual checks, downloads and the daily check switch. Silkfin verifies the release digest, package name, version and signing certificate. Android asks before installing. If you grant Silkfin permission to install apps, you can revoke it after updating.
+
+**Updating from Reelshade or 1.0.1?** Install Silkfin over your current GitHub build to keep your sign-in and settings. The Android package (`io.github.sb3ku.reelshade`) and signing certificate are unchanged. You can keep the official Jellyfin app installed alongside Silkfin.
 
 <details>
 <summary>Install with Android platform tools</summary>
@@ -69,7 +81,8 @@ adb install -r silkfin.apk
 ## What’s included
 
 - **Standard Jellyfin** handles sign-in, library access, playback and watched state. For seek thumbnails, enable Trickplay or chapter image extraction on the server.
-- **Optional integrations** such as Seerr requests, Discover, My List and multi-service movie removal require a separate private server plugin and an authorized account. The plugin is unavailable in this distribution. Installing Seerr alone won’t enable those controls.
+- **Optional Seerr integration** requires the [server companion](companion/) and one paired Jellyfin administrator. The provided DLL targets Jellyfin Server 12.4.0. Its API key stays on your server. The companion can create requests and manage pending approvals and cancellations. It has no movie removal or download cleanup endpoints.
+- **Metadata** comes from your server. IMDb and Rotten Tomatoes badges need explicitly attributed ratings. Unattributed values use a star or Critics label. The paired companion can supply TMDB ratings. Trailer links may require another TV app.
 - **Crash reporting** and log inclusion are on by default. Reports go to the configured Jellyfin server. Logs can contain playback details and filenames. Change both options under **Settings → Crash reporting**. See [data and privacy](docs/privacy.md).
 
 ## Build from source

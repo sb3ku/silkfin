@@ -168,12 +168,25 @@ class MovieExtraPresenter : DetailCardPresenter<BaseItemDto>() {
 	}
 }
 
+internal class FeaturePresenter : DetailCardPresenter<DetailFeature>() {
+	override fun bind(item: Any?) = item as? DetailFeature
+
+	@Composable
+	override fun Card(item: DetailFeature, focused: Boolean) {
+		MoviePhotoCard(
+			item.artwork.cinemaCardImage(true)?.getUrl(koinInject<ApiClient>(), maxWidth = 810),
+			name = item.title, caption = item.caption, focused = focused, portrait = false,
+			feature = item,
+		)
+	}
+}
+
 private val photoShade = Brush.verticalGradient(
 	.37f to Color.Transparent, .73f to Color(0x96090a0d), 1f to Color(0xed08080a),
 )
 
 @Composable
-private fun MoviePhotoCard(url: String?, name: String, caption: String?, focused: Boolean, portrait: Boolean) {
+private fun MoviePhotoCard(url: String?, name: String, caption: String?, focused: Boolean, portrait: Boolean, feature: DetailFeature? = null) {
 	val painter = rememberAsyncImagePainter(url, koinInject<ImageLoader>())
 	val state by painter.state.collectAsState()
 	val shape = RoundedCornerShape(8.5.dp)
@@ -192,6 +205,16 @@ private fun MoviePhotoCard(url: String?, name: String, caption: String?, focused
 			Text(portraitInitials(name), color = Color(0xffc7c6c5), fontSize = 23.sp, fontWeight = FontWeight.SemiBold)
 		}
 		Box(Modifier.fillMaxSize().background(photoShade))
+		if (feature != null) {
+			Box(
+				Modifier.align(Alignment.TopStart).padding(9.dp).size(24.dp)
+					.background(Color(0xb50d0d11), CircleShape),
+				contentAlignment = Alignment.Center,
+			) {
+				if (feature.number == null) Image(painterResource(R.drawable.wave_play), "Play", Modifier.size(13.dp))
+				else Text(feature.number.toString(), color = CinemaIvory, fontWeight = FontWeight.SemiBold, fontSize = 11.sp)
+			}
+		}
 		val width = if (portrait) 99.dp else 190.dp
 		val label = Modifier.width(width).then(if (focused) Modifier.basicMarquee() else Modifier)
 		Column(Modifier.align(Alignment.BottomStart).padding(start = 8.5.dp, bottom = 7.5.dp)) {

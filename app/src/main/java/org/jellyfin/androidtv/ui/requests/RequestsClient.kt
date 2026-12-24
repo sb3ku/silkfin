@@ -294,13 +294,29 @@ internal class RequestsClient(
 		body: JsonObject? = null,
 	): JsonObject = withContext(Dispatchers.IO) {
 		verifySession()
-		val result = api.request(method, "/Btr/$path", emptyMap(), params, body)
+		val result = api.request(method, "/Silkfin/$path", emptyMap(), params, body)
 		verifySession()
 		check(result.status in 200..299)
 		Json.parseToJsonElement(result.body.decodeToString()).jsonObject
 	}
 
-	suspend fun available() = call("Capabilities")["requests"]?.jsonPrimitive?.booleanOrNull == true
+	var filtersAvailable = false
+		private set
+
+	suspend fun available(): Boolean {
+		val result = call("Capabilities")
+		filtersAvailable = result["filters"]?.jsonPrimitive?.booleanOrNull == true
+		return result["requests"]?.jsonPrimitive?.booleanOrNull == true
+	}
+
+	suspend fun browse(filter: CatalogFilter, page: Int): DiscoveryShelf {
+		require(page in 1..500 && filtersAvailable)
+		val row = call("Browse", filter.params + ("page" to page.toString()))
+		check(row["key"]?.jsonPrimitive?.content == "browse" && row["page"]?.jsonPrimitive?.intOrNull == page)
+		val items = row.getValue("items").jsonArray.mapNotNull { (it as? JsonObject)?.requestTitle() }
+			.filter { it.type == filter.type && it.id == null }.distinctBy { it.key }
+		return DiscoveryShelf("browse", "Browse", page, page < 500 && row["hasMore"]?.jsonPrimitive?.booleanOrNull == true, items)
+	}
 
 	suspend fun progress(origin: RequestPage) = call("Progress", origin.params).requestProgress()
 

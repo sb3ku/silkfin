@@ -64,7 +64,7 @@ internal fun releaseLabel(date: LocalDate?, today: LocalDate = LocalDate.now()):
 }
 
 internal val RequestTitle.facts: String get() = listOfNotNull(
-	rating?.let { String.format(Locale.ENGLISH, "★ %.1f", it) }, kind, year?.toString(),
+	rating?.let { String.format(Locale.ENGLISH, "TMDB %.1f", it) }, kind, year?.toString(),
 	genres.take(3).joinToString(", ").ifBlank { null }, cinemaRuntime(runtime?.toLong()), releaseLabel(releaseDate),
 ).joinToString("   ·   ")
 

@@ -351,7 +351,7 @@ private fun SearchSection(title: String, message: String?) {
 @Composable
 internal fun RequestPosterGrid(
 	items: List<RequestTitle>, tab: FocusRequester, menu: FocusRequester? = null,
-	onFocus: (Int) -> Unit = {}, onSelect: (RequestTitle) -> Unit,
+	onFocus: (Int) -> Unit = {}, calendar: Boolean = false, onSelect: (RequestTitle) -> Unit,
 ) {
 	val columns = 5
 	LazyVerticalGrid(
@@ -365,7 +365,7 @@ internal fun RequestPosterGrid(
 				item, Modifier.onFocusChanged { if (it.isFocused) onFocus(index) }.focusProperties {
 					if (menu != null && index % columns == 0) left = menu
 					if (index < columns) up = tab
-				},
+				}, caption = if (calendar) item.releaseDate?.format(calendarDate) ?: item.metadata else item.metadata,
 			) { onSelect(item) }
 		}
 	}

@@ -81,9 +81,9 @@ internal fun DiscoverRows(
 	}
 	val collections = remember(library) { discoveryCollections(library.orEmpty()) }
 	val local = rememberLibraryOpener()
+	val open = rememberDiscoverPlayer(client, onSelect)
 	fun select(item: RequestTitle) {
-		val matches = library.orEmpty().availableVersions(item)
-		if (matches.isEmpty()) onSelect(item) else local(matches)
+		open(item, library.orEmpty().availableVersions(item))
 	}
 	DiscoverHeader(
 		section, tab, menu,
@@ -92,6 +92,11 @@ internal fun DiscoverRows(
 		},
 		onSearch = onSearch, onRequests = onRequests,
 	)
+	if (section == DiscoverySection.Calendar || section == DiscoverySection.Filters) {
+		key(section, retry) { BrowseCatalog(client, section == DiscoverySection.Calendar,
+			shelves?.firstOrNull { it.key == "upcoming" }, tab, menu, ::select) }
+		return
+	}
 	if (section == DiscoverySection.Saved) {
 		if (saved.titles.isEmpty()) {
 			LaunchedEffect(Unit) { tab.requestFocus() }
@@ -121,7 +126,12 @@ internal fun DiscoverRows(
 		return
 	}
 	val rows = remember(section, shelves) { section.shelves(shelves.orEmpty()) }
-	val previews = remember(rows) { rows.previews() }
+	val previews = remember(rows) {
+		rows.previews().mapIndexed { index, shelf ->
+			if (shelf.key == "trending") rows[index].copy(title = "Trending Top 10", items = rows[index].items.take(10), hasMore = false)
+			else shelf
+		}
+	}
 	val picks = remember(rows, library, history) { featurePicks(rows, library.orEmpty(), history) }
 	val feature = remember { FocusRequester() }
 	val above = if (picks.isNotEmpty()) feature else tab
@@ -147,12 +157,15 @@ internal fun DiscoverRows(
 					retry++
 				}
 			}
+			// A focused card must move to the next shelf even when adjacent posters
+			// have different sizes or the next row is below the visible viewport.
+			val headings = remember(previews.size) { List(previews.size) { FocusRequester() } }
 			previews.forEachIndexed { index, shelf ->
 				key(shelf.key) {
 					PagedShelf(client, shelf) { page, status, onFocus ->
 						val top = above.takeIf { index == 0 && (section != DiscoverySection.ForYou || collections.isEmpty()) }
 						DiscoverRow(
-							page, status, top, menu,
+							page, status, top, menu, headings[index], headings.getOrNull(index + 1),
 							onExpand = { expanded = rows[index] }, onFocus = onFocus, onSelect = ::select,
 						)
 					}
@@ -216,10 +229,10 @@ private fun PagedShelf(
 @Composable
 private fun DiscoverRow(
 	shelf: DiscoveryShelf, status: String?, top: FocusRequester?, menu: FocusRequester,
+	heading: FocusRequester, nextHeading: FocusRequester?,
 	onExpand: () -> Unit, onFocus: (Int) -> Unit, onSelect: (RequestTitle) -> Unit,
 ) {
 	val reveal = remember { BringIntoViewRequester() }
-	val heading = remember { FocusRequester() }
 	var focused by remember { mutableStateOf(false) }
 	var poster by remember { mutableStateOf<RequestTitle?>(null) }
 	LaunchedEffect(focused) {
@@ -269,17 +282,24 @@ private fun DiscoverRow(
 			val posterWidth = (maxWidth - 72.dp) / 7f
 			LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
 				itemsIndexed(shelf.items, key = { _, item -> "${item.type}-${item.tmdbId}" }) { position, item ->
-					DiscoveryTile(
-						item, Modifier.width(posterWidth).onFocusChanged {
-							if (it.isFocused) {
-								poster = item
-								onFocus(position)
-							} else if (poster == item) poster = null
-						}.focusProperties {
-							if (position == 0) left = menu
-							up = heading
-						},
-					) { onSelect(item) }
+					Row(verticalAlignment = Alignment.Bottom) {
+						if (shelf.key == "trending") Text(
+							(position + 1).toString(), Modifier.padding(end = 4.dp), color = Color(0xFFB8B8BE),
+							fontSize = 66.sp, fontWeight = FontWeight.Bold, letterSpacing = (-4).sp, lineHeight = 72.sp,
+						)
+						DiscoveryTile(
+							item, Modifier.width(posterWidth).onFocusChanged {
+								if (it.isFocused) {
+									poster = item
+									onFocus(position)
+								} else if (poster == item) poster = null
+							}.focusProperties {
+								if (position == 0) left = menu
+								up = heading
+								down = nextHeading ?: FocusRequester.Cancel
+							},
+						) { onSelect(item) }
+					}
 				}
 			}
 		}

@@ -1,5 +1,7 @@
 package org.jellyfin.androidtv.ui.home
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
@@ -72,7 +74,7 @@ internal suspend fun ApiClient.featuredMovies(): List<BaseItemDto> = withContext
 		if (selection.isEmpty()) return@withContext emptyList()
 		val expanded = itemsApi.getItems(
 			ids = selection.map { it.id }, imageTypeLimit = 1,
-			fields = ItemRepository.browseFields + ItemFields.MEDIA_STREAMS,
+			fields = ItemRepository.browseFields + ItemFields.MEDIA_STREAMS + ItemFields.LOCAL_TRAILER_COUNT,
 		).content.items.associateBy { it.id }
 		selection.mapNotNull { expanded[it.id] }
 	} catch (cancelled: CancellationException) {
@@ -171,8 +173,9 @@ internal fun SpotlightControls(
 			}) { change(-1) }
 			Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
 				repeat(total) {
-					Box(Modifier.size(if (index == it) 15.5.dp else 4.5.dp, 4.5.dp)
-						.background(CinemaIvory.copy(alpha = if (index == it) 1f else 0.38f), CircleShape))
+					val emphasis by animateFloatAsState(if (index == it) 1f else 0f, tween(240), label = "Feature indicator")
+					Box(Modifier.size((4.5f + 11f * emphasis).dp, 4.5.dp)
+						.background(CinemaIvory.copy(alpha = .38f + .62f * emphasis), CircleShape))
 				}
 			}
 			FeatureArrow(false, Modifier.focusRequester(next).focusProperties {

@@ -52,13 +52,15 @@ internal class CinemaLibraryAdapter @JvmOverloads constructor(
 ) : ItemRowAdapter(context, query.copy(fields = query.fields.orEmpty() + ItemFields.PROVIDER_IDS), chunk,
 	parentThumb, fixedHeight, presenter, parent, QueryType.Items) {
 	// Server offsets count files, the carousel counts titles.
+	// A server can return an ID query in library order. Preserve the editorial order of each shelf.
+	private val rank = query.ids.orEmpty().withIndex().associate { it.value to it.index }
 	private val entries = mutableListOf<BaseItemDto>()
 	val offset get() = entries.size
 
 	fun applyPage(first: Boolean, page: List<BaseItemDto>, total: Int) {
 		if (first) entries.clear()
 		entries.addAll(page)
-		val groups = cinemaGroups(entries)
+		val groups = cinemaGroups(if (rank.isEmpty()) entries else entries.sortedBy { rank[it.id] ?: Int.MAX_VALUE })
 		totalItems = groups.size + if (page.isEmpty()) 0 else (total - entries.size).coerceAtLeast(0)
 		replaceAll(groups.map { if (it.size > 1) CinemaVersions(it) else BaseItemDtoBaseRowItem(it.first(), preferParentThumb, isStaticHeight) },
 			areContentsTheSame = { a, b -> a === b })

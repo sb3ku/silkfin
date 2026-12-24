@@ -7,6 +7,33 @@ import org.jellyfin.sdk.model.api.BaseItemKind
 import java.util.UUID
 
 class DiscoveryTests : FunSpec({
+	test("Upcoming highlights exclude past, undated and duplicate titles and put today first") {
+		val today = java.time.LocalDate.of(2026, 12, 24)
+		val title = requireNotNull(requestShortcut("Title", "movie", 40))
+		val now = title.copy(releaseDate = today)
+		val later = title.copy(tmdbId = 41, releaseDate = today.plusDays(3))
+		val past = title.copy(tmdbId = 42, releaseDate = today.minusDays(1))
+		upcomingReleases(listOf(later, title, past, now, later), today) shouldBe listOf(now, later)
+	}
+
+	test("Only an explicit provider sends a market to the companion") {
+		val filter = CatalogFilter("movie", 0, "PL", 0, 0, 0, null)
+		filter.params shouldBe mapOf("type" to "movie")
+		filter.copy(provider = 8, genre = 28, rating = 7, year = 2025).params shouldBe mapOf(
+			"type" to "movie", "provider" to "8", "region" to "PL", "genre" to "28", "year" to "2025", "rating" to "7",
+		)
+	}
+
+	test("Calendar isolates the selected month from earlier catalog filters") {
+		CatalogFilter("tv", 8, "PL", 16, 2026, 8, java.time.YearMonth.of(2028, 2)).params shouldBe
+			mapOf("type" to "tv", "month" to "2028-02")
+	}
+
+	test("Availability notifications distinguish request IDs and media kinds") {
+		val item = requireNotNull(requestShortcut("Title", "movie", 40)).copy(id = 33)
+		setOf(item.noticeKey(), item.copy(type = "tv").noticeKey(), item.copy(id = 35).noticeKey()).size shouldBe 3
+	}
+
 	fun movie(name: String, genres: List<String> = emptyList()) = BaseItemDto(
 		id = UUID.randomUUID(), type = BaseItemKind.MOVIE, name = name, genres = genres, backdropImageTags = listOf("cover"),
 	)

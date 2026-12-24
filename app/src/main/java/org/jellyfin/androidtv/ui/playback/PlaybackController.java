@@ -407,8 +407,7 @@ public class PlaybackController implements PlaybackControllerNotifiable {
     }
 
     protected void play(long position, @Nullable Integer forcedSubtitleIndex) {
-        String forcedAudioLanguage = videoQueueManager.getValue().getLastPlayedAudioLanguageIsoCode();
-        Timber.i("Play called from state: %s with pos: %d, sub index: %d and forced audio: %s", mPlaybackState, position, forcedSubtitleIndex, forcedAudioLanguage);
+        Timber.i("Play called from state: %s with pos: %d, sub index: %d", mPlaybackState, position, forcedSubtitleIndex);
 
         if (mFragment == null) {
             Timber.w("mFragment is null, returning");
@@ -497,7 +496,7 @@ public class PlaybackController implements PlaybackControllerNotifiable {
                 // undo setting mSeekPosition for liveTV
                 if (isLiveTv) mSeekPosition = -1;
 
-                VideoOptions internalOptions = buildExoPlayerOptions(forcedSubtitleIndex, forcedAudioLanguage, item);
+                VideoOptions internalOptions = buildExoPlayerOptions(forcedSubtitleIndex, item);
 
                 playInternal(getCurrentlyPlayingItem(), position, internalOptions);
                 mPlaybackState = PlaybackState.BUFFERING;
@@ -515,7 +514,6 @@ public class PlaybackController implements PlaybackControllerNotifiable {
     @NonNull
     private VideoOptions buildExoPlayerOptions(
             @Nullable Integer forcedSubtitleIndex,
-            @Nullable String forcedAudioLanguage,
             BaseItemDto item) {
         VideoOptions internalOptions = new VideoOptions();
         internalOptions.setItemId(item.getId());
@@ -523,21 +521,18 @@ public class PlaybackController implements PlaybackControllerNotifiable {
         internalOptions.setAlwaysBurnInSubtitleWhenTranscoding(userPreferences.getValue().get(UserPreferences.Companion.getSubtitlesBurnDuringTranscode()));
         if (playbackRetries > 0 || (isLiveTv && !directStreamLiveTv)) internalOptions.setEnableDirectPlay(false);
         if (playbackRetries > 1) internalOptions.setEnableDirectStream(false);
-        if (mCurrentOptions != null) {
+        // A numeric stream index is only meaningful in its original file.
+        if (mCurrentOptions != null && item.getId().equals(mCurrentOptions.getItemId())) {
             internalOptions.setSubtitleStreamIndex(mCurrentOptions.getSubtitleStreamIndex());
-            if (item.getId().equals(mCurrentOptions.getItemId())) {
-                internalOptions.setAudioStreamIndex(mCurrentOptions.getAudioStreamIndex());
-            }
+            internalOptions.setAudioStreamIndex(mCurrentOptions.getAudioStreamIndex());
         }
-        if (forcedSubtitleIndex != null) {
-            internalOptions.setSubtitleStreamIndex(forcedSubtitleIndex);
-        }
+        if (forcedSubtitleIndex != null) internalOptions.setSubtitleStreamIndex(forcedSubtitleIndex);
+
+        SeriesTracksKt.bindSeriesTracks(this, item, videoQueueManager.getValue());
         MediaSourceInfo currentMediaSource = getCurrentMediaSource();
-        if (internalOptions.getAudioStreamIndex() == null && forcedAudioLanguage != null && currentMediaSource != null) {
-            internalOptions.setAudioStreamIndex(videoQueueManager.getValue().matchingAudioIndex(currentMediaSource.getMediaStreams()));
-        }
         if (!isLiveTv && currentMediaSource != null) {
             internalOptions.setMediaSourceId(currentMediaSource.getId());
+            applyTrackPreferences(internalOptions, currentMediaSource);
         }
         DeviceProfile internalProfile = DeviceProfileKt.createDeviceProfile(
                 mFragment.getContext(),
@@ -622,8 +617,6 @@ public class PlaybackController implements PlaybackControllerNotifiable {
             return;
         }
 
-        mCurrentOptions.setAudioStreamIndex(null); // reset audio stream index to allow auto selection on new item
-
         mStartPosition = position;
         mCurrentStreamInfo = response;
         mCurrentOptions.setMediaSourceId(response.getMediaSource().getId());
@@ -640,35 +633,27 @@ public class PlaybackController implements PlaybackControllerNotifiable {
             return;
         }
 
-        // get subtitle info - prefer saved language preference over server default
-        Integer defaultSubtitleIndex = response.getMediaSource().getDefaultSubtitleStreamIndex();
-        String lastSubtitleLanguage = videoQueueManager.getValue().getLastPlayedSubtitleLanguageIsoCode();
-        if (lastSubtitleLanguage != null) {
-            if (lastSubtitleLanguage.isEmpty()) {
-                // User explicitly disabled subtitles
-                mCurrentOptions.setSubtitleStreamIndex(null);
-            } else if (response.getMediaSource().getMediaStreams() != null) {
-                // Within the saved language, prefer the requested stream, then the server default.
-                Integer requestedIndex = mCurrentOptions.getSubtitleStreamIndex();
-                Integer matchingIndex = null;
-                for (MediaStream stream : response.getMediaSource().getMediaStreams()) {
-                    if (stream.getType() == MediaStreamType.SUBTITLE && lastSubtitleLanguage.equals(stream.getLanguage())) {
-                        if (matchingIndex == null || (defaultSubtitleIndex != null && defaultSubtitleIndex == stream.getIndex())) {
-                            matchingIndex = stream.getIndex();
-                        }
-                        if (requestedIndex != null && requestedIndex == stream.getIndex()) {
-                            matchingIndex = requestedIndex;
-                            break;
-                        }
-                    }
-                }
-                mCurrentOptions.setSubtitleStreamIndex(matchingIndex);
-            }
-        } else {
-            // No saved preference, use server default
-            mCurrentOptions.setSubtitleStreamIndex(defaultSubtitleIndex);
+        // Some items only supply tracks in the playback response. A transcode
+        // already contains one audio track, so never restart it to chase a default.
+        MediaSourceInfo source = response.getMediaSource();
+        if (!isLiveTv && !isTranscoding()) applyTrackPreferences(mCurrentOptions, source);
+        if (mCurrentOptions.getSubtitleStreamIndex() == null) {
+            mCurrentOptions.setSubtitleStreamIndex(source.getDefaultSubtitleStreamIndex());
         }
-        setDefaultAudioIndex(response);
+        Integer audio = isTranscoding() ? null : mCurrentOptions.getAudioStreamIndex();
+        if (audio == null) audio = source.getDefaultAudioStreamIndex();
+        if (audio == null && source.getMediaStreams() != null) {
+            for (MediaStream track : source.getMediaStreams()) {
+                if (track.getType() == MediaStreamType.AUDIO) {
+                    audio = track.getIndex();
+                    break;
+                }
+            }
+        }
+        mDefaultAudioIndex = audio != null ? audio : -1;
+        // Preserve the server-selected audio on subsequent transcode seeks.
+        // For direct playback query the actual ExoPlayer track on prepare.
+        mCurrentOptions.setAudioStreamIndex(isTranscoding() ? source.getDefaultAudioStreamIndex() : null);
         Timber.i("default audio index set to %s remote default %s", mDefaultAudioIndex, response.getMediaSource().getDefaultAudioStreamIndex());
         Timber.i("default sub index set to %s remote default %s", mCurrentOptions.getSubtitleStreamIndex(), response.getMediaSource().getDefaultSubtitleStreamIndex());
 
@@ -734,60 +719,34 @@ public class PlaybackController implements PlaybackControllerNotifiable {
         } else if (isTranscoding() && getCurrentMediaSource().getDefaultAudioStreamIndex() != null) {
             currIndex = getCurrentMediaSource().getDefaultAudioStreamIndex();
         } else if (hasInitializedVideoManager() && !isTranscoding()) {
-            currIndex = mVideoManager.getExoPlayerTrack(MediaStreamType.AUDIO, getCurrentlyPlayingItem().getMediaStreams());
+            currIndex = mVideoManager.getExoPlayerTrack(MediaStreamType.AUDIO, getCurrentMediaSource().getMediaStreams());
         }
         return currIndex;
     }
 
-    private Integer bestGuessAudioTrack(MediaSourceInfo info) {
-        if (info == null)
-            return null;
-
-        boolean videoFound = false;
-        for (MediaStream track : info.getMediaStreams()) {
-            if (track.getType() == MediaStreamType.VIDEO) {
-                videoFound = true;
-            } else {
-                if (videoFound && track.getType() == MediaStreamType.AUDIO)
-                    return track.getIndex();
-            }
+    private void applyTrackPreferences(VideoOptions options, MediaSourceInfo source) {
+        VideoQueueManager queue = videoQueueManager.getValue();
+        if (options.getAudioStreamIndex() == null) {
+            options.setAudioStreamIndex(queue.matchingAudioIndex(source.getMediaStreams(), source.getDefaultAudioStreamIndex()));
         }
-        return null;
-    }
-
-    private void setDefaultAudioIndex(StreamInfo info) {
-        if (mDefaultAudioIndex != -1)
-            return;
-
-        Integer lastChosenLanguage = videoQueueManager.getValue().matchingAudioIndex(info.getMediaSource().getMediaStreams());
-        Integer remoteDefault = info.getMediaSource().getDefaultAudioStreamIndex();
-        Integer bestGuess = bestGuessAudioTrack(info.getMediaSource());
-
-        if (lastChosenLanguage != null)
-            mDefaultAudioIndex = lastChosenLanguage;
-        else if (remoteDefault != null)
-            mDefaultAudioIndex = remoteDefault;
-        else if (bestGuess != null)
-            mDefaultAudioIndex = bestGuess;
-        Timber.d("default audio index set to %s", mDefaultAudioIndex);
+        if (options.getSubtitleStreamIndex() == null) {
+            options.setSubtitleStreamIndex(queue.matchingSubtitleIndex(source.getMediaStreams(), source.getDefaultSubtitleStreamIndex()));
+        }
     }
 
     public void switchAudioStream(int index) {
+        switchAudioStream(index, true);
+    }
+
+    private void switchAudioStream(int index, boolean allowRestart) {
         if (!(isPlaying() || isPaused()) || index < 0)
             return;
 
         MediaSourceInfo currentMediaSource = getCurrentMediaSource();
-        if (currentMediaSource == null
-                || currentMediaSource.getMediaStreams() == null
-                || index >= currentMediaSource.getMediaStreams().size()) {
+        if (currentMediaSource == null || currentMediaSource.getMediaStreams() == null
+                || currentMediaSource.getMediaStreams().stream().noneMatch(track ->
+                        track.getType() == MediaStreamType.AUDIO && track.getIndex() == index)) {
             return;
-        }
-
-        for (MediaStream track : currentMediaSource.getMediaStreams()) {
-            if (track.getType() == MediaStreamType.AUDIO && track.getIndex() == index) {
-                videoQueueManager.getValue().rememberAudioTrack(track);
-                break;
-            }
         }
 
         int currAudioIndex = getAudioStreamIndex();
@@ -807,7 +766,9 @@ public class PlaybackController implements PlaybackControllerNotifiable {
         if (!isTranscoding() && mVideoManager.setExoPlayerTrack(index, MediaStreamType.AUDIO, currentMediaSource.getMediaStreams())) {
             mCurrentOptions.setMediaSourceId(currentMediaSource.getId());
             mCurrentOptions.setAudioStreamIndex(index);
-        } else {
+        } else if (allowRestart) {
+            // A user action may negotiate a new stream. Never loop on prepare
+            // if the renderer rejects the previously requested track.
             startSpinner();
             mCurrentOptions.setMediaSourceId(currentMediaSource.getId());
             mCurrentOptions.setAudioStreamIndex(index);
@@ -1232,17 +1193,10 @@ public class PlaybackController implements PlaybackControllerNotifiable {
                 PlaybackControllerHelperKt.disableDefaultSubtitles(this);
             }
 
-            // select an audio track
-            int eligibleAudioTrack = mDefaultAudioIndex;
-
-            // if track switching is done without rebuilding the stream, mCurrentOptions is updated
-            // otherwise, use the server default
-            if (mCurrentOptions.getAudioStreamIndex() != null) {
-                eligibleAudioTrack = mCurrentOptions.getAudioStreamIndex();
-            } else if (getCurrentMediaSource().getDefaultAudioStreamIndex() != null) {
-                eligibleAudioTrack = getCurrentMediaSource().getDefaultAudioStreamIndex();
+            if (!isTranscoding()) {
+                Integer selected = mCurrentOptions.getAudioStreamIndex();
+                switchAudioStream(selected != null ? selected : mDefaultAudioIndex, false);
             }
-            switchAudioStream(eligibleAudioTrack);
         }
     }
 

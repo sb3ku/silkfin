@@ -1,3 +1,13 @@
+# Silkfin 1.1.0
+
+24 December 2026. Silkfin 1.1.0 adds new ways to pick a film, see what is coming and get back to a series.
+
+- Home features 90-Minute Movies, Critically Acclaimed, Hidden Gems, Weekend Picks and Recently Released when your library has matches. Muted local trailer previews are optional under Settings → Appearance.
+- Film and show pages add Trailers & Extras, release timelines for matching film collections, expandable cast biographies, filmographies and clearer video and audio badges. Verified scores carry their source when supplied.
+- Pause for artwork, a synopsis and the estimated finish time. Silkfin remembers audio and subtitle choices per series. The player’s More menu includes intro and credits controls.
+- The optional [Silkfin Seerr companion](https://github.com/sb3ku/silkfin/tree/v1.1.0/companion) unlocks ranked trending titles, release dates, filters by provider, region, genre, year and score, and request management for one paired Jellyfin administrator. Matched local titles offer playback.
+- The GitHub build checks for releases daily on Home. Settings → Updates lets you disable checks, check manually or download a verified update. Android asks before installing.
+
 # Silkfin 1.0.1
 
 24 December 2026. Reelshade is now **Silkfin**. This update introduces the folded-ribbon S, a new launcher icon and TV banner, and matching artwork in navigation and sign-in. Settings, diagnostics and the source and privacy links now use the Silkfin name.

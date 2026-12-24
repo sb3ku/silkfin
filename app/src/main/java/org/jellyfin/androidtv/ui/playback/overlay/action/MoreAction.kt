@@ -4,8 +4,13 @@ import android.content.Context
 import org.jellyfin.androidtv.R
 import org.jellyfin.androidtv.preference.constant.ZoomMode
 import org.jellyfin.androidtv.ui.playback.PlaybackController
+import org.jellyfin.androidtv.ui.playback.VideoQueueManager
 import org.jellyfin.androidtv.ui.playback.VideoSpeedController
 import org.jellyfin.androidtv.ui.playback.overlay.CustomPlaybackTransportControlGlue
+import org.jellyfin.androidtv.ui.playback.segment.MediaSegmentAction
+import org.jellyfin.androidtv.ui.playback.segment.MediaSegmentRepository
+import org.jellyfin.sdk.model.api.MediaSegmentType
+import org.koin.android.ext.android.inject
 
 internal class MoreAction(
 	context: Context,
@@ -30,9 +35,17 @@ internal class MoreAction(
 			speed.currentSpeed = it
 			glue.speedChanged()
 		}
+		val segments by controller.fragment.inject<MediaSegmentRepository>()
+		val queue by controller.fragment.inject<VideoQueueManager>()
+		val source = controller.currentStreamInfo
 		return PlaybackMenu("More", buildList {
-			for (page in listOf(speedPage, size)) {
+			for (page in listOf(speedPage, size, skipMenu(segments, MediaSegmentType.INTRO), skipMenu(segments, MediaSegmentType.OUTRO))) {
 				add(PlaybackChoice(page.title, page.choices.firstOrNull { it.selected }?.title, page = page))
+			}
+			if (queue.hasSeriesTracks) {
+				add(PlaybackChoice("Reset series tracks", "Use default audio and subtitles next time") {
+					if (controller.currentStreamInfo === source) queue.forgetSeriesTracks()
+				})
 			}
 			if (controller.hasPreviousItem()) add(PlaybackChoice("Previous item") { controller.prev() })
 			if (controller.hasNextItem()) add(PlaybackChoice("Next item") { controller.next() })
@@ -46,4 +59,20 @@ internal fun speedMenu(active: Float, choose: (VideoSpeedController.SpeedSteps) 
 		PlaybackChoice(label, selected = step.speed == active) { choose(step) }
 	}
 	return PlaybackMenu("Playback speed", speeds)
+}
+
+internal fun skipMenu(repository: MediaSegmentRepository, type: MediaSegmentType): PlaybackMenu {
+	val active = repository.getDefaultSegmentTypeAction(type)
+	val modes = listOf(
+		MediaSegmentAction.NOTHING to "Keep playing",
+		MediaSegmentAction.ASK_TO_SKIP to "Show skip button",
+		MediaSegmentAction.SKIP to "Skip automatically",
+	)
+	return PlaybackMenu(
+		title = if (type == MediaSegmentType.INTRO) "Intros" else "Credits",
+		subtitle = "From the next video. Chapter names alone never trigger automatic skips.",
+		choices = modes.map { (action, label) ->
+			PlaybackChoice(label, selected = active == action) { repository.setDefaultSegmentTypeAction(type, action) }
+		},
+	)
 }

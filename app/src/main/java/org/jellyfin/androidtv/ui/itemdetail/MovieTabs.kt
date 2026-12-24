@@ -15,6 +15,7 @@ import androidx.core.text.buildSpannedString
 import androidx.core.text.color
 import androidx.core.view.children
 import androidx.core.view.isVisible
+import androidx.leanback.widget.ArrayObjectAdapter
 import androidx.leanback.widget.ItemBridgeAdapter
 import androidx.leanback.widget.ListRow
 import androidx.leanback.widget.ObjectAdapter
@@ -66,13 +67,17 @@ private const val CAST = 1L
 private const val CHAPTERS = 2L
 private const val SIMILAR = 5L
 private const val DETAILS = -2L
+private const val EXTRAS = -3L
+private const val TIMELINE = -4L
 
 internal fun movieTabOrder(id: Long) = when (id) {
 	CAST -> 0
 	CHAPTERS -> 1
 	SIMILAR -> 2
 	DETAILS -> 3
-	else -> 4 // Extra parts, local trailers, specials and optional media stream diagnostics.
+	EXTRAS -> 4
+	TIMELINE -> 5
+	else -> 6 // Additional parts, all seasons and optional media stream diagnostics.
 }
 
 private class Tab(val id: Long, val label: String, var items: ObjectAdapter?, val season: BaseItemDto? = null)
@@ -113,6 +118,11 @@ class MovieTabs @JvmOverloads constructor(
 			}
 		}
 		add(Tab(DETAILS, host.getString(R.string.movie_tab_details), null))
+		val item = host.mBaseItem
+		if ((item.localTrailerCount ?: 0) > 0 || (item.specialFeatureCount ?: 0) > 0 || !item.remoteTrailers.isNullOrEmpty()) {
+			add(Tab(EXTRAS, host.getString(R.string.cinema_details_extras), ArrayObjectAdapter(FeaturePresenter())))
+		}
+		add(Tab(TIMELINE, host.getString(R.string.cinema_details_timeline), ArrayObjectAdapter(FeaturePresenter())))
 	}.sortedBy { movieTabOrder(it.id) }
 
 	fun attach(overview: ViewRowDetailsBinding, row: MyDetailsOverviewRow) {
@@ -247,6 +257,18 @@ class MovieTabs @JvmOverloads constructor(
 			}
 
 			override fun onBind(holder: ItemBridgeAdapter.ViewHolder) {
+				val feature = holder.item as? DetailFeature
+				if (feature != null) {
+					holder.itemView.setOnClickListener {
+						if (feature.number != null && feature.item.id == row.item.id) {
+							overview.fdButtonRow.requestFocus()
+						} else {
+							selection.restoreCard = true
+							host.openFeature(feature)
+						}
+					}
+					return
+				}
 				val item = holder.item as? BaseRowItem ?: return
 				val adapter = current?.items as? ItemRowAdapter ?: return
 				holder.itemView.setOnClickListener {
@@ -336,6 +358,34 @@ class MovieTabs @JvmOverloads constructor(
 				ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT,
 			).apply { if (index > 0) marginStart = 7.dp(context) })
 		}
+		// Avoid empty tabs on servers without a collection, trailer or bonus clips.
+		// Never move focus as a late response arrives. Restore focus only on a return.
+		tabs.forEachIndexed { index, tab ->
+			if (tab.id != EXTRAS && tab.id != TIMELINE) return@forEachIndexed
+			val adapter = tab.items as ArrayObjectAdapter
+			val button = ui.tabRow.getChildAt(index)
+			button.isVisible = selection.section == tab.id || adapter.size() > 0
+			if (adapter.size() > 0) return@forEachIndexed
+			host.viewLifecycleOwner.lifecycleScope.launch {
+				val cards = try {
+					withContext(Dispatchers.IO) {
+						if (tab.id == EXTRAS) api.detailExtras(context, row.item)
+						else api.detailTimeline(row.item).mapIndexed { position, release ->
+							val year = release.productionYear ?: release.premiereDate?.year
+							val here = if (release.id == row.item.id) context.getString(R.string.cinema_here) else null
+							DetailFeature(release, release.name.orEmpty(), listOfNotNull(year, here).joinToString("  ·  "), position + 1)
+						}
+					}
+				} catch (_: ApiClientException) {
+					Timber.w("Optional detail section unavailable")
+					emptyList()
+				}
+				if (host.mBaseItem.id != row.item.id || cards.isEmpty()) return@launch
+				adapter.addAll(0, cards)
+				button.isVisible = true
+				if (tab === current) updateVisibility()
+			}
+		}
 		grid.setOnKeyInterceptListener { event ->
 			event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_DPAD_UP &&
 				currentButton()?.requestFocus() == true
@@ -375,7 +425,7 @@ class MovieTabs @JvmOverloads constructor(
 			formatMbps(source?.bitrate?.takeIf { it > 0 } ?: video?.bitRate),
 			selectedAudio?.codec?.uppercase(Locale.ROOT),
 			selectedAudio?.channelLayout,
-			if (audio.any { it.profile?.contains("Atmos", true) == true }) "Dolby Atmos" else null,
+			selectedAudio?.audioBadge()?.takeIf { it == "Dolby Atmos" || it == "DTS:X" },
 		)
 		if (format.isNotEmpty()) color(Color.rgb(197, 197, 204)) { append("\n" + format.joinToString("   ·   ")) }
 		item.overview?.takeIf(String::isNotBlank)?.let { append("\n\n" + it.stripHtml()) }

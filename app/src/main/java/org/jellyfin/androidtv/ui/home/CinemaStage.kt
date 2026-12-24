@@ -5,6 +5,7 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -65,24 +66,39 @@ private fun ambientColor(image: ImageBitmap): Color {
 }
 
 internal fun artworkTint(pixels: IntArray): Color {
-	var red = 0f
-	var green = 0f
-	var blue = 0f
+	// Split warm and cool highlights before averaging. Complementary hues otherwise wash to grey.
+	val bands = Array(6) { FloatArray(4) }
 	for (pixel in pixels) {
 		val c = Color(pixel)
-		val chroma = maxOf(c.red, c.green, c.blue) - minOf(c.red, c.green, c.blue)
-		val weight = chroma * chroma * c.alpha
-		red += c.red * weight
-		green += c.green * weight
-		blue += c.blue * weight
+		val high = maxOf(c.red, c.green, c.blue)
+		val low = minOf(c.red, c.green, c.blue)
+		val chroma = high - low
+		if (chroma < .08f || c.alpha < .5f) continue
+		val hue = when (high) {
+			c.red -> (c.green - c.blue) / chroma + 6f
+			c.green -> (c.blue - c.red) / chroma + 2f
+			else -> (c.red - c.green) / chroma + 4f
+		}
+		val band = bands[(hue + .5f).toInt() % 6]
+		val weight = chroma * c.alpha
+		band[0] += weight
+		band[1] += (c.red - low) * weight
+		band[2] += (c.green - low) * weight
+		band[3] += (c.blue - low) * weight
 	}
-	val peak = maxOf(red, green, blue)
-	if (peak < .01f) return CinemaNight
-	return Color(.027f + .115f * red / peak, .031f + .115f * green / peak, .043f + .115f * blue / peak)
+	val dominant = bands.maxBy { it[0] }
+	val peak = maxOf(dominant[1], dominant[2], dominant[3])
+	if (peak <= 0f) return CinemaNight
+	val strength = .13f * (dominant[0] / (pixels.size * .06f)).coerceAtMost(1f)
+	return Color(
+		.027f + strength * dominant[1] / peak,
+		.031f + strength * dominant[2] / peak,
+		.043f + strength * dominant[3] / peak,
+	)
 }
 
 @Composable
-internal fun CinemaBackdrop(item: BaseItemDto?, drawer: CinemaDrawer, feature: Boolean = false) {
+internal fun CinemaBackdrop(item: BaseItemDto?, drawer: CinemaDrawer, feature: Boolean, allowPreview: Boolean) {
 	val service = koinInject<BackgroundService>()
 	val owner = LocalLifecycleOwner.current
 	LaunchedEffect(item?.id, owner) {
@@ -98,33 +114,40 @@ internal fun CinemaBackdrop(item: BaseItemDto?, drawer: CinemaDrawer, feature: B
 			try { ambientColor(image) } catch (_: RuntimeException) { CinemaNight }
 		}
 	}
-	val ambient by animateColorAsState(tint, tween(480), label = "Ambient color")
+	val ambient by animateColorAsState(tint, tween(640), label = "Ambient color")
 	val wide = drawer == CinemaDrawer.Closed
 	val sub = drawer == CinemaDrawer.Genres
 	val featured = wide && feature
 	val artWidth = if (featured) 736 else if (wide) 738 else 690
 	val left = if (featured) 271 else if (wide) 237 else if (sub) 379 else 329
+	val artLeft = animateDpAsState(left.dp, tween(300), label = "Artwork position")
+	val artTop = animateDpAsState(if (featured) (-6.5).dp else (-12).dp, tween(300), label = "Artwork top")
+	val frameWidth by animateDpAsState(artWidth.dp, tween(300), label = "Artwork width")
 	val clear = CinemaNight.copy(alpha = 0f)
 	Box(Modifier.fillMaxSize().background(CinemaNight)) {
-		Crossfade(background, modifier = Modifier.fillMaxSize(), animationSpec = tween(420), label = "Feature artwork") { image ->
+		Crossfade(background, modifier = Modifier.fillMaxSize(), animationSpec = tween(if (featured) 620 else 380), label = "Feature artwork") { image ->
 			if (image != null) {
 				val zoom = remember(image) { Animatable(1f) }
 				LaunchedEffect(image, featured) {
-					if (featured) zoom.animateTo(1.038f, tween(24000, easing = LinearEasing))
-					else zoom.snapTo(1f)
+					if (featured) zoom.animateTo(1.052f, tween(23000, easing = LinearEasing))
+					else zoom.animateTo(1f, tween(320))
 				}
 				Image(
 					image, null, contentScale = ContentScale.Crop,
-					modifier = Modifier.size(artWidth.dp, (artWidth * 9f / 16).dp)
+					modifier = Modifier.size(736.dp, 414.dp)
 						.graphicsLayer {
-							translationX = left.dp.toPx()
-							translationY = (if (featured) (-6.5).dp else (-12).dp).toPx()
-							scaleX = zoom.value
-							scaleY = zoom.value
+							val scale = frameWidth.value / 736f * zoom.value
+							translationX = (artLeft.value + (frameWidth - 736.dp) / 2f).toPx() - size.width * (zoom.value - 1f) * .18f
+							translationY = (artTop.value + (frameWidth - 736.dp) * (9f / 32f)).toPx()
+							scaleX = scale
+							scaleY = scale
 						}
 						.then(if (blur) Modifier.blur(10.dp) else Modifier),
 				)
 			}
+		}
+		if (featured && allowPreview && !blur && item != null) key(item.id) {
+			CinemaTrailer(item, Modifier.offset(271.dp, (-6.5).dp).size(736.dp, 414.dp))
 		}
 		if (featured) Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
 			0f to Color(0x42000000), .3f to Color.Transparent,

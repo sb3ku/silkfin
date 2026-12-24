@@ -143,11 +143,6 @@ internal fun FullDetailsFragment.showCinemaMenu(anchor: View, media: BaseItemDto
 		}
 		privateActions += link
 	}
-	if (media.type == BaseItemKind.MOVIE && media.canDelete == true && title.isNotBlank() && media.productionYear != null) {
-		privateActions += action(R.string.movie_remove_everywhere, R.drawable.btr_status_deleted, danger = true) {
-			requestMovieRemoval(media)
-		}
-	}
 	privateActions.forEach { it.isVisible = false }
 	if (privateActions.isNotEmpty()) viewLifecycleOwner.lifecycleScope.launch {
 		if (hasCompanionAccess() && sheet.isShowing) privateActions.forEach { it.isVisible = true }

@@ -4,6 +4,8 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -26,13 +28,20 @@ import androidx.compose.ui.unit.sp
 import coil3.ImageLoader
 import coil3.compose.AsyncImagePainter
 import coil3.compose.rememberAsyncImagePainter
-import java.util.Locale
+import kotlinx.coroutines.CancellationException
 import org.jellyfin.androidtv.R
+import org.jellyfin.androidtv.auth.repository.SessionRepository
+import org.jellyfin.androidtv.auth.repository.UserRepository
+import org.jellyfin.androidtv.ui.requests.rememberRequestAccess
+import org.jellyfin.androidtv.ui.requests.requestShortcut
 import org.jellyfin.androidtv.ui.base.CinemaIvory
 import org.jellyfin.androidtv.ui.base.CinemaNight
 import org.jellyfin.androidtv.ui.base.CinemaText
 import org.jellyfin.androidtv.ui.base.Icon
 import org.jellyfin.androidtv.ui.base.Text
+import org.jellyfin.androidtv.ui.itemdetail.audioBadge
+import org.jellyfin.androidtv.ui.itemdetail.detailScores
+import org.jellyfin.androidtv.ui.itemdetail.videoBadge
 import org.jellyfin.androidtv.ui.itemhandling.BaseRowItem
 import org.jellyfin.androidtv.util.apiclient.getUrl
 import org.jellyfin.androidtv.util.apiclient.itemImages
@@ -83,33 +92,80 @@ internal fun cinemaRange(range: VideoRangeType?) = when (range) {
 	else -> null
 }
 
+private data class MetadataBadge(val text: String, val filled: Boolean = false, val audio: Boolean = false)
+
 private fun BaseItemDto.badges(details: Boolean, compact: Boolean) = buildList {
 	if (compact && type == BaseItemKind.MOVIE) return@buildList
-	officialRating?.takeIf { it.isNotBlank() && it.length <= 10 }?.let { add(it) }
+	officialRating?.takeIf { it.isNotBlank() && it.length <= 10 }?.let { add(MetadataBadge(it)) }
 	if (compact) return@buildList
-	val streams = mediaSources?.firstOrNull()?.mediaStreams?.takeIf { it.isNotEmpty() } ?: mediaStreams.orEmpty()
+	val source = mediaSources?.firstOrNull()
+	val streams = source?.mediaStreams?.takeIf { it.isNotEmpty() } ?: mediaStreams.orEmpty()
 	val video = streams.firstOrNull { it.type == MediaStreamType.VIDEO }
-	if ((video?.width ?: 0) >= 3800 || (video?.height ?: 0) >= 2160) add("4K")
-	cinemaRange(video?.videoRangeType)?.let { add(it) }
-	if (details && streams.any { it.type == MediaStreamType.AUDIO && it.profile?.contains("Dolby Atmos", ignoreCase = true) == true }) {
-		add("Dolby Atmos")
+	videoBadge(video?.width ?: width, video?.height ?: height)?.let { add(MetadataBadge(it, filled = true)) }
+	cinemaRange(video?.videoRangeType)?.let { add(MetadataBadge(it)) }
+	if (details) {
+		val audio = streams.filter { it.type == MediaStreamType.AUDIO }
+		val track = audio.firstOrNull { it.index == source?.defaultAudioStreamIndex } ?: audio.firstOrNull()
+		track?.audioBadge()?.let { add(MetadataBadge(it, audio = true)) }
 	}
+}
+
+// Only query the authenticated companion while a movie or series detail page is open.
+@Composable
+private fun companionRating(item: BaseItemDto): String? {
+	val kind = when (item.type) {
+		BaseItemKind.MOVIE -> "movie"
+		BaseItemKind.SERIES -> "tv"
+		else -> return null
+	}
+	val id = item.providerIds?.entries?.firstOrNull { it.key.equals("Tmdb", true) }?.value?.toIntOrNull() ?: return null
+	val year = item.productionYear ?: return null
+	val user by koinInject<UserRepository>().currentUser.collectAsState()
+	val client = rememberRequestAccess(koinInject<ApiClient>(), koinInject<SessionRepository>(), user).client ?: return null
+	val score by produceState<String?>(null, client, item.id) {
+		val ref = requestShortcut(item.name, kind, id) ?: return@produceState
+		value = try {
+			client.details(ref).takeIf { it.year == year }?.rating?.let { String.format(java.util.Locale.ENGLISH, "%.1f", it) }
+		} catch (cancelled: CancellationException) {
+			throw cancelled
+		} catch (_: Exception) { null }
+	}
+	return score
 }
 
 @Composable
 internal fun CinemaMetadata(item: BaseItemDto, details: Boolean = false, compact: Boolean = false) {
 	val runtime = cinemaRuntime(item.runTimeTicks?.ticks?.inWholeSeconds?.let { (it + 30) / 60 })
 	val genres = item.genres.orEmpty().filter(String::isNotBlank).take(2).joinToString(", ").ifBlank { null }
-	val score = item.communityRating?.takeIf { details && it.isFinite() && it > 0 }
+	val scores = remember(item, details) { if (details) item.detailScores() else null }
+	val tmdb = if (details) scores?.tmdb ?: companionRating(item) else null
 	val facts = listOfNotNull(item.productionYear?.toString(), genres, runtime)
 	val badges = item.badges(details, compact)
 	Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.5.dp)) {
-		if (score != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.5.dp)) {
-			Icon(ImageVector.vectorResource(R.drawable.wave_star), null, Modifier.size(12.5.dp), Color(0xFFF4D18C))
-			Text(String.format(Locale.ENGLISH, "%.1f", score), color = CinemaIvory, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+		scores?.audience?.takeIf { scores.imdb || tmdb == null }?.let { score ->
+			Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.5.dp)) {
+				if (scores.imdb) Text("IMDb", color = Color(0xFFF4D18C), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+				else Icon(ImageVector.vectorResource(R.drawable.wave_star), "Community rating", Modifier.size(12.5.dp), Color(0xFFF4D18C))
+				Text(score, color = CinemaIvory, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+			}
+		}
+		tmdb?.let { score ->
+			Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.5.dp)) {
+				Text("TMDB", color = Color(0xFFA9DDD5), fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+				Text(score, color = CinemaIvory, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+			}
+		}
+		scores?.critics?.let { score ->
+			Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.5.dp)) {
+				if (scores.tomatoes) {
+					val icon = if (score.removeSuffix("%").toInt() >= 60) R.drawable.ic_rt_fresh else R.drawable.ic_rt_rotten
+					Icon(ImageVector.vectorResource(icon), "Rotten Tomatoes", Modifier.size(13.dp), Color.Unspecified)
+				} else Text("Critics", color = Color(0xFFCCC8C6), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+				Text(score, color = CinemaIvory, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+			}
 		}
 		facts.forEachIndexed { index, fact ->
-			if (index > 0 || score != null) Box(Modifier.size(2.5.dp).background(Color(0xB8C9C8CE), CircleShape))
+			if (index > 0 || tmdb != null || scores?.audience != null || scores?.critics != null) Box(Modifier.size(2.5.dp).background(Color(0xB8C9C8CE), CircleShape))
 			Text(
 				fact, Modifier.widthIn(max = if (details) 115.dp else 132.dp), color = Color(0xFFEEEFF1),
 				fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.25).sp,
@@ -117,8 +173,7 @@ internal fun CinemaMetadata(item: BaseItemDto, details: Boolean = false, compact
 			)
 		}
 		Row(horizontalArrangement = Arrangement.spacedBy(4.5.dp)) {
-			badges.forEach { label ->
-				val filled = label == "4K"
+			badges.forEach { (label, filled, audio) ->
 				val shape = RoundedCornerShape(3.dp)
 				Row(
 					modifier = (if (filled) Modifier.background(Color(0xFFE8E8E6), shape)
@@ -127,9 +182,10 @@ internal fun CinemaMetadata(item: BaseItemDto, details: Boolean = false, compact
 					verticalAlignment = Alignment.CenterVertically,
 					horizontalArrangement = Arrangement.spacedBy(2.dp),
 				) {
-					if (label == "Dolby Vision") Icon(ImageVector.vectorResource(R.drawable.wave_vision), "Dolby", Modifier.size(10.dp), CinemaIvory)
+					if (label.startsWith("Dolby ")) Icon(ImageVector.vectorResource(R.drawable.wave_vision), "Dolby", Modifier.size(10.dp), CinemaIvory)
+					else if (audio) Icon(ImageVector.vectorResource(R.drawable.wave_audio), "Audio", Modifier.size(11.dp), CinemaIvory)
 					Text(
-						if (label == "Dolby Vision") "Vision" else label,
+						label.removePrefix("Dolby "),
 						color = if (filled) CinemaNight else CinemaText, maxLines = 1,
 						fontSize = 9.5.sp, letterSpacing = (-0.1).sp, fontWeight = if (filled) FontWeight.Bold else FontWeight.SemiBold,
 					)
@@ -171,7 +227,12 @@ internal fun CinemaPreview(row: BaseRowItem?, spotlight: BaseItemDto?, feature: 
 	AnimatedContent(
 		targetState = Triple(item, title, summary),
 		contentKey = { it.first?.id ?: it.second },
-		transitionSpec = { fadeIn(tween(190, 65)) togetherWith fadeOut(tween(95)) },
+		transitionSpec = {
+			if (feature) {
+				(fadeIn(tween(300, 100)) + slideInVertically(tween(320, 80)) { it / 22 }) togetherWith
+					(fadeOut(tween(140)) + slideOutVertically(tween(160)) { -it / 34 })
+			} else fadeIn(tween(190, 65)) togetherWith fadeOut(tween(95))
+		},
 		label = "Title preview",
 	) { (media, name, synopsis) ->
 		Column(Modifier.width(399.dp)) {

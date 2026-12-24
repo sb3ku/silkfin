@@ -1,6 +1,8 @@
 package org.jellyfin.androidtv.ui.playback.overlay
 
 import android.content.Context
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -15,6 +17,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -29,12 +32,17 @@ import org.jellyfin.androidtv.R
 import org.jellyfin.androidtv.ui.base.CinemaIvory
 import org.jellyfin.androidtv.ui.base.Icon
 import org.jellyfin.androidtv.ui.base.Text
+import org.jellyfin.androidtv.ui.home.CinemaTitle
+import org.jellyfin.androidtv.ui.home.cinemaRuntime
 import org.jellyfin.androidtv.util.TimeUtils
 import org.jellyfin.androidtv.util.getTimeFormatter
 import org.jellyfin.androidtv.util.sdk.buildChapterItems
 import org.jellyfin.androidtv.util.sdk.getDisplayName
+import org.jellyfin.sdk.api.client.ApiClient
+import org.jellyfin.sdk.api.client.extensions.userLibraryApi
 import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.BaseItemKind
+import org.koin.compose.koinInject
 import java.time.LocalDateTime
 import kotlin.math.roundToLong
 
@@ -53,7 +61,7 @@ internal enum class TransportButton(val title: String, val icon: Int, val glyph:
 
 internal class TransportMedia(
 	context: Context,
-	item: BaseItemDto,
+	val item: BaseItemDto,
 	sourceId: String?,
 	val showEnd: Boolean,
 	hasSubs: Boolean,
@@ -62,6 +70,7 @@ internal class TransportMedia(
 	val name = if (item.type == BaseItemKind.EPISODE) {
 		listOfNotNull(item.seriesName, item.getDisplayName(context)).joinToString("   ·   ")
 	} else item.name.orEmpty()
+	var details by mutableStateOf(item.takeUnless { it.overview.isNullOrBlank() })
 	val preview = PreviewSource(item, sourceId)
 	val chapters = item.buildChapterItems()
 	val starts = chapters.map { it.startPositionTicks / 10_000 }
@@ -92,6 +101,7 @@ internal fun CinemaPlayer(
 	position: TransportPosition,
 	focus: TransportButton,
 	showStrip: Boolean,
+	seeking: Boolean,
 	choose: (TransportButton) -> Unit,
 ) {
 	val current = chapterAt(media.starts, position.time)
@@ -108,10 +118,13 @@ internal fun CinemaPlayer(
 		.76f to Color(0xb6040507), 1f to Color(0xfa040508),
 	)
 	Box(Modifier.fillMaxSize().background(backdrop)) {
+		val paused = position.paused && !seeking
+		if (paused) PauseDetails(media, position)
 		Row(Modifier.fillMaxWidth().padding(start = 38.5.dp, end = 40.dp, top = 22.dp),
 			verticalAlignment = Alignment.CenterVertically) {
 			PlayerButton(back, focus, position.paused, choose)
-			Text(media.name, Modifier.weight(1f).padding(start = 13.dp, end = 24.dp),
+			val header = if (paused) "Paused" else media.name
+			Text(header, Modifier.weight(1f).padding(start = 13.dp, end = 24.dp),
 				color = CinemaIvory, fontWeight = FontWeight.SemiBold, fontSize = 16.5.sp,
 				letterSpacing = (-.4).sp, overflow = TextOverflow.Ellipsis, maxLines = 1)
 			if (media.showEnd && position.duration > 0) {
@@ -174,6 +187,42 @@ internal fun CinemaPlayer(
 	}
 }
 
+internal fun remainingLabel(milliseconds: Long): String? = when {
+	milliseconds <= 0L -> null
+	milliseconds < 60_000L -> "Under a minute left"
+	else -> cinemaRuntime((milliseconds - 1) / 60_000L + 1)?.let { "$it left" }
+}
+
+@Composable
+private fun PauseDetails(media: TransportMedia, position: TransportPosition) {
+	val item = media.item
+	val api = koinInject<ApiClient>()
+	// Queue entries can omit the synopsis. Fetch it only on pause and keep it for
+	// this transport binding, so repeated pauses don't trigger extra library calls.
+	LaunchedEffect(media) {
+		if (media.details == null) {
+			media.details = runCatching { api.userLibraryApi.getItem(itemId = item.id).content }.getOrNull() ?: item
+		}
+	}
+	val details = media.details ?: item
+	val episode = details.type == BaseItemKind.EPISODE
+	val title = if (episode) details.seriesName ?: media.name else media.name
+	val subtitle = if (episode) details.getDisplayName(LocalContext.current) else details.productionYear?.toString()
+	val caption = listOfNotNull(subtitle, remainingLabel(position.realRemaining)).joinToString("   ·   ")
+	Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(
+		0f to Color(0xe008090b), .34f to Color(0xb508090b), .69f to Color.Transparent,
+	)))
+	Column(Modifier.padding(start = 40.dp, top = 77.dp).width(370.dp),
+		verticalArrangement = Arrangement.spacedBy(8.dp)) {
+		CinemaTitle(title, details, Modifier.width(285.dp).height(66.dp))
+		if (caption.isNotBlank()) Text(caption, color = CinemaIvory,
+			fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+		val summary = details.overview?.trim()
+		if (!summary.isNullOrBlank()) Text(summary, color = Color(0xffdeddd8),
+			fontSize = 13.sp, lineHeight = 17.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+	}
+}
+
 @Composable
 private fun PlayerButton(button: TransportButton, focus: TransportButton, paused: Boolean, choose: (TransportButton) -> Unit) {
 	val play = button == TransportButton.PLAY
@@ -192,7 +241,8 @@ private fun PlayerButton(button: TransportButton, focus: TransportButton, paused
 		button == TransportButton.BACK -> Color(0x1affffff)
 		else -> Color(0x12ffffff)
 	}
-	Box(Modifier.size(size).clip(CircleShape).background(fill)
+	val scale by animateFloatAsState(if (active) 1.08f else 1f, tween(145), label = "Control focus")
+	Box(Modifier.size(size).graphicsLayer { scaleX = scale; scaleY = scale }.clip(CircleShape).background(fill)
 		.semantics { selected = active }.clickable(role = Role.Button) { choose(button) }, contentAlignment = Alignment.Center) {
 		Icon(painterResource(glyph), title, Modifier.size(button.glyph.dp), tint = if (active) Color(0xff111215) else CinemaIvory)
 	}

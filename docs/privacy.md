@@ -1,6 +1,6 @@
 # Silkfin data and privacy
 
-This page describes the Android TV app distributed at [sb3ku/silkfin](https://github.com/sb3ku/silkfin) in version 1.0.1. Updated 24 December 2026.
+This page describes the Android TV app distributed at [sb3ku/silkfin](https://github.com/sb3ku/silkfin) in version 1.1.0. Updated 24 December 2026.
 
 ## Connecting to Jellyfin
 
@@ -22,7 +22,15 @@ Under **Settings → Crash reporting**, switch off **Include logs** to limit the
 
 Voice search uses your device’s configured speech service. Opening a trailer, browser link or external video player shares the requested address or playback information with the selected app. Its own terms apply.
 
-When signed in as an administrator, Silkfin can check the selected server for an optional companion plugin. A paired installation can contact additional services through the plugin and load external images. This distribution includes no server plugin or service credentials.
+When signed in as an administrator, Silkfin can check the selected server for the optional [Seerr companion](../companion/). Only the paired account and device can use the integration. The server sends Seerr the search terms, catalog filters, title identifiers for ratings, and request details needed for those actions. Opening a movie or series page can trigger a Seerr lookup for a TMDB score. Seerr can query its configured services. The TV can download artwork from image.tmdb.org, which receives the image path and connection information. Service keys stay on your server. Other viewers using your signed-in TV can see request history and act on pending requests.
+
+Silkfin keeps My List, per-series track preferences and an availability snapshot on the TV. While Home is open it can refresh the latest 50 requests to announce newly available titles. The snapshot contains request identifiers associated with the profile. The normal Jellyfin library works without Seerr. Muted trailer previews are off by default. When enabled they stream local trailers from your Jellyfin server.
+
+## Updates
+
+The GitHub build checks api.github.com for the latest public release on Home at most once per 24 hours. Turn off daily checks under **Settings → Updates**. A manual check also contacts GitHub. Downloading an update contacts GitHub and its release asset host. These services receive your network address and ordinary HTTP client information. Silkfin sends no Jellyfin credentials, library content or account identifiers in these requests.
+
+The app caches update metadata and a verified APK locally. Only an explicit install action opens the Android installer. You control installation permission in Android settings.
 
 ## Your choices
 

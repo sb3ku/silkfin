@@ -250,6 +250,7 @@ internal fun ViewRowDetailsBinding.bindMovie(row: MyDetailsOverviewRow, navigati
 		includeFontPadding = false
 		updateLayoutParams<LinearLayout.LayoutParams> { topMargin = if (movie) 0 else 11.dp(context) }
 	}
+	fdReadMore.setText(if (item.type == BaseItemKind.PERSON) R.string.cinema_biography else R.string.detail_read_more)
 	fdReadMore.setOnClickListener { fdSummaryText.performClick() }
 	fdReadMore.isFocusable = false
 	fdReadMore.alpha = if (movie && !fdSummaryText.isFocused) 0f else 1f
@@ -375,6 +376,10 @@ internal fun BaseItemDto.detailNumber() = listOfNotNull(
 internal fun BaseItemDto.detailEyebrow() = when (type) {
 	BaseItemKind.EPISODE -> listOfNotNull(seriesName?.takeIf(String::isNotBlank), detailNumber()).joinToString("  ·  ").ifBlank { null }
 	BaseItemKind.SEASON -> seriesName
+	BaseItemKind.PERSON -> listOfNotNull(
+		if (overview.isNullOrBlank()) "Cast & crew" else "Biography",
+		productionLocations?.firstOrNull { it.isNotBlank() },
+	).joinToString("  ·  ")
 	else -> null
 }
 
@@ -422,7 +427,10 @@ fun FullDetailsFragment.updateFocusedShelf(holder: RowPresenter.ViewHolder?, row
 	val header = holder?.headerViewHolder?.view as? TextView ?: return
 	val detail = when {
 		mBaseItem.type == BaseItemKind.PERSON ->
-			listOfNotNull(media.name, media.productionYear?.toString()).joinToString("  ·  ")
+			listOfNotNull(
+				media.seriesName, media.detailNumber(), media.name, media.productionYear?.toString(),
+				media.people?.firstOrNull { it.id == mBaseItem.id }?.role?.takeIf(String::isNotBlank),
+			).joinToString("  ·  ")
 		media.type == BaseItemKind.SEASON -> {
 			val total = media.childCount?.takeIf { it > 0 }
 			val unwatched = media.userData?.unplayedItemCount?.takeIf { it >= 0 && (total == null || it <= total) }

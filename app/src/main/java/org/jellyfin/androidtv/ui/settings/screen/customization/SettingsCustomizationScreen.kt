@@ -3,6 +3,7 @@ package org.jellyfin.androidtv.ui.settings.screen.customization
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -51,6 +52,21 @@ fun SettingsCustomizationScreen() {
 				captionContent = { Text(stringResource(appTheme.nameRes)) },
 				onClick = { router.push(Routes.CUSTOMIZATION_THEME) },
 				modifier = Modifier.focusKey(Routes.CUSTOMIZATION_THEME)
+			)
+		}
+
+		item {
+			val appearance = remember(context) { context.getSharedPreferences("silkfin_appearance", android.content.Context.MODE_PRIVATE) }
+			var previews by remember { mutableStateOf(appearance.getBoolean("trailer_previews", false)) }
+			ListButton(
+				headingContent = { Text("Muted trailer previews") },
+				captionContent = { Text("Play a local trailer after five seconds on a featured movie.") },
+				trailingContent = { Checkbox(checked = previews) },
+				onClick = {
+					previews = !previews
+					appearance.edit().putBoolean("trailer_previews", previews).apply()
+				},
+				modifier = Modifier.focusKey("trailer_previews"),
 			)
 		}
 

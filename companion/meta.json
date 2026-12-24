@@ -1,0 +1,15 @@
+{
+  "category": "General",
+  "description": "Seerr discovery and requests for a paired Silkfin administrator.",
+  "guid": "115e752f-e36e-4439-8c3d-b8c0db827633",
+  "name": "Silkfin Seerr",
+  "overview": "Optional Seerr companion for Silkfin",
+  "owner": "Silkfin",
+  "targetAbi": "12.4.0.0",
+  "version": "1.1.0.0",
+  "status": "Active",
+  "autoUpdate": false,
+  "assemblies": [
+    "Silkfin.Seerr.dll"
+  ]
+}

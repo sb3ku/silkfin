@@ -44,7 +44,6 @@ import org.jellyfin.androidtv.data.model.DataRefreshService;
 import org.jellyfin.androidtv.data.model.InfoItem;
 import org.jellyfin.androidtv.data.querying.GetAdditionalPartsRequest;
 import org.jellyfin.androidtv.data.querying.GetSpecialsRequest;
-import org.jellyfin.androidtv.data.querying.GetTrailersRequest;
 import org.jellyfin.androidtv.data.repository.CustomMessageRepository;
 import org.jellyfin.androidtv.data.service.BackgroundService;
 import org.jellyfin.androidtv.databinding.FragmentFullDetailsBinding;
@@ -564,16 +563,6 @@ public class FullDetailsFragment extends Fragment implements RecordingIndicatorV
                     addItemRow(adapter, castAdapter, 1, getString(R.string.movie_cast_and_crew));
                 }
 
-                //Specials
-                if (mBaseItem.getSpecialFeatureCount() != null && mBaseItem.getSpecialFeatureCount() > 0) {
-                    addItemRow(adapter, new ItemRowAdapter(requireContext(), new GetSpecialsRequest(mBaseItem.getId()), new MovieExtraPresenter(), adapter), 3, getString(R.string.lbl_specials));
-                }
-
-                //Trailers
-                if (mBaseItem.getLocalTrailerCount() != null && mBaseItem.getLocalTrailerCount() > 1) {
-                    addItemRow(adapter, new ItemRowAdapter(requireContext(), new GetTrailersRequest(mBaseItem.getId()), new MovieExtraPresenter(), adapter), 4, getString(R.string.lbl_trailers));
-                }
-
                 //Chapters
                 if (mBaseItem.getChapters() != null && !mBaseItem.getChapters().isEmpty()) {
                     List<ChapterItemInfo> chapters = BaseItemExtensionsKt.buildChapterItems(mBaseItem);
@@ -602,14 +591,14 @@ public class FullDetailsFragment extends Fragment implements RecordingIndicatorV
                 break;
             case PERSON:
                 CardPresenter posters = new CardPresenter(true, org.jellyfin.androidtv.constant.ImageType.POSTER, 150, false, true);
-                ItemRowAdapter personMoviesAdapter = new ItemRowAdapter(requireContext(), BrowsingUtils.createPersonItemsRequest(mBaseItem.getId(), BaseItemKind.MOVIE), 100, false, posters, adapter);
-                addItemRow(adapter, personMoviesAdapter, 0, getString(R.string.lbl_movies));
+                ItemRowAdapter personMoviesAdapter = new ItemRowAdapter(requireContext(), DetailFeaturesKt.filmographyRequest(mBaseItem.getId(), BaseItemKind.MOVIE), 100, false, posters, adapter);
+                addItemRow(adapter, personMoviesAdapter, 0, getString(R.string.cinema_filmography, getString(R.string.lbl_movies)));
 
-                ItemRowAdapter personSeriesAdapter = new ItemRowAdapter(requireContext(), BrowsingUtils.createPersonItemsRequest(mBaseItem.getId(), BaseItemKind.SERIES), 100, false, posters, adapter);
-                addItemRow(adapter, personSeriesAdapter, 1, getString(R.string.lbl_tv_series));
+                ItemRowAdapter personSeriesAdapter = new ItemRowAdapter(requireContext(), DetailFeaturesKt.filmographyRequest(mBaseItem.getId(), BaseItemKind.SERIES), 100, false, posters, adapter);
+                addItemRow(adapter, personSeriesAdapter, 1, getString(R.string.cinema_filmography, getString(R.string.lbl_tv_series)));
 
-                ItemRowAdapter personEpisodesAdapter = new ItemRowAdapter(requireContext(), BrowsingUtils.createPersonItemsRequest(mBaseItem.getId(), BaseItemKind.EPISODE), 100, false, new CardPresenter(), adapter);
-                addItemRow(adapter, personEpisodesAdapter, 2, getString(R.string.lbl_episodes));
+                ItemRowAdapter personEpisodesAdapter = new ItemRowAdapter(requireContext(), DetailFeaturesKt.filmographyRequest(mBaseItem.getId(), BaseItemKind.EPISODE), 100, false, new CardPresenter(), adapter);
+                addItemRow(adapter, personEpisodesAdapter, 2, getString(R.string.cinema_filmography, getString(R.string.lbl_episodes)));
 
                 break;
             case MUSIC_ARTIST:
@@ -618,8 +607,8 @@ public class FullDetailsFragment extends Fragment implements RecordingIndicatorV
 
                 break;
             case SERIES:
-                //Specials
-                if (mBaseItem.getSpecialFeatureCount() != null && mBaseItem.getSpecialFeatureCount() > 0) {
+                // The recording timer screen doesn't use the cinematic tabs.
+                if (mSeriesTimerInfo != null && mBaseItem.getSpecialFeatureCount() != null && mBaseItem.getSpecialFeatureCount() > 0) {
                     addItemRow(adapter, new ItemRowAdapter(requireContext(), new GetSpecialsRequest(mBaseItem.getId()), new MovieExtraPresenter(), adapter), 3, getString(R.string.lbl_specials));
                 }
 

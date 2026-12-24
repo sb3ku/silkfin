@@ -1,5 +1,8 @@
 package org.jellyfin.androidtv.ui.base.button
 
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -14,10 +17,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.sp
 import org.jellyfin.androidtv.ui.base.JellyfinTheme
 import org.jellyfin.androidtv.ui.base.ProvideTextStyle
+
+@Composable
+internal fun controlFocusAmount(active: Boolean) = animateFloatAsState(
+	targetValue = if (active) 1f else 0f,
+	animationSpec = tween(if (active) 170 else 130, easing = LinearOutSlowInEasing),
+	label = "Control focus",
+)
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -36,6 +47,16 @@ fun ButtonBase(
 	val focused by interactionSource.collectIsFocusedAsState()
 	val pressed by interactionSource.collectIsPressedAsState()
 
+	// Posters already lift on focus. Transparent controls draw their own borders
+	// and hold-to-confirm progress. Only solid pill buttons gain a small zoom.
+	val motion = if (shape == ButtonDefaults.Shape && colors.focusedContainerColor.alpha >= .95f) {
+		val amount = controlFocusAmount(enabled && focused && !pressed)
+		Modifier.graphicsLayer {
+			scaleX = 1f + .024f * amount.value
+			scaleY = scaleX
+		}
+	} else Modifier
+
 	val colors = when {
 		!enabled -> colors.disabledContainerColor to colors.disabledContentColor
 		pressed -> colors.focusedContainerColor to colors.focusedContentColor
@@ -45,7 +66,7 @@ fun ButtonBase(
 
 	ProvideTextStyle(value = JellyfinTheme.typography.default.copy(fontSize = 14.sp, color = colors.second)) {
 		Box(
-			modifier = modifier
+			modifier = motion.then(modifier)
 				.combinedClickable(
 					interactionSource = interactionSource,
 					indication = null,

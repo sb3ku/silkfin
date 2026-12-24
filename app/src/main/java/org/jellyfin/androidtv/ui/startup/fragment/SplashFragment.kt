@@ -4,21 +4,25 @@ package org.jellyfin.androidtv.ui.startup.fragment
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.ViewGroup
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.layout.Box
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.tween
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.runtime.remember
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -44,24 +48,36 @@ fun SplashScreen() {
 
 	AppBackground()
 	val reveal = remember { Animatable(0f) }
-	LaunchedEffect(Unit) { reveal.animateTo(1f, tween(640, easing = LinearOutSlowInEasing)) }
+	LaunchedEffect(Unit) { reveal.animateTo(1f, tween(640, easing = LinearEasing)) }
 
-	Box(
-		modifier = Modifier
-			.fillMaxSize(),
-		contentAlignment = Alignment.Center,
-	) {
+	// The vector already contains the mark. Split in the empty gap between
+	// the ribbons and the lettering so both settle at their original positions.
+	val artwork = painterResource(R.drawable.btr_nav_wordmark)
+	val dimensions = Modifier.size(244.dp, 66.5.dp)
+	val gap = .30f
+	Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
 		Image(
-			painter = painterResource(R.drawable.btr_nav_wordmark),
-			contentDescription = stringResource(R.string.app_name),
-			modifier = Modifier
-				.width(244.dp)
-				.graphicsLayer {
-					alpha = .12f + reveal.value * .88f
-					scaleX = .89f + .11f * reveal.value
-					scaleY = scaleX
-					translationY = (1f - reveal.value) * 9.dp.toPx()
-				},
+			painter = artwork, contentDescription = null,
+			modifier = dimensions.graphicsLayer {
+				val progress = LinearOutSlowInEasing.transform((reveal.value / .82f).coerceIn(0f, 1f))
+				transformOrigin = TransformOrigin(.153f, .5f)
+				alpha = .35f + .65f * progress
+				scaleX = .87f + .13f * progress
+				scaleY = scaleX
+				translationX = size.width * .347f * (1f - progress)
+			}.drawWithContent {
+				clipRect(right = size.width * gap) { this@drawWithContent.drawContent() }
+			},
+		)
+		Image(
+			painter = artwork, contentDescription = stringResource(R.string.app_name),
+			modifier = dimensions.graphicsLayer {
+				val progress = LinearOutSlowInEasing.transform(((reveal.value - .27f) / .73f).coerceIn(0f, 1f))
+				alpha = progress
+				translationX = 12.dp.toPx() * (1f - progress)
+			}.drawWithContent {
+				clipRect(left = size.width * gap) { this@drawWithContent.drawContent() }
+			},
 		)
 	}
 }

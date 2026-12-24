@@ -129,6 +129,10 @@ internal fun CinemaShell(
 	) }
 	var message by remember(avatarKey) { mutableStateOf<String?>(null) }
 	val notify: (String) -> Unit = remember(avatarKey) { { message = it } }
+	if (page == CinemaPage.Home && !settingsVisible) {
+		org.jellyfin.androidtv.ui.settings.SilkfinUpdateNotice(notify)
+		access.client?.let { org.jellyfin.androidtv.ui.requests.RequestNotices(it, notify) }
+	}
 	val views = koinInject<UserViewsRepository>()
 	val searchLibraries by produceState(emptyList<BaseItemDto>(), views, page) {
 		if (page == CinemaPage.Search || page == CinemaPage.Requests) {
@@ -185,7 +189,12 @@ internal fun CinemaShell(
 		if (genres) closeGenres() else contentFocus.requestFocus()
 	}
 
-	Box(Modifier.fillMaxSize().onPreviewKeyEvent {
+	val arrival = remember(page, libraryId, selectedGenre) { androidx.compose.animation.core.Animatable(0f) }
+	LaunchedEffect(arrival) { arrival.animateTo(1f, tween(220, easing = LinearOutSlowInEasing)) }
+	Box(Modifier.fillMaxSize().graphicsLayer {
+		alpha = .45f + .55f * arrival.value
+		translationY = (1f - arrival.value) * 6.dp.toPx()
+	}.onPreviewKeyEvent {
 		if (it.type == KeyEventType.KeyDown) {
 			receivedInput = true
 			if (returning != null) opener.pending = null

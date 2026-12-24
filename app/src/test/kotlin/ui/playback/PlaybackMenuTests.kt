@@ -1,12 +1,19 @@
 package org.jellyfin.androidtv.ui.playback
 
+import android.content.SharedPreferences
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import org.jellyfin.androidtv.ui.playback.overlay.action.PlaybackMenu
 import org.jellyfin.androidtv.ui.playback.overlay.action.qualityMenu
 import org.jellyfin.androidtv.ui.playback.overlay.action.speedMenu
+import org.jellyfin.androidtv.ui.playback.overlay.action.skipMenu
+import org.jellyfin.androidtv.ui.playback.segment.MediaSegmentAction
+import org.jellyfin.androidtv.ui.playback.segment.MediaSegmentRepository
+import org.jellyfin.sdk.model.api.MediaSegmentType
+import java.util.UUID
 import org.jellyfin.sdk.model.api.MediaStream
 import org.jellyfin.sdk.model.api.MediaStreamType
 
@@ -62,7 +69,89 @@ class PlaybackMenuTests : FunSpec({
 		queue.rememberAudioTrack(audio(2, "Writer's commentary"))
 		queue.matchingAudioIndex(streams) shouldBe 1
 		queue.clearVideoQueue()
-		queue.matchingAudioIndex(streams) shouldBe null
+		// Once the explicit exception is cleared, the commentary guard applies again.
+		queue.matchingAudioIndex(streams) shouldBe 2
+		queue.matchingAudioIndex(streams, 2) shouldBe null
+	}
+
+	test("Prefer regular audio in the same language, leave valid defaults and sole commentary intact") {
+		val other = audio(3, "German").apply { every { language } returns "deu" }
+		val first = audio(5, "Director commentary")
+		val main = audio(11, "English")
+		val tracks = listOf(other, first, main)
+		preferredAudioIndex(tracks, 5, null) shouldBe 11
+		preferredAudioIndex(tracks, 3, null) shouldBe null
+		preferredAudioIndex(tracks, 11, first.trackSignature()) shouldBe 5
+		preferredAudioIndex(listOf(first), 5, null) shouldBe null
+		preferredAudioIndex(listOf(first, other), 5, null) shouldBe 3
+		preferredAudioIndex(emptyList(), null, null) shouldBe null
+	}
+
+	test("Remember subtitle role, not the previous index, and preserve explicit off") {
+		fun sub(id: Int, forced: Boolean) = mockk<MediaStream>(relaxed = true) {
+			every { index } returns id
+			every { language } returns "eng"
+			every { type } returns MediaStreamType.SUBTITLE
+			every { isForced } returns forced
+		}
+		val queue = VideoQueueManager()
+		val tracks = listOf(sub(5, false), sub(9, true))
+		queue.rememberSubtitles(sub(5, true))
+		queue.matchingSubtitleIndex(tracks, 5) shouldBe 9
+		queue.matchingSubtitleIndex(tracks.take(1), 5) shouldBe null
+		queue.rememberSubtitles(null)
+		queue.matchingSubtitleIndex(tracks, 5) shouldBe -1
+		queue.clearVideoQueue()
+		queue.matchingSubtitleIndex(tracks, 5) shouldBe null
+	}
+
+	test("Series memory keys are isolated by user, server and series") {
+		val ids = List(4) { UUID.randomUUID() }
+		val keys = setOf(
+			seriesTrackKey(ids[0], ids[1], ids[2]),
+			seriesTrackKey(ids[3], ids[1], ids[2]),
+			seriesTrackKey(ids[0], ids[3], ids[2]),
+			seriesTrackKey(ids[0], ids[1], ids[3]),
+		)
+		keys.size shouldBe 4
+	}
+
+	test("A new queue restores series choices and can reset both without clearing other series") {
+		val editor = mockk<SharedPreferences.Editor>(relaxed = true)
+		every { editor.putString(any(), any()) } returns editor
+		every { editor.remove(any()) } returns editor
+		val store = mockk<SharedPreferences>()
+		every { store.edit() } returns editor
+		every { store.getString(any(), null) } returns null
+		val first = VideoQueueManager()
+		first.bindTracks(store, "series")
+		first.hasSeriesTracks shouldBe false
+		first.rememberAudioTrack(audio(1, "Commentary"))
+		first.rememberSubtitles(null)
+		verify { editor.putString("series/audio", "eng/commentary") }
+		verify { editor.putString("series/subtitles", "off") }
+		every { store.getString("series/audio", null) } returns "eng/commentary"
+		every { store.getString("series/subtitles", null) } returns "off"
+		val next = VideoQueueManager()
+		next.bindTracks(store, "series")
+		next.matchingAudioIndex(listOf(audio(3, "English"), audio(6, "Commentary"))) shouldBe 6
+		next.matchingSubtitleIndex(emptyList(), 8) shouldBe -1
+		next.hasSeriesTracks shouldBe true
+		next.forgetSeriesTracks()
+		next.hasSeriesTracks shouldBe false
+		verify { editor.remove("series/audio") }
+		verify { editor.remove("series/subtitles") }
+		verify(exactly = 0) { editor.clear() }
+	}
+
+	test("Skip controls reflect the active mode and only change the chosen segment type") {
+		val repository = mockk<MediaSegmentRepository>(relaxed = true)
+		every { repository.getDefaultSegmentTypeAction(MediaSegmentType.OUTRO) } returns MediaSegmentAction.ASK_TO_SKIP
+		val menu = skipMenu(repository, MediaSegmentType.OUTRO)
+		menu.initialFocus shouldBe 1
+		menu.choices.last().select()
+		verify(exactly = 1) { repository.setDefaultSegmentTypeAction(MediaSegmentType.OUTRO, MediaSegmentAction.SKIP) }
+		verify(exactly = 0) { repository.setDefaultSegmentTypeAction(MediaSegmentType.INTRO, any()) }
 	}
 
 	test("Speed menu opens at normal playback without changing the speed") {

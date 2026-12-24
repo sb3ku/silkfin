@@ -31,12 +31,12 @@ import org.jellyfin.androidtv.ui.shared.toolbar.CinemaGenres
 import org.koin.compose.koinInject
 
 internal enum class DiscoverySection(val label: String) {
-	ForYou("For You"), Movies("Movies"), Shows("TV Shows"), Saved("My List");
+	ForYou("For You"), Movies("Movies"), Shows("TV Shows"), Calendar("Calendar"), Filters("Filters"), Saved("My List");
 
 	fun shelves(rows: List<DiscoveryShelf>) = when (this) {
 		ForYou -> rows.sortedBy { it.key != "movies" }
 		Movies -> rows.filter { it.key in setOf("movies", "upcoming", "topmovies") }
-		Saved -> emptyList()
+		Saved, Filters, Calendar -> emptyList()
 		Shows -> rows.filter { it.key == "series" || it.key == "topseries" }
 	}
 }
@@ -64,6 +64,8 @@ internal fun DiscoverHeader(
 	Spacer(Modifier.height(17.5.dp))
 	Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
 		DiscoverySection.entries.forEach { entry ->
+			if ((entry == DiscoverySection.Calendar || entry == DiscoverySection.Filters) &&
+				LocalRequestAccess.current.client?.filtersAvailable != true) return@forEach
 			val active = section == entry
 			DiscoverAction(
 				entry.label, Modifier.then(if (active) Modifier.focusRequester(tab) else Modifier)
@@ -95,7 +97,7 @@ internal fun DiscoverHeader(
 }
 
 @Composable
-private fun DiscoverAction(
+internal fun DiscoverAction(
 	label: String, modifier: Modifier, active: Boolean = false, icon: Int? = null, dropdown: Boolean = false, onClick: () -> Unit,
 ) {
 	var focused by remember { mutableStateOf(false) }
@@ -121,7 +123,7 @@ private fun DiscoverAction(
 		colors = ButtonDefaults.colors(containerColor = fill, focusedContainerColor = CinemaText),
 	) {
 		Row(
-			Modifier.fillMaxHeight().padding(horizontal = if (icon == null) 15.5.dp else 13.5.dp),
+			Modifier.fillMaxHeight().padding(horizontal = if (icon == null) 12.dp else 13.5.dp),
 			verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (dropdown) 4.5.dp else 7.dp),
 		) {
 			if (icon != null) Icon(painterResource(icon), null, Modifier.size(15.dp), color)

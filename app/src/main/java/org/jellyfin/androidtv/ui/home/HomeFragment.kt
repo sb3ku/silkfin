@@ -15,6 +15,7 @@ import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.*
@@ -82,6 +83,7 @@ class HomeFragment : Fragment() {
 	) = content {
 		val rowsFocusRequester = remember { FocusRequester() }
 		val heroFocus = remember { FocusRequester() }
+		var heroFocused by remember { mutableStateOf(false) }
 
 		var rowsSupportFragment by remember { mutableStateOf<HomeRowsFragment?>(null) }
 		val libraryId = arguments?.getString(LIBRARY)
@@ -134,7 +136,10 @@ class HomeFragment : Fragment() {
 			LaunchedEffect(activeFocus, features != null, current != null, section?.id, restoringGrid) {
 				if (!restoringGrid && !open && features != null) activeFocus.requestFocus()
 			}
-			CinemaBackdrop(preview.firstOrNull() ?: spotlight ?: current?.baseItem, drawer, spotlight != null)
+			CinemaBackdrop(
+				preview.firstOrNull() ?: spotlight ?: current?.baseItem, drawer, spotlight != null,
+				allowPreview = heroFocused && versions.isEmpty() && !visible,
+			)
 			Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (visible) 0f else 1f }) {
 				val featureMode = spotlight != null
 				val onHome = page == CinemaPage.Home && rowsSupportFragment?.selectedPosition.let { it == null || it <= 0 }
@@ -186,7 +191,8 @@ class HomeFragment : Fragment() {
 					}
 				}
 				if (spotlight != null) {
-					Box(Modifier.fillMaxSize().offset(x = inset - 87.dp)) {
+					Box(Modifier.fillMaxSize().offset(x = inset - 87.dp)
+						.onFocusChanged { heroFocused = it.hasFocus }.focusGroup()) {
 						SpotlightControls(spotlight, selected, selections.size, heroFocus, rowsFocusRequester, menu,
 							onStep = { index = it; featureId = selections[it].id.toString() }, onDown = { preferHero = false })
 					}

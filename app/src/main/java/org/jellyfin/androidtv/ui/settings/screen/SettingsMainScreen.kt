@@ -1,16 +1,23 @@
 // Modified for Silkfin on 2026-12-24. See CHANGES.md.
 package org.jellyfin.androidtv.ui.settings.screen
 
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import org.jellyfin.androidtv.BuildConfig
 import org.jellyfin.androidtv.R
 import org.jellyfin.androidtv.auth.store.AuthenticationPreferences
 import org.jellyfin.androidtv.preference.TelemetryPreferences
 import org.jellyfin.androidtv.preference.UserPreferences
 import org.jellyfin.androidtv.preference.constant.UserSelectBehavior
+import org.jellyfin.androidtv.ui.base.CinemaMuted
 import org.jellyfin.androidtv.ui.base.Icon
 import org.jellyfin.androidtv.ui.base.Text
 import org.jellyfin.androidtv.ui.base.list.ListButton
@@ -23,6 +30,11 @@ import org.jellyfin.androidtv.ui.settings.screen.playback.currentVideoPlayerLabe
 import org.koin.compose.koinInject
 
 @Composable
+private fun DestinationChevron() {
+	Icon(painterResource(R.drawable.wave_right), null, Modifier.size(15.dp), CinemaMuted)
+}
+
+@Composable
 fun SettingsMainScreen() {
 	val router = LocalRouter.current
 	val user = koinInject<UserPreferences>()
@@ -32,16 +44,21 @@ fun SettingsMainScreen() {
 	SettingsColumn {
 		item {
 			ListSection(
-				overlineContent = { Text(stringResource(R.string.app_name).uppercase()) },
-				headingContent = { Text(stringResource(R.string.settings)) },
+				leadingContent = { Image(painterResource(R.drawable.btr_nav_mark), null, Modifier.size(34.dp)) },
+				overlineContent = { Text(stringResource(R.string.app_name).uppercase(), letterSpacing = 1.4.sp) },
+				headingContent = {
+					Text(stringResource(R.string.settings), fontSize = 23.sp, lineHeight = 28.sp,
+						letterSpacing = (-.6).sp, fontWeight = FontWeight.Bold)
+				},
 			)
 		}
 
 		item {
 			ListButton(
-				leadingContent = { Icon(painterResource(R.drawable.ic_tv_play), contentDescription = null) },
+				leadingContent = { Icon(painterResource(R.drawable.wave_tv), contentDescription = null) },
 				headingContent = { Text(stringResource(R.string.pref_playback)) },
 				captionContent = { Text(currentVideoPlayerLabel()) },
+				trailingContent = { DestinationChevron() },
 				onClick = { router.push(Routes.PLAYBACK) },
 				modifier = Modifier.focusKey(Routes.PLAYBACK),
 			)
@@ -56,6 +73,7 @@ fun SettingsMainScreen() {
 					val clock = stringResource(user[UserPreferences.clockBehavior].nameRes)
 					Text("$theme   ·   Clock $clock")
 				},
+				trailingContent = { DestinationChevron() },
 				onClick = { router.push(Routes.CUSTOMIZATION) },
 				modifier = Modifier.focusKey(Routes.CUSTOMIZATION),
 			)
@@ -72,6 +90,7 @@ fun SettingsMainScreen() {
 						UserSelectBehavior.SPECIFIC_USER -> "Auto sign-in   ·   Selected user"
 					})
 				},
+				trailingContent = { DestinationChevron() },
 				onClick = { router.push(Routes.AUTHENTICATION) },
 				modifier = Modifier.focusKey(Routes.AUTHENTICATION),
 			)
@@ -88,17 +107,20 @@ fun SettingsMainScreen() {
 						else -> "On   ·   Logs excluded"
 					})
 				},
+				trailingContent = { DestinationChevron() },
 				onClick = { router.push(Routes.TELEMETRY) },
 				modifier = Modifier.focusKey(Routes.TELEMETRY),
 			)
-
 		}
+
+		item { Column { org.jellyfin.androidtv.ui.settings.SilkfinUpdateSettings() } }
 
 		item {
 			ListButton(
-				leadingContent = { Icon(painterResource(R.drawable.btr_nav_mark), contentDescription = null) },
+				leadingContent = { Icon(painterResource(R.drawable.wave_info), contentDescription = null) },
 				headingContent = { Text(stringResource(R.string.pref_about_title)) },
 				captionContent = { Text("Silkfin   ·   ${BuildConfig.VERSION_NAME}") },
+				trailingContent = { DestinationChevron() },
 				onClick = { router.push(Routes.ABOUT) },
 				modifier = Modifier.focusKey(Routes.ABOUT),
 			)

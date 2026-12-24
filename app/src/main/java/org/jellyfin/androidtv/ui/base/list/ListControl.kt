@@ -1,6 +1,7 @@
 package org.jellyfin.androidtv.ui.base.list
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -15,8 +16,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.unit.dp
+import org.jellyfin.androidtv.ui.base.CinemaIvory
 import org.jellyfin.androidtv.ui.base.JellyfinTheme
 import org.jellyfin.androidtv.ui.base.LocalShapes
+import org.jellyfin.androidtv.ui.base.button.controlFocusAmount
 
 object ListControlDefaults {
 	@ReadOnlyComposable
@@ -48,17 +53,15 @@ fun ListControl(
 	val focused by interactionSource.collectIsFocusedAsState()
 	val pressed by interactionSource.collectIsPressedAsState()
 
-	val backgroundColor = when {
-		!enabled -> colors.containerColor
-		pressed -> colors.focusedContainerColor
-		focused -> colors.focusedContainerColor
-		else -> colors.containerColor
-	}
+	val amount by controlFocusAmount(enabled && (focused || pressed))
+	val backgroundColor = lerp(colors.containerColor, colors.focusedContainerColor, amount)
+	val outline = CinemaIvory.copy(alpha = amount * if (pressed) .68f else .38f)
 
 	Box(
 		modifier = modifier
 			.fillMaxWidth()
 			.background(backgroundColor, LocalShapes.current.large)
+			.border(.8.dp, outline, LocalShapes.current.large)
 			.clip(LocalShapes.current.large)
 			.alpha(if (enabled) 1f else 0.4f),
 	) {

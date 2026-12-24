@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cinema_details_extras">Trailers &amp; Extras</string>
+    <string name="cinema_details_timeline">Timeline</string>
+    <string name="cinema_filmography">Filmography   ·   %1$s</string>
+    <string name="cinema_biography">Full biography</string>
+    <string name="cinema_here">You’re here</string>
+    <string name="cinema_remote_trailer">External trailer</string>
+    <string name="cinema_local_trailer">Trailer</string>
+    <string name="cinema_extra">Special feature</string>
+</resources>
