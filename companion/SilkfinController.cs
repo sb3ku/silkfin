@@ -51,7 +51,7 @@ public sealed class SilkfinController(IUserManager users, ILogger<SilkfinControl
     [HttpGet("Capabilities")]
     public Task<IActionResult> Capabilities() => Run(() =>
     {
-        return Task.FromResult(new JsonObject { ["requests"] = true, ["filters"] = true, ["advancedFilters"] = true, ["remove"] = false });
+        return Task.FromResult(new JsonObject { ["requests"] = true, ["filters"] = true, ["advancedFilters"] = true, ["libraryTools"] = true, ["remove"] = false });
     });
 
     [HttpGet("Search")]
@@ -71,12 +71,18 @@ public sealed class SilkfinController(IUserManager users, ILogger<SilkfinControl
             decade, minRuntime, maxRuntime, language));
 
     [HttpGet("Requests")]
-    public Task<IActionResult> Requests([FromQuery] int page = 1, [FromQuery] bool pending = false) =>
-        Run(() => Services.Requests.Value.ListAsync(page: page, pending: pending));
+    public Task<IActionResult> Requests([FromQuery] int page = 1, [FromQuery] bool pending = false, [FromQuery] string? filter = null) =>
+        Run(() => Services.Requests.Value.ListAsync(page: page, pending: pending, filter: filter));
 
     [HttpGet("Progress")]
-    public Task<IActionResult> Progress([FromQuery] int page = 1, [FromQuery] bool pending = false) =>
-        Run(() => Services.Requests.Value.ListAsync(progressOnly: true, page: page, pending: pending));
+    public Task<IActionResult> Progress([FromQuery] int page = 1, [FromQuery] bool pending = false, [FromQuery] string? filter = null) =>
+        Run(() => Services.Requests.Value.ListAsync(progressOnly: true, page: page, pending: pending, filter: filter));
+
+    [HttpGet("Collection")]
+    public Task<IActionResult> Collection(int tmdbId) => Run(() => Services.Requests.Value.CollectionAsync(tmdbId));
+
+    [HttpGet("Episodes")]
+    public Task<IActionResult> Episodes(int tmdbId, int season) => Run(() => Services.Requests.Value.EpisodesAsync(tmdbId, season));
 
     [HttpGet("Title")]
     public Task<IActionResult> Title(string type, int tmdbId, [FromQuery] bool seasonsOnly = false) =>

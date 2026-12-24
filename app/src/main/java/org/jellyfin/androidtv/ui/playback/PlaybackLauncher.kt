@@ -51,22 +51,34 @@ class PlaybackLauncher(
 			mediaManager.playNow(context, items, itemsPosition, shuffle)
 			navigationRepository.navigate(Destinations.nowPlaying)
 		} else {
-			val items = if (shuffle) items.shuffled() else items
+			val queue = if (shuffle) items.shuffled() else items
+			if (queue.isEmpty()) return
+			val begin = { beginVideo(context, queue, position, replace, itemsPosition, shuffle) }
+			if (!replace && !shuffle && itemsPosition == 0 && isCinemaStart(queue.first(), position) &&
+				showCinemaMode(context, queue.first(), begin)) return
+			begin()
+		}
+	}
 
-			videoQueueManager.setCurrentVideoQueue(items.toList(), shuffle)
-			videoQueueManager.setCurrentMediaPosition(itemsPosition)
+	private fun beginVideo(
+		context: Context,
+		items: List<BaseItemDto>,
+		position: Int?,
+		replace: Boolean,
+		itemsPosition: Int,
+		shuffle: Boolean,
+	) {
+		videoQueueManager.setCurrentVideoQueue(items.toList(), shuffle)
+		videoQueueManager.setCurrentMediaPosition(itemsPosition)
 
-			if (items.isEmpty()) return
-
-			if (userPreferences[UserPreferences.useExternalPlayer] && items.all { it.supportsExternalPlayer }) {
-				context.startActivity(ActivityDestinations.externalPlayer(context, position?.milliseconds ?: Duration.ZERO))
-			} else if (userPreferences[UserPreferences.playbackRewriteVideoEnabled]) {
-				val destination = Destinations.videoPlayerNew(position)
-				navigationRepository.navigate(destination, replace)
-			} else {
-				val destination = Destinations.videoPlayer(position)
-				navigationRepository.navigate(destination, replace)
-			}
+		if (userPreferences[UserPreferences.useExternalPlayer] && items.all { it.supportsExternalPlayer }) {
+			context.startActivity(ActivityDestinations.externalPlayer(context, position?.milliseconds ?: Duration.ZERO))
+		} else if (userPreferences[UserPreferences.playbackRewriteVideoEnabled]) {
+			val destination = Destinations.videoPlayerNew(position)
+			navigationRepository.navigate(destination, replace)
+		} else {
+			val destination = Destinations.videoPlayer(position)
+			navigationRepository.navigate(destination, replace)
 		}
 	}
 }

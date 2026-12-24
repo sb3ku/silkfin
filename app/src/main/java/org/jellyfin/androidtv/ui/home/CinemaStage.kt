@@ -129,11 +129,11 @@ internal fun CinemaBackdrop(item: BaseItemDto?, drawer: CinemaDrawer, feature: B
 	val wide = drawer == CinemaDrawer.Closed
 	val sub = drawer == CinemaDrawer.Genres
 	val featured = wide && feature
-	val artWidth = if (featured) 736 else if (wide) 738 else 690
-	val left = if (featured) 271 else if (wide) 237 else if (sub) 379 else 329
+	val artWidth = if (featured) 960 else if (wide) 738 else 690
+	val left = if (featured) 0 else if (wide) 237 else if (sub) 379 else 329
 	val offset = if (wide && !featured && !reduced) column.coerceIn(0, 6) * 1.65f else 0f
 	val artLeft = animateDpAsState((left - offset).dp, tween(motion), label = "Artwork position")
-	val artTop = animateDpAsState(if (featured) (-6.5).dp else (-12).dp, tween(motion), label = "Artwork top")
+	val artTop = animateDpAsState(if (featured) 0.dp else (-12).dp, tween(motion), label = "Artwork top")
 	val frameWidth by animateDpAsState(artWidth.dp, tween(motion), label = "Artwork width")
 	val clear = CinemaNight.copy(alpha = 0f)
 	Box(Modifier.fillMaxSize().background(CinemaNight)) {
@@ -160,16 +160,16 @@ internal fun CinemaBackdrop(item: BaseItemDto?, drawer: CinemaDrawer, feature: B
 			}
 		}
 		if (featured && allowPreview && !blur && item != null) key(item.id) {
-			CinemaTrailer(item, Modifier.offset(271.dp, (-6.5).dp).size(736.dp, 414.dp))
+			CinemaTrailer(item, Modifier.fillMaxSize())
 		}
 		if (featured) Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
 			0f to Color(0x42000000), .3f to Color.Transparent,
 		)).background(Brush.horizontalGradient(
-			0f to CinemaNight, .18f to lerp(CinemaNight, ambient, .45f), .285f to ambient,
-			.34f to ambient.copy(alpha = .95f), .43f to ambient.copy(alpha = .62f),
+			0f to CinemaNight, .18f to lerp(CinemaNight, ambient, .45f).copy(alpha = .94f), .285f to ambient.copy(alpha = .87f),
+			.34f to ambient.copy(alpha = .81f), .43f to ambient.copy(alpha = .62f),
 			.53f to ambient.copy(alpha = .23f), .65f to ambient.copy(alpha = 0f),
 		)).background(Brush.verticalGradient(
-			.47f to clear, .62f to Color(0xB6080A0E), .71f to Color(0xFA08090C), .75f to CinemaNight,
+			.43f to clear, .61f to Color(0xA6080A0E), .78f to Color(0xEE08090C), 1f to CinemaNight,
 		)))
 		else Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(
 			0f to CinemaNight,

@@ -5,9 +5,7 @@ import android.app.Activity;
 import android.content.Context;
 import android.graphics.Color;
 import android.graphics.Typeface;
-import android.media.audiofx.DynamicsProcessing;
-import android.media.audiofx.DynamicsProcessing.Limiter;
-import android.media.audiofx.Equalizer;
+import android.media.audiofx.AudioEffect;
 import android.net.Uri;
 import android.os.Handler;
 import android.util.TypedValue;
@@ -108,9 +106,8 @@ public class VideoManager {
 
     private ZoomMode mZoomMode;
     private Activity mActivity;
-    private Equalizer mEqualizer;
-    private DynamicsProcessing mDynamicsProcessing;
-    private Limiter mLimiter;
+    private AudioEffect nightEffect;
+    private VideoMediaSession videoSession;
     private PlaybackControllerNotifiable mPlaybackControllerNotifiable;
     private PlaybackOverlayFragmentHelper _helper;
     public ExoPlayer mExoPlayer;
@@ -130,7 +127,7 @@ public class VideoManager {
     public VideoManager(@NonNull Activity activity, @NonNull View view, @NonNull PlaybackOverlayFragmentHelper helper) {
         mActivity = activity;
         _helper = helper;
-        nightModeEnabled = userPreferences.get(UserPreferences.Companion.getAudioNightMode());
+        nightModeEnabled = VideoManagerHelperKt.useNightMode(activity, userPreferences.get(UserPreferences.Companion.getAudioNightMode()));
 
         boolean assDirectPlay = userPreferences.get(UserPreferences.Companion.getAssDirectPlay());
         AssHandler assHandler = assDirectPlay ? new AssHandler(AssRenderType.OVERLAY_OPEN_GL, new AssHandlerConfig()) : null;
@@ -146,7 +143,8 @@ public class VideoManager {
             mExoPlayer.addAnalyticsListener(new AnalyticsListener() {
                 @Override
                 public void onAudioSessionIdChanged(AnalyticsListener.EventTime eventTime, int audioSessionId) {
-                    VideoManagerHelperKt.applyAudioNightmode(audioSessionId);
+                    VideoManagerHelperKt.releaseNightEffect(nightEffect);
+                    nightEffect = VideoManagerHelperKt.createNightEffect(audioSessionId);
                 }
             });
         }
@@ -221,6 +219,9 @@ public class VideoManager {
 
     public void subscribe(@NonNull PlaybackControllerNotifiable notifier) {
         mPlaybackControllerNotifiable = notifier;
+        if (videoSession != null) videoSession.release();
+        videoSession = notifier instanceof PlaybackController
+            ? VideoMediaSession.attach(mActivity, mExoPlayer, (PlaybackController) notifier) : null;
     }
 
     private int determineExoPlayerExtensionRendererMode() {
@@ -628,6 +629,12 @@ public class VideoManager {
     }
 
     private void releasePlayer() {
+        if (videoSession != null) {
+            videoSession.release();
+            videoSession = null;
+        }
+        VideoManagerHelperKt.releaseNightEffect(nightEffect);
+        nightEffect = null;
         _helper.setScreensaverLock(false);
         if (mExoPlayer != null) {
             mExoPlayerView.setPlayer(null);

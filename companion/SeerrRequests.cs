@@ -11,7 +11,8 @@ internal sealed class SeerrRequests(Services services)
     private enum MediaState { Unknown = 1, Pending, Processing, Partial, Available, Blocklisted, Deleted }
 
     private readonly record struct Key(string Type, int Id);
-    private sealed record Metadata(string Title, int? Year, string? Poster, DateTime Expires);
+    private sealed record Metadata(string Title, int? Year, string? Poster,
+        string? ReleaseDate, Dictionary<int, string> SeasonDates, DateTime Expires);
     private readonly Dictionary<Key, Metadata> _metadata = new();
     private readonly SemaphoreSlim _listing = new(1, 1);
     private readonly SemaphoreSlim _mutation = new(1, 1);
@@ -20,9 +21,23 @@ internal sealed class SeerrRequests(Services services)
     private static void AddProgress(JsonObject item, JsonNode? media, bool is4k = false)
     {
         if (Text(item["status"]) is not ("Processing" or "Partial")) return;
-        var transfer = Objects(media?[is4k ? "downloadStatus4k" : "downloadStatus"])
-            .FirstOrDefault(d => Text(d["status"]).Equals("downloading", StringComparison.OrdinalIgnoreCase));
-        if (transfer == null) return;
+        var transfers = Objects(media?[is4k ? "downloadStatus4k" : "downloadStatus"]);
+        var transfer = transfers.FirstOrDefault(d => Text(d["status"]).Equals("downloading", StringComparison.OrdinalIgnoreCase));
+        if (transfer == null)
+        {
+            // Never forward downloader messages, release names, hostnames or paths to the TV.
+            var reason = transfers.Select(d => Text(d["status"]).ToLowerInvariant() switch
+            {
+                "queued" or "pending" => "queued",
+                "paused" => "paused",
+                "stalled" or "stalleddl" => "stalled",
+                "failed" or "error" or "warning" => "attention",
+                "completed" or "importpending" or "importing" => "import",
+                _ => null
+            }).FirstOrDefault(r => r != null);
+            if (reason != null) item["transferState"] = reason;
+            return;
+        }
         // An ETA applies only to this active transfer. Never expose the source download record.
         var finish = Text(transfer["estimatedCompletionTime"]);
         var eta = DateTimeOffset.TryParse(finish, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var end)
@@ -33,19 +48,23 @@ internal sealed class SeerrRequests(Services services)
         if (transfer["size"] is not JsonValue total || !total.TryGetValue<long>(out var bytes) || bytes <= 0 ||
             transfer["sizeLeft"] is not JsonValue left || !left.TryGetValue<long>(out var remaining) ||
             remaining < 0 || remaining > bytes) return;
+        item["remainingBytes"] = remaining;
         item["downloadPercent"] = (int)Math.Round((bytes - remaining) * 100m / bytes, MidpointRounding.AwayFromZero);
     }
 
     private const int PageSize = 50;
     private const int MaxPage = 500;
 
-    public async Task<JsonObject> ListAsync(bool progressOnly = false, int page = 1, bool pending = false)
+    public async Task<JsonObject> ListAsync(bool progressOnly = false, int page = 1, bool pending = false, string? filter = null)
     {
+        if (filter != null && (pending || filter is not ("completed" or "processing" or "failed" or "unavailable")))
+            throw new ArgumentException("Invalid activity filter.");
         if (page is < 1 or > MaxPage) throw new ArgumentException("Invalid request page.");
         int skip = (page - 1) * PageSize;
         var path = $"/request?take={PageSize}";
-        if (pending || skip != 0) path += $"&skip={skip}";
+        if (pending || filter != null || skip != 0) path += $"&skip={skip}";
         if (pending) path += "&filter=pending";
+        if (filter != null) path += $"&filter={filter}&sort=modified";
 
         await _listing.WaitAsync();
         try
@@ -63,7 +82,7 @@ internal sealed class SeerrRequests(Services services)
                     results.Count != Math.Clamp(total - skip, 0, PageSize))
                     throw new InvalidOperationException("Inconsistent Seerr request page.");
             }
-            else if (pending || page != 1 || results.Count == PageSize)
+            else if (pending || filter != null || page != 1 || results.Count == PageSize)
                 throw new InvalidOperationException("Missing Seerr request pagination.");
 
             var rows = Results(response)
@@ -74,10 +93,11 @@ internal sealed class SeerrRequests(Services services)
                 (pending && rows.Any(r => (RequestState)Number(r.Request["status"]) != RequestState.Pending)))
                 throw new InvalidOperationException("Unexpected Seerr request rows.");
 
-            // Keep at most one page of artwork. Never cache approval or availability.
+            // Bound the descriptive cache across Home and Activity. Never cache approval or availability.
             var keys = rows.Select(r => r.Key).ToHashSet();
-            foreach (var key in _metadata.Keys.Where(k => !keys.Contains(k)).ToList())
-                _metadata.Remove(key);
+            if (!progressOnly && _metadata.Count + keys.Count > 250)
+                foreach (var key in _metadata.Where(x => !keys.Contains(x.Key)).OrderBy(x => x.Value.Expires)
+                             .Take(PageSize).Select(x => x.Key).ToList()) _metadata.Remove(key);
 
             var missing = keys.Where(k => !progressOnly && (!_metadata.TryGetValue(k, out var m) || m.Expires <= DateTime.UtcNow));
             foreach (var batch in missing.Chunk(4))
@@ -119,6 +139,14 @@ internal sealed class SeerrRequests(Services services)
                 item["canManage"] = state == RequestState.Pending;
                 item["canCancel"] = state == RequestState.Pending;
                 item["seasons"] = SeasonArray(SeasonNumbers(request));
+                if (filter == "unavailable" && key.Type == "tv")
+                {
+                    var dates = new JsonArray();
+                    foreach (var number in SeasonNumbers(request).Distinct().Order())
+                        if (_metadata[key].SeasonDates.TryGetValue(number, out var airDate))
+                            dates.Add(new JsonObject { ["number"] = number, ["airDate"] = airDate });
+                    item["upcomingSeasons"] = dates;
+                }
                 item["requestState"] = state.ToString();
                 item["profileName"] = Text(request["profileName"]);
                 item["requestedAt"] = Text(request["createdAt"]);
@@ -128,7 +156,7 @@ internal sealed class SeerrRequests(Services services)
             }
             return new JsonObject
             {
-                ["items"] = items, ["page"] = page, ["total"] = total, ["pending"] = pending,
+                ["items"] = items, ["page"] = page, ["total"] = total, ["pending"] = pending, ["filter"] = filter,
                 ["hasMore"] = page < MaxPage && skip + results.Count < total
             };
         }
@@ -239,6 +267,49 @@ internal sealed class SeerrRequests(Services services)
             var key = new Key(Text(result["mediaType"]), Number(result["id"]));
             if (key.Type is "movie" or "tv" && key.Id > 0)
                 items.Add(Describe(key, result, false));
+        }
+        return new JsonObject { ["items"] = items };
+    }
+
+    // Resolve the collection through a movie on the server and verify it contains that movie.
+    public async Task<JsonObject> CollectionAsync(int tmdbId)
+    {
+        var movie = await ReadTitleAsync(ValidateKey("movie", tmdbId));
+        var collection = Number(movie["collection"]?["id"]);
+        var items = new JsonArray();
+        var result = new JsonObject { ["items"] = items };
+        if (collection <= 0) return result;
+        var source = await services.SeerrAsync(HttpMethod.Get, $"/collection/{collection}?language=en-US");
+        if (Number(source["id"]) != collection || source["parts"] is not JsonArray parts || parts.Count > 500 ||
+            !Objects(parts).Any(p => Number(p["id"]) == tmdbId)) throw new InvalidOperationException();
+        var name = Text(source["name"]).Trim();
+        var seen = new HashSet<int>();
+        foreach (var part in Objects(parts))
+        {
+            var id = Number(part["id"]);
+            if (id <= 0 || !seen.Add(id) || part["adult"]?.GetValue<bool>() == true ||
+                Text(part["mediaType"]) is not ("" or "movie")) continue;
+            var summary = Describe(new Key("movie", id), part, false);
+            if (name.Length is > 0 and <= 160 && !name.Any(char.IsControl)) summary["collectionName"] = name;
+            summary.Remove("canRequest");
+            items.Add(summary);
+        }
+        return result;
+    }
+
+    public async Task<JsonObject> EpisodesAsync(int tmdbId, int season)
+    {
+        if (tmdbId <= 0 || season is < 1 or > 9999) throw new ArgumentException();
+        var data = await services.SeerrAsync(HttpMethod.Get, $"/tv/{tmdbId}/season/{season}?language=en-US");
+        if (Number(data["seasonNumber"]) != season || data["episodes"] is not JsonArray episodes ||
+            episodes.Count > 5000) throw new InvalidOperationException();
+        var items = new JsonArray();
+        var seen = new HashSet<int>();
+        foreach (var ep in Objects(episodes))
+        {
+            var number = Number(ep["episodeNumber"]);
+            if (Number(ep["seasonNumber"]) != season || number <= 0 || !seen.Add(number)) continue;
+            items.Add(new JsonObject { ["number"] = number, ["airDate"] = CatalogDate(ep["airDate"]) });
         }
         return new JsonObject { ["items"] = items };
     }
@@ -400,6 +471,10 @@ internal sealed class SeerrRequests(Services services)
         }
     }
 
+    private static string? CatalogDate(JsonNode? value) =>
+        DateOnly.TryParseExact(Text(value), "yyyy-MM-dd", CultureInfo.InvariantCulture,
+            DateTimeStyles.None, out _) ? Text(value) : null;
+
     private static Metadata ReadMetadata(Key key, JsonObject result)
     {
         var movie = key.Type == "movie";
@@ -408,7 +483,13 @@ internal sealed class SeerrRequests(Services services)
             title = $"{(movie ? "Movie" : "Series")} #{key.Id}";
         var date = Text(result[movie ? "releaseDate" : "firstAirDate"]);
         var year = date.Length >= 4 && int.TryParse(date.AsSpan(0, 4), out var y) && y > 0 ? y : (int?)null;
-        return new Metadata(title, year, ImagePath(result["posterPath"]), DateTime.UtcNow.AddHours(6));
+        var seasons = new Dictionary<int, string>();
+        if (!movie)
+            foreach (var season in Objects(result["seasons"]))
+                if (Number(season["seasonNumber"]) is int number and > 0 && CatalogDate(season["airDate"]) is string airDate)
+                    seasons.TryAdd(number, airDate);
+        return new Metadata(title, year, ImagePath(result["posterPath"]), CatalogDate(result[movie ? "releaseDate" : "firstAirDate"]),
+            seasons, DateTime.UtcNow.AddHours(6));
     }
 
     private static string? ImagePath(JsonNode? node)
@@ -519,7 +600,7 @@ internal sealed class SeerrRequests(Services services)
     private static JsonObject Item(Key key, Metadata metadata, string status) => new()
     {
         ["tmdbId"] = key.Id, ["type"] = key.Type, ["title"] = metadata.Title,
-        ["year"] = metadata.Year, ["poster"] = metadata.Poster, ["status"] = status
+        ["year"] = metadata.Year, ["poster"] = metadata.Poster, ["status"] = status, ["releaseDate"] = metadata.ReleaseDate
     };
 
     private static Key ValidateKey(string type, int id) => type is "movie" or "tv" && id > 0

@@ -288,7 +288,8 @@ internal fun ViewRowDetailsBinding.bindCredits(row: MyDetailsOverviewRow, endTim
 		}
 		row.infoItem1?.let { add(it) }
 	}
-	fdMovieCredit.isVisible = credits.isNotEmpty()
+	val history = row.item.viewingHistory()
+	fdMovieCredit.isVisible = credits.isNotEmpty() || history != null
 	fdMovieCredit.text = buildSpannedString {
 		credits.forEachIndexed { index, credit ->
 			if (index > 0) append("     ")
@@ -299,6 +300,10 @@ internal fun ViewRowDetailsBinding.bindCredits(row: MyDetailsOverviewRow, endTim
 			color(AndroidColor.rgb(193, 190, 203)) { append(credit.label) }
 			append("  ")
 			if (row.item.type == BaseItemKind.MOVIE) bold { append(credit.value) } else append(credit.value)
+		}
+		if (history != null) {
+			if (credits.isNotEmpty()) append("     ")
+			color(AndroidColor.rgb(193, 190, 203)) { append(history) }
 		}
 	}
 }

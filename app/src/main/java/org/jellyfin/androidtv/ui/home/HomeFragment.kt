@@ -3,7 +3,12 @@ package org.jellyfin.androidtv.ui.home
 
 import android.content.SharedPreferences
 import android.os.Bundle
-import org.jellyfin.androidtv.ui.settings.SilkfinPrefs
+import org.jellyfin.androidtv.ui.settings.*
+import org.jellyfin.androidtv.ui.shared.toolbar.LocalCinemaAmbient
+import org.jellyfin.androidtv.util.apiclient.itemBackdropImages
+import org.jellyfin.androidtv.util.apiclient.getUrl
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import org.jellyfin.androidtv.ui.base.CinemaNight
 import android.view.LayoutInflater
 import android.view.View
@@ -99,8 +104,10 @@ class HomeFragment : Fragment() {
 			arguments?.getBoolean(FAVORITES) == true -> CinemaPage.Favorites
 			else -> CinemaPage.Home
 		}
-		val features by produceState<List<BaseItemDto>?>(null, page) {
-			value = if (page == CinemaPage.Home) api.featuredMovies() else emptyList()
+		val profile = SilkfinPrefs.store(requireContext())
+		var featureRevision by remember(profile) { mutableIntStateOf(0) }
+		val features by produceState<List<BaseItemDto>?>(null, page, profile, featureRevision) {
+			value = if (page == CinemaPage.Home) api.featuredMovies(profile) else emptyList()
 		}
 		var index by rememberSaveable { mutableIntStateOf(0) }
 		var featureId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -121,7 +128,6 @@ class HomeFragment : Fragment() {
 			empty -> emptyFocus
 			else -> rowsFocusRequester
 		}
-		val profile = SilkfinPrefs.store(requireContext())
 		var layout by remember(profile) { mutableStateOf(profile.getString(HOME_LAYOUT, null)) }
 		var appearance by remember(profile) { mutableIntStateOf(0) }
 		var cards by remember(profile) { mutableIntStateOf(0) }
@@ -131,7 +137,9 @@ class HomeFragment : Fragment() {
 					returnCard = null
 					layout = prefs.getString(name, null)
 				}
-				if (name == "spoilers" || name == "reduce_motion") cards++
+				if (name in setOf(CAROUSEL, FEATURED, MUTED)) featureRevision++
+				if (name in setOf("spoilers", "reduce_motion", DENSITY, ACCENT, MUTED) || name?.startsWith(STARS) == true) cards++
+				if (name == ROTATE) appearance++
 				if (name == "spoilers" || name == "reduce_motion" || name == "adaptive" || name == "trailer_previews")
 					appearance++
 			}
@@ -149,6 +157,8 @@ class HomeFragment : Fragment() {
 				page, activeFocus, libraries, libraryId, genre,
 				restoreShortcut = gridFocus.takeIf { restoringGrid && section != null },
 			) { menu ->
+				val access = org.jellyfin.androidtv.ui.requests.LocalRequestAccess.current
+				SideEffect { rowsSupportFragment?.requestAccess?.value = access }
 				rowsSupportFragment?.let { rows ->
 					rows.continuing?.let { item ->
 						ContinueActions(item, { rows.continuing = null }) { hide -> rows.dismissTitle(item, hide) }
@@ -161,6 +171,31 @@ class HomeFragment : Fragment() {
 				val preview = drawerItems(library, category)
 				val visible = preview.isNotEmpty()
 				val current = rowsSupportFragment?.currentItem
+				val ambient = LocalCinemaAmbient.current
+				val view = androidx.compose.ui.platform.LocalView.current
+				val loader = org.koin.compose.koinInject<coil3.ImageLoader>()
+				var interacted by remember { mutableStateOf(false) }
+				LaunchedEffect(spotlight?.id, heroFocused, ambient, open, interacted, appearance, selections) {
+					if (spotlight == null || !heroFocused || ambient || open || selections.size < 2) return@LaunchedEffect
+					val next = (selected + 1) % selections.size
+					val rotate = !interacted && profile.getBoolean(ROTATE, false) && !SilkfinPrefs.reduceMotion(view.context)
+					kotlinx.coroutines.coroutineScope {
+						launch {
+							delay(650)
+							if (!view.hasWindowFocus() || !isResumed) return@launch
+							val art = selections[next].itemBackdropImages.firstOrNull() ?: return@launch
+							val url = art.getUrl(api, maxWidth = view.resources.displayMetrics.widthPixels.coerceIn(1280, 1920))
+							loader.execute(coil3.request.ImageRequest.Builder(view.context).data(url).build())
+						}
+						if (rotate) {
+							delay(18_000)
+							if (view.hasWindowFocus() && isResumed) {
+								index = next
+								featureId = selections[next].id.toString()
+							}
+						}
+					}
+				}
 				// Leanback can take focus when it attaches the first card after the feature has loaded.
 				LaunchedEffect(activeFocus, features != null, current != null, section?.id, restoringGrid) {
 					if (!restoringGrid && !open && features != null) activeFocus.requestFocus()
@@ -168,7 +203,7 @@ class HomeFragment : Fragment() {
 				key(appearance) {
 					CinemaBackdrop(
 						preview.firstOrNull() ?: spotlight ?: current?.baseItem, drawer, spotlight != null,
-						allowPreview = heroFocused && versions.isEmpty() && !visible,
+						allowPreview = !ambient && heroFocused && versions.isEmpty() && !visible,
 						column = rowsSupportFragment?.column ?: 0,
 					)
 				}
@@ -224,7 +259,9 @@ class HomeFragment : Fragment() {
 					}
 					if (spotlight != null) {
 						Box(Modifier.fillMaxSize().offset(x = inset - 87.dp)
-							.onFocusChanged { heroFocused = it.hasFocus }.focusGroup()) {
+							.onFocusChanged { heroFocused = it.hasFocus; if (!it.hasFocus) interacted = false }
+							.onPreviewKeyEvent { if (it.type == KeyEventType.KeyDown) interacted = true; false }
+							.focusGroup()) {
 							SpotlightControls(spotlight, selected, selections.size, heroFocus, rowsFocusRequester, menu,
 								onStep = { index = it; featureId = selections[it].id.toString() }, onDown = { preferHero = false })
 						}
@@ -266,7 +303,10 @@ class HomeFragment : Fragment() {
 								}
 								.fillMaxSize(),
 							maxLifecycle = Lifecycle.State.RESUMED,
-							onUpdate = { rowsSupportFragment = it },
+							onUpdate = {
+								it.requestAccess.value = access
+								rowsSupportFragment = it
+							},
 						)
 					}
 				}

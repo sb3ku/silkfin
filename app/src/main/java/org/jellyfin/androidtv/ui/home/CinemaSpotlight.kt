@@ -62,21 +62,60 @@ internal fun spotlightSelection(items: List<BaseItemDto>): List<BaseItemDto> = i
 	.distinctBy { (it.originalTitle ?: it.name) to it.productionYear }
 	.take(5)
 
-internal suspend fun ApiClient.featuredMovies(): List<BaseItemDto> = withContext(Dispatchers.IO) {
+internal fun featureCandidates(
+	movies: List<BaseItemDto>, pinned: List<BaseItemDto>, ignored: Set<String>, mode: Int,
+): List<BaseItemDto> {
+	fun valid(item: BaseItemDto) = item.type == BaseItemKind.MOVIE && item.canPlay() &&
+		!item.name.isNullOrBlank() && item.id.toString() !in ignored
+	val available = movies.filter(::valid)
+	val ordered = if (mode == 0) spotlightSelection(available) else available
+	return (pinned.filter(::valid) + ordered).distinctBy { (it.originalTitle ?: it.name) to it.productionYear }.take(5)
+}
+
+internal suspend fun ApiClient.featuredMovies(profile: android.content.SharedPreferences): List<BaseItemDto> = withContext(Dispatchers.IO) {
 	try {
-		val movies = itemsApi.getItems(
+		val mode = profile.getInt(org.jellyfin.androidtv.ui.settings.CAROUSEL, 0)
+		val ignored = profile.members(MUTED)
+		val pins = profile.members(FEATURED).sorted().mapNotNull { runCatching { java.util.UUID.fromString(it) }.getOrNull() }
+		val cacheKey = listOf(mode, pins, ignored.sorted()).joinToString("|")
+		suspend fun expand(ids: List<java.util.UUID>): List<BaseItemDto> {
+			if (ids.isEmpty()) return emptyList()
+			val expanded = itemsApi.getItems(
+				ids = ids, imageTypeLimit = 1, includeItemTypes = setOf(BaseItemKind.MOVIE),
+				fields = ItemRepository.browseFields + ItemFields.MEDIA_STREAMS + ItemFields.LOCAL_TRAILER_COUNT,
+			).content.items.associateBy { it.id }
+			return ids.mapNotNull { expanded[it] }
+		}
+		// Cache only IDs. Revalidate access and resume data against the active server on every visit.
+		if (profile.getString("bannerSource", null) == cacheKey &&
+			System.currentTimeMillis() - profile.getLong("bannerTime", 0) in 0L..180_000L) {
+			val ids = profile.getString("bannerIds", null).orEmpty().split(',').take(5)
+				.mapNotNull { runCatching { java.util.UUID.fromString(it) }.getOrNull() }
+			val current = expand(ids).filter { it.id in pins || when (mode) {
+				2 -> it.userData?.played != true
+				3 -> it.userData?.isFavorite == true
+				else -> true
+			} }
+			if (current.isNotEmpty() && current.size == ids.size) return@withContext current
+		}
+		val pinned = expand(pins.take(40))
+		suspend fun candidates(source: Int) = itemsApi.getItems(
 			includeItemTypes = setOf(BaseItemKind.MOVIE), recursive = true,
-			sortBy = setOf(ItemSortBy.COMMUNITY_RATING), sortOrder = setOf(SortOrder.DESCENDING),
-			fields = ItemRepository.browseFields, limit = 40, imageTypeLimit = 1, enableTotalRecordCount = false,
+			isPlayed = false.takeIf { source == 2 }, isFavorite = true.takeIf { source == 3 },
+			sortBy = setOf(if (source == 1) ItemSortBy.DATE_CREATED else ItemSortBy.COMMUNITY_RATING),
+			sortOrder = setOf(SortOrder.DESCENDING), fields = ItemRepository.browseFields, limit = 40,
+			imageTypeLimit = 1, enableTotalRecordCount = false,
 		).content.items
-		val selection = spotlightSelection(movies)
-		// Avoid retrieving full stream metadata for every title in a library.
-		if (selection.isEmpty()) return@withContext emptyList()
-		val expanded = itemsApi.getItems(
-			ids = selection.map { it.id }, imageTypeLimit = 1,
-			fields = ItemRepository.browseFields + ItemFields.MEDIA_STREAMS + ItemFields.LOCAL_TRAILER_COUNT,
-		).content.items.associateBy { it.id }
-		selection.mapNotNull { expanded[it.id] }
+		val films = if (mode == 4 || pinned.size >= 5) emptyList() else candidates(mode)
+		val selection = featureCandidates(films, pinned, ignored, mode).ifEmpty {
+			if (mode == 0) emptyList() else featureCandidates(candidates(0), emptyList(), ignored, 0)
+		}
+		val ids = selection.map { it.id }
+		val result = if (ids.all { it in pins }) selection else expand(ids)
+		if (result.isNotEmpty()) profile.edit().putString("bannerSource", cacheKey)
+			.putString("bannerIds", result.joinToString(",") { it.id.toString() })
+			.putLong("bannerTime", System.currentTimeMillis()).apply()
+		result
 	} catch (cancelled: CancellationException) {
 		throw cancelled
 	} catch (failure: Exception) {
@@ -104,7 +143,7 @@ internal fun SpotlightControls(
 	val info = remember { FocusRequester() }
 	val dice = remember { FocusRequester() }
 	var picking by remember { mutableStateOf(false) }
-	if (picking) SurpriseMe { picking = false }
+	if (picking) SurpriseMe(tonight = true) { picking = false }
 	val previous = remember { FocusRequester() }
 	val next = remember { FocusRequester() }
 	val reduced = org.jellyfin.androidtv.ui.settings.SilkfinPrefs.reduceMotion(context)
@@ -156,7 +195,7 @@ internal fun SpotlightControls(
 			Icon(ImageVector.vectorResource(if (favorite) R.drawable.wave_heart_active else R.drawable.wave_heart),
 				label, Modifier.align(Alignment.Center).size(16.5.dp))
 		}
-		HeroButton("Surprise Me", R.drawable.ic_shuffle,
+		HeroButton("Tonight’s Pick", R.drawable.ic_shuffle,
 			Modifier.focusRequester(dice).focusProperties {
 				left = heart
 				right = if (total > 1) previous else FocusRequester.Cancel

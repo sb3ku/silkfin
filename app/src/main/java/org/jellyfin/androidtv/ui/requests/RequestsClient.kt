@@ -11,8 +11,11 @@ import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.HttpMethod
 import org.jellyfin.sdk.api.client.exception.InvalidStatusException
 import org.jellyfin.sdk.api.client.extensions.itemsApi
+import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.ItemFields
+import org.jellyfin.sdk.model.api.ItemSortBy
+import org.jellyfin.sdk.model.api.SortOrder
 import java.time.LocalDate
 
 private val posterPath = Regex("""/[a-zA-Z0-9_-]{1,128}\.(jpg|jpeg|png|webp)""")
@@ -94,6 +97,9 @@ internal data class RequestTitle(
 	val tagline: String? = null,
 	val etaSeconds: Int? = null,
 	val upcomingSeasons: List<SeasonPremiere> = emptyList(),
+	val remainingBytes: Long? = null,
+	val transferState: String? = null,
+	val collectionName: String? = null,
 ) {
 	val key get() = type to tmdbId
 	val isSeries get() = type == "tv"
@@ -171,6 +177,9 @@ internal fun JsonObject.requestTitle(): RequestTitle? {
 		usesExistingProfile = existing,
 		downloadPercent = downloadPercent(),
 		etaSeconds = etaSeconds(),
+		remainingBytes = remainingBytes(),
+		transferState = transferState(),
+		collectionName = text("collectionName").takeIf { it.length in 1..160 && it.none(Char::isISOControl) },
 		upcomingSeasons = premieres(LocalDate.now()),
 		profileName = text("profileName").ifBlank { null },
 		requestedAt = text("requestedAt").ifBlank { null },
@@ -181,9 +190,25 @@ internal fun JsonObject.requestTitle(): RequestTitle? {
 	)
 }
 
-internal data class RequestPage(val page: Int = 1, val pending: Boolean = false) {
-	init { require(page in 1..500) }
-	val params get() = mapOf("page" to page.toString(), "pending" to pending.toString())
+internal data class SeasonEpisode(val number: Int, val date: LocalDate?)
+
+internal fun JsonObject.seasonEpisodes() = getValue("items").jsonArray.mapNotNull { entry ->
+	val item = entry as? JsonObject ?: return@mapNotNull null
+	val number = (item["number"] as? JsonPrimitive)?.intOrNull?.takeIf { it > 0 } ?: return@mapNotNull null
+	val date = (item["airDate"] as? JsonPrimitive)?.contentOrNull?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+	SeasonEpisode(number, date)
+}.distinctBy { it.number }.sortedBy { it.number }
+
+internal data class RequestPage(val page: Int = 1, val pending: Boolean = false, val filter: String? = null) {
+	init {
+		require(page in 1..500)
+		require(filter == null || (!pending && filter in setOf("completed", "processing", "failed", "unavailable")))
+	}
+	val params get() = buildMap {
+		put("page", page.toString())
+		put("pending", pending.toString())
+		if (filter != null) put("filter", filter)
+	}
 }
 
 internal data class RequestList(
@@ -196,6 +221,7 @@ internal data class RequestList(
 internal fun JsonObject.historyPage(origin: RequestPage): RequestList {
 	val page = (get("page") as? JsonPrimitive)?.intOrNull
 	val limited = page == null && !containsKey("page")
+	check((get("filter") as? JsonPrimitive)?.contentOrNull == origin.filter)
 	if (limited) check(origin.page == 1) else {
 		check(page == origin.page && (get("pending") as? JsonPrimitive)?.booleanOrNull == origin.pending)
 	}
@@ -216,7 +242,7 @@ internal fun requestError(error: Exception, writing: Boolean = false): String = 
 	401, 403 -> "Requests are unavailable for this account."
 	409 -> "This request has changed. Refresh the list."
 	429 -> "Too many requests. Try again shortly."
-	else -> if (error is RequestChanged) "This request is no longer in the latest 50. Refresh the list."
+	else -> if (error is RequestChanged) "This request has changed. Refresh the list."
 	else if (writing) "Couldn’t confirm the change. Refresh the list before trying again."
 	else "Couldn’t load requests. Please try again."
 }
@@ -306,12 +332,15 @@ internal class RequestsClient(
 
 	var advancedFilters = false
 		private set
+	var libraryTools = false
+		private set
 	var filtersAvailable = false
 		private set
 
 	suspend fun available(): Boolean {
 		val result = call("Capabilities")
 		advancedFilters = result["advancedFilters"]?.jsonPrimitive?.booleanOrNull == true
+		libraryTools = result["libraryTools"]?.jsonPrimitive?.booleanOrNull == true
 		filtersAvailable = result["filters"]?.jsonPrimitive?.booleanOrNull == true
 		return result["requests"]?.jsonPrimitive?.booleanOrNull == true
 	}
@@ -354,10 +383,43 @@ internal class RequestsClient(
 			searchTerm = query, recursive = true, enableTotalRecordCount = false,
 			limit = if (query == null) 250 else 50, imageTypeLimit = 1,
 			includeItemTypes = setOf(BaseItemKind.MOVIE, BaseItemKind.SERIES),
-			fields = setOf(ItemFields.GENRES, ItemFields.PROVIDER_IDS),
+			fields = setOf(ItemFields.GENRES, ItemFields.PROVIDER_IDS, ItemFields.ORIGINAL_TITLE, ItemFields.TAGS),
 		).content.items
 		verifySession()
 		titles
+	}
+
+	suspend fun collection(tmdbMovieId: Int): List<RequestTitle> {
+		require(tmdbMovieId > 0)
+		if (!libraryTools) return emptyList()
+		val data = call("Collection", mapOf("tmdbId" to tmdbMovieId.toString()))
+		val movies = data.getValue("items").jsonArray.mapNotNull { (it as? JsonObject)?.requestTitle() }
+			.filter { !it.isSeries && it.id == null }.distinctBy { it.tmdbId }
+		return movies.takeIf { list -> list.any { it.tmdbId == tmdbMovieId } }.orEmpty()
+	}
+
+	suspend fun episodes(tmdbShowId: Int, season: Int): List<SeasonEpisode> {
+		require(tmdbShowId > 0 && season in 1..9999)
+		if (!libraryTools) return emptyList()
+		return call("Episodes", mapOf("tmdbId" to tmdbShowId.toString(), "season" to season.toString())).seasonEpisodes()
+	}
+
+	// Seerr may mark a show complete before all episodes arrive. Only surface verified,
+	// playable matches from this user's latest Jellyfin library additions.
+	suspend fun completedTitles(): List<BaseItemDto> = withContext(Dispatchers.IO) {
+		val completed = items(null, RequestPage(filter = "completed".takeIf { libraryTools })).items
+			.filter { it.status == "Available" }.distinctBy { it.key }
+		if (completed.isEmpty()) return@withContext emptyList()
+		verifySession()
+		val recent = api.itemsApi.getItems(
+			recursive = true, enableTotalRecordCount = false, collapseBoxSetItems = false,
+			limit = 250, imageTypeLimit = 1,
+			includeItemTypes = setOf(BaseItemKind.MOVIE, BaseItemKind.SERIES),
+			fields = setOf(ItemFields.GENRES, ItemFields.PROVIDER_IDS),
+			sortBy = setOf(ItemSortBy.DATE_CREATED), sortOrder = setOf(SortOrder.DESCENDING),
+		).content.items
+		verifySession()
+		completed.mapNotNull { recent.matchingVersions(it.copy(id = null)).firstOrNull() }.take(12)
 	}
 
 	suspend fun librarySeries(page: Int) = withContext(Dispatchers.IO) {

@@ -36,7 +36,16 @@ internal fun MediaStream.trackSignature(): String? {
 		isDescribedAudio() -> "description"
 		else -> "main"
 	}
-	return "$code/$role"
+	val signature = "$code/$role"
+	if (type != MediaStreamType.AUDIO) return signature
+	val mix = when {
+		listOfNotNull(title, profile, displayTitle).any { it.contains("Atmos", true) } -> "atmos"
+		listOfNotNull(title, profile, displayTitle).any { it.contains("DTS:X", true) } -> "dtsx"
+		else -> "standard"
+	}
+	val layout = channelLayout?.lowercase()?.substringBefore('(')?.trim()?.takeIf(String::isNotBlank)
+	val channels = this.channels?.takeIf { it > 0 }?.toString() ?: layout.orEmpty()
+	return "$signature/$mix/$channels/${codec.orEmpty().lowercase()}"
 }
 
 // Keep a deliberate accessibility or commentary selection. When the default
@@ -45,8 +54,23 @@ internal fun preferredAudioIndex(streams: List<MediaStream>?, defaultIndex: Int?
 	val tracks = streams.orEmpty().filter { it.type == MediaStreamType.AUDIO }
 	val default = tracks.firstOrNull { it.index == defaultIndex } ?: tracks.firstOrNull() ?: return null
 	if (remembered != null) {
-		if (default.trackSignature() == remembered) return default.index
-		tracks.firstOrNull { it.trackSignature() == remembered }?.let { return it.index }
+		// 2.0 stored only language and role. Prefer the selected format, then a
+		// compatible mix, retaining the original choice for later episodes.
+		val wanted = remembered.split('/')
+		if (wanted.size >= 2) {
+			val ranked = tracks.mapNotNull { track ->
+				val actual = track.trackSignature()?.split('/') ?: return@mapNotNull null
+				if (actual.take(2) != wanted.take(2)) return@mapNotNull null
+				var score = if (track.index == default.index) 1 else 0
+				if (wanted.size >= 5) {
+					if (wanted[2] == actual[2]) score += if (wanted[2] == "standard") 4 else 16
+					if (wanted[3].isNotEmpty() && wanted[3] == actual[3]) score += 8
+					if (wanted[4].isNotEmpty() && wanted[4] == actual[4]) score += 2
+				}
+				track.index to score
+			}
+			ranked.maxByOrNull { it.second }?.let { return it.first }
+		}
 	}
 	if (!default.isCommentary() && !default.isDescribedAudio()) return null
 	val alternatives = tracks.filterNot { it.isCommentary() || it.isDescribedAudio() }

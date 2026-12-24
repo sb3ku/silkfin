@@ -273,7 +273,7 @@ public class FullDetailsFragment extends Fragment implements RecordingIndicatorV
                                 boolean resumeVisible = (mBaseItem.getType() == BaseItemKind.SERIES && !mBaseItem.getUserData().getPlayed()) || JavaCompat.getCanResume(mBaseItem);
                                 mResumeButton.setVisibility(resumeVisible ? View.VISIBLE : View.GONE);
                                 if (JavaCompat.getCanResume(mBaseItem)) {
-                                    mResumeButton.setLabel(getString(R.string.lbl_resume_from, TimeUtils.formatMillis((mBaseItem.getUserData().getPlaybackPositionTicks() / 10000) - getResumePreroll())));
+                                    mResumeButton.setLabel(getString(R.string.lbl_resume_from, TimeUtils.formatMillis(Math.max(0L, mBaseItem.getUserData().getPlaybackPositionTicks() / 10000 - getResumePreroll()))));
                                 }
                                 showMoreButtonIfNeeded();
                                 if (resumeVisible) {
@@ -325,7 +325,7 @@ public class FullDetailsFragment extends Fragment implements RecordingIndicatorV
             }
             //default play action
             Long pos = mBaseItem.getUserData().getPlaybackPositionTicks() / 10000;
-            play(mBaseItem, pos.intValue(), false);
+            play(mBaseItem, (int) Math.max(0L, pos - getResumePreroll()), false);
             return true;
         }
 
@@ -800,7 +800,7 @@ public class FullDetailsFragment extends Fragment implements RecordingIndicatorV
         } else {
             long startPos = 0;
             if (JavaCompat.getCanResume(mBaseItem)) {
-                startPos = (mBaseItem.getUserData().getPlaybackPositionTicks() / 10000) - getResumePreroll();
+                startPos = Math.max(0L, mBaseItem.getUserData().getPlaybackPositionTicks() / 10000 - getResumePreroll());
             }
             buttonLabel = getString(R.string.lbl_resume_from, TimeUtils.formatMillis(startPos));
         }

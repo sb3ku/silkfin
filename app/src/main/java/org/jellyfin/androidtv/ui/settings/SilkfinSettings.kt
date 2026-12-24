@@ -29,6 +29,7 @@ internal fun SilkfinSettings() {
 	var protected by remember { mutableStateOf(ParentalControls.configured(context)) }
 	var kids by remember { mutableStateOf(SilkfinPrefs.kids(context)) }
 	val eligible = SilkfinPrefs.eligible(user?.policy)
+	var sidebar by remember { mutableStateOf(false) }
 	var layout by remember { mutableStateOf(false) }
 	var prompt by remember { mutableStateOf<Dialog?>(null) }
 	val guard = rememberAdminGuard()
@@ -48,6 +49,7 @@ internal fun SilkfinSettings() {
 		notice("Kids mode is on for this profile")
 		activity?.recreate()
 	}
+	if (sidebar) SidebarEditor { sidebar = false }
 	if (layout) HomeLayoutEditor { layout = false }
 	SettingsColumn {
 		item {
@@ -60,6 +62,18 @@ internal fun SilkfinSettings() {
 				leadingContent = { Icon(painterResource(R.drawable.wave_grid), null) },
 				modifier = Modifier.focusKey("personal_home"), onClick = { layout = true })
 		}
+		item { CinemaModeSettings() }
+		item {
+			ListButton(headingContent = { Text("Sidebar") }, captionContent = { Text("Show, hide and move menu entries") },
+				leadingContent = { Icon(painterResource(R.drawable.wave_grid), null) },
+				modifier = Modifier.focusKey("side_editor"), onClick = { sidebar = true })
+		}
+		item { ProfileChoice(CAROUSEL, "Featured films", listOf("Curated", "Recent", "Unwatched", "Favorites", "Pinned"),
+			"Pinned films come first. Add one from Lists & rating. Empty groups fall back to curated films.") }
+		item { ViewingSwitch("Rotate features", "Change films after 18 seconds on the featured banner", ROTATE, false) }
+		item { ViewingSwitch("Ambient mode", "Fade to artwork after a minute on Home. Press a button to return.", AMBIENT, false) }
+		item { ProfileChoice(ACCENT, "Accent", accents, "Highlight focused controls and navigation") }
+		item { ProfileChoice(DENSITY, "Spacing", listOf("Standard", "Compact", "Spacious"), "Card size and sidebar spacing") }
 		item { ViewingSwitch("Adaptive colors", "Pick up subtle colors from the artwork", "adaptive", true) }
 		item { ViewingSwitch("Reduce motion", "Simplify transitions, background motion and focus effects", "reduce_motion", false) }
 		item { ViewingSwitch("Hide spoilers", "Conceal unwatched episode stills and descriptions", "spoilers", false) }

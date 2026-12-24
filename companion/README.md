@@ -4,11 +4,14 @@ An optional Jellyfin server plugin for the signed Silkfin TV client. It adds Dis
 
 **Who has access?** This version is for one trusted administrator using one TV. Both the Jellyfin admin permission and the configured user and device IDs must match. The client must identify itself as Silkfin. Device and client IDs add pairing checks. Authentication still relies on the Jellyfin session. Anyone using that signed-in TV can act as the configured Seerr account, see its request queue and approve, decline or cancel pending requests. Use a server and TV you control. The plugin has no library removal, download cleanup or direct Radarr controls.
 
-## Discover and Activity in 2.0
+## Discover and Activity in 2.1
 
 - **Streaming** shows popular releases by provider and region. **Filters** adds release decade, original language and runtime. These use the catalog available to Seerr.
 - **My seasons** checks up to ten library series per page. Opening the tab sends their TMDB IDs through Jellyfin to Seerr. The TV uses a five-minute in-memory cache for previews and reloads current permissions when opening a series. A future premiere is informational. Requests cover whole seasons that have started airing.
-- **Activity** groups each request page by status. During downloads, the client displays an estimated time remaining only when Seerr provides a usable estimate. The plugin omits downloader identifiers and file paths.
+- **Activity** filters the full Seerr history by completion, processing or failure in pages of 50. The 2.0 plugin filters only the visible page.
+- **Request details** show remaining bytes for one active file and estimate its average speed from the remaining time. Seerr can also report a queued, paused, stalled or failed transfer or a pending import. Unknown states stay blank. The plugin drops raw messages, downloader identifiers and file paths.
+- **Calendar → Coming to your library** combines open requests with upcoming premieres for your library series. Select **More shows** or **More requests** to check another page. Release dates come from the catalog. Imports can take longer.
+- **Home** can show up to twelve newly available titles matched by type, TMDB ID and year against the latest 250 Jellyfin movies and series. Collection and episode lookups use TMDB IDs through Seerr. Episode dates are for reference. Seerr accepts season requests only.
 - The optional TV PIN protects management dialogs on the device. Keep Jellyfin and Seerr access controls in place.
 
 ## Before installing
@@ -19,7 +22,7 @@ An optional Jellyfin server plugin for the signed Silkfin TV client. It adds Dis
 
 ## Configure the server
 
-1. Download [Silkfin.Seerr.zip](https://github.com/sb3ku/silkfin/releases/download/v2.0.0/Silkfin.Seerr.zip) and compare its SHA-256 with the release checksum. Extract only Silkfin.Seerr.dll and meta.json into a new Silkfin.Seerr_2.0.0.0 folder under Jellyfin's plugins directory. Ensure Jellyfin can read them.
+1. Download [Silkfin.Seerr.zip](https://github.com/sb3ku/silkfin/releases/download/v2.1.0/Silkfin.Seerr.zip) and compare its SHA-256 with the release checksum. Extract only Silkfin.Seerr.dll and meta.json into a new Silkfin.Seerr_2.1.0.0 folder under Jellyfin's plugins directory. Ensure Jellyfin can read them.
 2. Store a JSON file outside the plugin and web directories. Replace each placeholder privately. Use an HTTPS base URL for Seerr without the API suffix. Plain HTTP is accepted only for loopback. Redirects are disabled.
 
    ```json

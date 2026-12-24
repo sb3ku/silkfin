@@ -1,3 +1,16 @@
+# Silkfin 2.1.0
+
+1. **Find a film for tonight.** Choose a mood and a runtime in Tonight’s Pick. Home uses recent viewing and your ratings. Pin films to the full-screen banner, choose its source or let it rotate.
+2. **Follow a story.** See viewing dates, episode gaps and upcoming premieres. Browse available and missing films together with the companion. Story order appears for recognized Middle-earth and Star Wars films or collections with complete, unique `Story order: N` tags.
+3. **Pick up where you left off.** New profiles rewind five seconds on resume. Silkfin remembers audio mixes per series, updates playback info live and offers automatic night sound from 22:00 to 07:00. A credits prompt can preview the next consecutive episode.
+4. **Track requests.** The [optional Seerr companion](https://github.com/sb3ku/silkfin/tree/v2.1.0/companion) adds full-history filters, a library calendar, transfer details and a Ready to watch row. Speed is estimated from remaining bytes and time. Episode gaps open a whole-season review.
+5. **Make a profile yours.** Use My library for viewing history, custom lists, ratings and hidden suggestions. Choose an accent and spacing, then reorder or hide sidebar items.
+6. **Browse with fewer interruptions.** Home rechecks recent feature IDs and loads the first backdrop before other artwork. Charcoal panels, focus transitions and optional ambient artwork keep the controls readable.
+
+**Cinema Mode** is off by default. In **Settings → Silkfin → Cinema Mode & sound**, enable a short introduction with title artwork and format badges. Add a local trailer if you like. Press OK to skip or Back to cancel. Resumes go straight to playback. On fresh movie starts the introduction replaces server pre-rolls.
+
+Install the signed `silkfin.apk` over your existing GitHub build to keep your data. The optional `Silkfin.Seerr.zip` targets Jellyfin Server 12.4.0. Use the [setup guide](https://github.com/sb3ku/silkfin/tree/v2.1.0/companion) to upgrade the plugin. Both files are listed in `SHA256SUMS`.
+
 # Silkfin 2.0.1
 
 24 December 2026. Fixed an issue where a collection opened from Timeline could stay on screen after pressing Back. Both the remote key and the on-screen Back button return to the film details. No server update is required.

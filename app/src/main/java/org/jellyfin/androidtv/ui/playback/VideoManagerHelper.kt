@@ -1,6 +1,10 @@
+// Modified for Silkfin on 2026-12-24. See CHANGES.md.
 package org.jellyfin.androidtv.ui.playback
 
+import android.content.Context
 import android.media.audiofx.AudioEffect
+import org.jellyfin.androidtv.ui.settings.SilkfinPrefs
+import java.util.Calendar
 import android.media.audiofx.DynamicsProcessing
 import android.media.audiofx.Equalizer
 import androidx.core.net.toUri
@@ -23,48 +27,45 @@ fun getSubtitleMediaStreamCodec(stream: MediaStream): String {
 	return urlExtensionMediaType ?: codecMediaType ?: urlSubtitleExtension ?: codec
 }
 
-private var audioEffect: AudioEffect? = null
+internal fun nightHour(hour: Int) = hour in 22..23 || hour in 0..6
 
-fun applyAudioNightmode(audioSessionId: Int) {
-	Timber.i("Enabling audio night mode for session $audioSessionId")
+fun useNightMode(context: Context, manual: Boolean): Boolean = manual ||
+	(SilkfinPrefs.store(context).getBoolean("automatic_night", false) &&
+		nightHour(Calendar.getInstance().get(Calendar.HOUR_OF_DAY)))
 
-	audioEffect?.release()
+fun releaseNightEffect(effect: AudioEffect?) {
+	runCatching { effect?.release() }
+}
 
-	audioEffect = when {
-		// Use dynamics processinc on Android 9 (API 28) and newer
-		AndroidVersion.isAtLeastP -> DynamicsProcessing(0, audioSessionId, null).apply {
-			setLimiterAllChannelsTo(
-				DynamicsProcessing.Limiter(
-					true,
-					true,
-					1,
-					30f,
-					300f,
-					10f,
-					-24f,
-					3f
-				)
-			)
-
-			setPreEqAllChannelsTo(DynamicsProcessing.Eq(true, true, 5).apply {
-				getBand(0).gain = 0f
-				getBand(1).gain = 0.02f
-				getBand(2).gain = 0.03f
-				getBand(3).gain = 0.02f
-				getBand(4).gain = 0f
-			})
-
-			enabled = true
+// Never touch session zero (the global output). Some TV firmwares advertise
+// effects they cannot actually apply, especially on passthrough outputs.
+fun createNightEffect(audioSessionId: Int): AudioEffect? {
+	if (audioSessionId <= 0) return null
+	var created: AudioEffect? = null
+	return try {
+		val effect = if (AndroidVersion.isAtLeastP) {
+			DynamicsProcessing(0, audioSessionId, null).apply {
+				created = this
+				setLimiterAllChannelsTo(DynamicsProcessing.Limiter(true, true, 1, 30f, 300f, 10f, -24f, 3f))
+			}
+		} else {
+			Equalizer(0, audioSessionId).apply {
+				created = this
+				val range = bandLevelRange
+				for (band in 0 until numberOfBands) {
+					val center = getCenterFreq(band.toShort())
+					val gain = if (center in 300_000..3_400_000) 100 else -150
+					setBandLevel(band.toShort(), gain.coerceIn(range[0].toInt(), range[1].toInt()).toShort())
+				}
+			}
 		}
-
-		// Use more simple equalizer implementation on older versions
-		else -> Equalizer(0, audioSessionId).apply {
-			setBandLevel(0, 0)
-			setBandLevel(1, 2)
-			setBandLevel(2, 3)
-			setBandLevel(3, 2)
-			setBandLevel(4, 0)
-			enabled = true
-		}
+		if (effect.setEnabled(true) != AudioEffect.SUCCESS) {
+			releaseNightEffect(effect)
+			null
+		} else effect
+	} catch (_: RuntimeException) {
+		releaseNightEffect(created)
+		Timber.i("Night mode unavailable for this audio output")
+		null
 	}
 }

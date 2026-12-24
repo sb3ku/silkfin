@@ -128,7 +128,7 @@ class PlaybackMenuTests : FunSpec({
 		first.hasSeriesTracks shouldBe false
 		first.rememberAudioTrack(audio(1, "Commentary"))
 		first.rememberSubtitles(null)
-		verify { editor.putString("series/audio", "eng/commentary") }
+		verify { editor.putString("series/audio", "eng/commentary/standard/5.1/ac3") }
 		verify { editor.putString("series/subtitles", "off") }
 		every { store.getString("series/audio", null) } returns "eng/commentary"
 		every { store.getString("series/subtitles", null) } returns "off"

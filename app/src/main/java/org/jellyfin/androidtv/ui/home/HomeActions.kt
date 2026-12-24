@@ -113,8 +113,31 @@ internal fun surpriseCandidates(catalog: List<BaseItemDto>, maxMinutes: Int?) =
 		}
 	}
 
+private val moods = linkedMapOf(
+	"Lighthearted" to setOf("Comedy", "Family", "Animation"),
+	"On edge" to setOf("Thriller", "Crime", "Horror", "Mystery"),
+	"Epic" to setOf("Adventure", "Fantasy", "Science Fiction", "Action"),
+	"Reflective" to setOf("Drama", "History", "Documentary"),
+	"Romantic" to setOf("Romance", "Music"),
+)
+
+internal fun tonightPicks(
+	movies: List<BaseItemDto>, history: List<BaseItemDto>, scores: Map<java.util.UUID, Int>,
+	ignored: Set<String>, mood: String?, minutes: Int?,
+): List<BaseItemDto> {
+	val allowed = movies.filterNot { it.id.toString() in ignored }
+	val recent = history.filterNot { it.id.toString() in ignored }.take(8)
+	val interests = interestScores(allowed, recent, scores)
+	val genres = moods[mood]
+	return surpriseCandidates(allowed, minutes).filter { film ->
+		(scores[film.id] ?: 3) >= 3 && (genres == null || film.genres.orEmpty().any { it in genres })
+	}.sortedByDescending { film ->
+		film.genres.orEmpty().sumOf { interests[it] ?: 0 } + (film.communityRating ?: 0f)
+	}
+}
+
 @Composable
-internal fun SurpriseMe(onDismiss: () -> Unit) {
+internal fun SurpriseMe(tonight: Boolean = false, onDismiss: () -> Unit) {
 	val context = LocalContext.current
 	val player = koinInject<PlaybackHelper>()
 	val api = koinInject<ApiClient>()
@@ -128,6 +151,10 @@ internal fun SurpriseMe(onDismiss: () -> Unit) {
 	var busy by remember { mutableStateOf(false) }
 	var message by remember { mutableStateOf<String?>(null) }
 	LaunchedEffect(api) {
+		if (tonight) {
+			genres = listOf(null) + moods.keys
+			return@LaunchedEffect
+		}
 		try {
 			val movies = api.genresApi.getGenres(includeItemTypes = setOf(BaseItemKind.MOVIE), enableImages = false)
 			genres = listOf(null) + genreNames(movies.content.items.map { it.name })
@@ -147,15 +174,22 @@ internal fun SurpriseMe(onDismiss: () -> Unit) {
 			try {
 				val picks = withContext(Dispatchers.IO) {
 					val movies = api.itemsApi.getItems(
-						includeItemTypes = setOf(BaseItemKind.MOVIE), recursive = true, genres = selected?.let { setOf(it) },
+						includeItemTypes = setOf(BaseItemKind.MOVIE), recursive = true, genres = selected?.takeUnless { tonight }?.let { setOf(it) },
 						sortBy = setOf(ItemSortBy.RANDOM), fields = setOf(ItemFields.PROVIDER_IDS, ItemFields.GENRES),
-						isPlayed = false, imageTypeLimit = 1, limit = 300, enableTotalRecordCount = false,
+						isPlayed = if (tonight) null else false, imageTypeLimit = 1, limit = 300, enableTotalRecordCount = false,
 					).content.items
-					surpriseCandidates(movies, limit)
+					val prefs = SilkfinPrefs.store(context)
+					val ignored = prefs.members(MUTED)
+					if (tonight) {
+						val history = try { api.watchedHistory() }
+						catch (cancelled: CancellationException) { throw cancelled }
+						catch (_: Exception) { emptyList() }
+						tonightPicks(movies, history, prefs.scores(), ignored, selected, limit)
+					} else surpriseCandidates(movies, limit).filterNot { it.id.toString() in ignored }
 				}
 				val next = picks.firstOrNull { it.id != result?.id }
 				if (next != null) result = next
-				else message = "No other matches found. Try a different genre or runtime."
+				else message = "No other matches. Try a different filter or runtime."
 			} catch (cancelled: CancellationException) {
 				throw cancelled
 			} catch (_: Exception) {
@@ -165,10 +199,10 @@ internal fun SurpriseMe(onDismiss: () -> Unit) {
 			}
 		}
 	}
-	HomeDialog("Surprise Me", onDismiss) {
-		Text("Pick an unwatched movie from your library.", color = Color(0xFFCECED3), fontSize = 14.sp)
+	HomeDialog(if (tonight) "Tonight’s Pick" else "Surprise Me", onDismiss) {
+		Text(if (tonight) "Choose a mood and a runtime. Your views and ratings guide the pick." else "Pick an unwatched movie from your library.", color = Color(0xFFCECED3), fontSize = 14.sp)
 		Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-			RequestButton(genres[genre] ?: "Any genre", Modifier.width(190.dp), enabled = !busy && genres.size > 1) {
+			RequestButton(genres[genre] ?: if (tonight) "Any mood" else "Any genre", Modifier.width(190.dp), enabled = !busy && genres.size > 1) {
 				genre = (genre + 1) % genres.size
 				result = null
 				message = null

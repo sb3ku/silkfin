@@ -6,10 +6,12 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import coil3.ImageLoader
 import coil3.request.ImageRequest
+import coil3.request.SuccessResult
 import coil3.toBitmap
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
@@ -26,8 +28,6 @@ import org.jellyfin.sdk.api.client.extensions.imageApi
 import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.ImageType
-import java.time.Instant
-import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
@@ -46,8 +46,8 @@ class BackgroundService(
 	// Async
 	private val scope = MainScope()
 	private var loadBackgroundsJob: Job? = null
-	private var updateBackgroundTimerJob: Job? = null
-	private var lastBackgroundTimerUpdate = 0L
+	private var requestedUrls = emptyList<String>()
+	private var currentUrl: String? = null
 
 	// Current background data
 	internal val homeVisible = MutableStateFlow(false)
@@ -58,8 +58,6 @@ class BackgroundService(
 		_detailsVisible.value = visible
 	}
 
-	private var _backgrounds = emptyList<ImageBitmap>()
-	private var _currentIndex = 0
 	private var _currentBackground = MutableStateFlow<ImageBitmap?>(null)
 	private var _blurBackground = MutableStateFlow(false)
 	private var _enabled = MutableStateFlow(true)
@@ -100,6 +98,8 @@ class BackgroundService(
 	 * Use splashscreen from [server] as background.
 	 */
 	fun setBackground(server: Server) {
+		// Discard the previous profile’s artwork before waiting for a splash image.
+		clearBackgrounds()
 		// Check if item is set and backgrounds are enabled
 		if (userPreferences[UserPreferences.backdropBehavior] == BackdropBehavior.DISABLED)
 			return clearBackgrounds()
@@ -121,72 +121,66 @@ class BackgroundService(
 	private fun loadBackgrounds(backdropUrls: Set<String>) {
 		if (backdropUrls.isEmpty()) return clearBackgrounds()
 
-		// Re-enable backgrounds if disabled
 		_enabled.value = true
+		val urls = backdropUrls.toList()
+		// The same item can be rebound after a metadata update or a focus change.
+		// Compare ordered URL values, including the server and image tag.
+		if (urls == requestedUrls && (loadBackgroundsJob?.isActive == true ||
+				(currentUrl != null && (homeVisible.value || urls.size == 1)))) return
 
-		// Cancel current loading job
 		loadBackgroundsJob?.cancel()
+		requestedUrls = urls
 		loadBackgroundsJob = scope.launch {
-			// While scrolling, skip artwork for titles the viewer has already passed.
-			if (homeVisible.value) delay(100)
-			val loaded = backdropUrls.mapNotNull { url ->
-				imageLoader.execute(
-					request = ImageRequest.Builder(context).data(url).build()
-				).image?.toBitmap()?.asImageBitmap()
+			// Display the first frame immediately. Debounce only when replacing
+			// an existing home image during rapid remote navigation.
+			if (homeVisible.value && currentUrl != null && currentUrl != urls.first()) delay(85)
+			val candidates = urls.toMutableList()
+			var index = 0
+			while (candidates.isNotEmpty()) {
+				coroutineContext.ensureActive()
+				if (index >= candidates.size) index = 0
+				val url = candidates[index]
+				if (url != currentUrl) {
+					val result = imageLoader.execute(ImageRequest.Builder(context).data(url).build())
+					coroutineContext.ensureActive()
+					if (result !is SuccessResult) {
+						candidates.removeAt(index)
+						continue
+					}
+					val frame = result.image.toBitmap().asImageBitmap()
+					coroutineContext.ensureActive()
+					currentUrl = url
+					_currentBackground.value = frame
+				}
+				// Home changes with focus. On other screens defer each slide
+				// until needed and let Coil manage the decoded image cache.
+				if (homeVisible.value || candidates.size == 1) return@launch
+				delay(SLIDESHOW_DURATION)
+				if (homeVisible.value) return@launch
+				index++
 			}
-
-			_backgrounds = loaded
-			// Go to first background
-			_currentIndex = 0
-			update()
+			// Every candidate failed. Allow a later selection to retry.
+			currentUrl = null
+			_currentBackground.value = null
+			requestedUrls = emptyList()
 		}
 	}
 
 	fun clearBackgrounds() {
 		loadBackgroundsJob?.cancel()
-
-		// Re-enable backgrounds if disabled
+		loadBackgroundsJob = null
+		requestedUrls = emptyList()
+		currentUrl = null
+		_currentBackground.value = null
 		_enabled.value = true
-
-		if (_backgrounds.isEmpty()) return
-
-		_backgrounds = emptyList()
-		update()
 	}
 
 	/**
 	 * Disable the showing of backgrounds until any function manipulating the backgrounds is called.
 	 */
 	fun disable() {
+		loadBackgroundsJob?.cancel()
+		requestedUrls = emptyList()
 		_enabled.value = false
-	}
-
-	internal fun update() {
-		val now = Instant.now().toEpochMilli()
-		if (lastBackgroundTimerUpdate > now - TRANSITION_DURATION.inWholeMilliseconds)
-			return setTimer((lastBackgroundTimerUpdate - now).milliseconds + TRANSITION_DURATION, false)
-
-		lastBackgroundTimerUpdate = now
-
-		// Get next background to show
-		if (_currentIndex >= _backgrounds.size) _currentIndex = 0
-
-		// Set background
-		_currentBackground.value = _backgrounds.getOrNull(_currentIndex)
-
-		// Set timer for next background
-		if (_backgrounds.size > 1) setTimer()
-		else updateBackgroundTimerJob?.cancel()
-	}
-
-	private fun setTimer(updateDelay: Duration = SLIDESHOW_DURATION, increaseIndex: Boolean = true) {
-		updateBackgroundTimerJob?.cancel()
-		updateBackgroundTimerJob = scope.launch {
-			delay(updateDelay)
-
-			if (increaseIndex) _currentIndex++
-
-			update()
-		}
 	}
 }

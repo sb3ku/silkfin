@@ -103,7 +103,7 @@ internal suspend fun ApiClient.detailTimeline(item: BaseItemDto): Franchise? {
 		val films = listOf("Lord of the Rings", "Hobbit").flatMap { title ->
 			itemsApi.getItems(
 				searchTerm = title, recursive = true, collapseBoxSetItems = false, imageTypeLimit = 1,
-				includeItemTypes = setOf(BaseItemKind.MOVIE), fields = setOf(ItemFields.PROVIDER_IDS, ItemFields.ORIGINAL_TITLE),
+				includeItemTypes = setOf(BaseItemKind.MOVIE), fields = setOf(ItemFields.PROVIDER_IDS, ItemFields.ORIGINAL_TITLE, ItemFields.TAGS),
 				enableUserData = true,
 				limit = 50, enableTotalRecordCount = false,
 			).content.items
@@ -137,7 +137,7 @@ internal suspend fun ApiClient.detailTimeline(item: BaseItemDto): Franchise? {
 	for (box in candidates) {
 		val members = itemsApi.getItems(
 			parentId = box.id, recursive = false, collapseBoxSetItems = false, imageTypeLimit = 1,
-			fields = setOf(ItemFields.PROVIDER_IDS), enableUserData = true, enableTotalRecordCount = false,
+			fields = setOf(ItemFields.PROVIDER_IDS, ItemFields.ORIGINAL_TITLE, ItemFields.TAGS), enableUserData = true, enableTotalRecordCount = false,
 		).content.items
 		val releases = collectionReleases(item.id, members)
 		if (releases.isNotEmpty()) return Franchise(box.name?.takeIf(String::isNotBlank) ?: "Collection", releases)

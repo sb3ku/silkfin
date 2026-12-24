@@ -40,6 +40,7 @@ internal data class PlaybackMenu(
 	val title: String,
 	val choices: List<PlaybackChoice>,
 	val subtitle: String? = null,
+	val refresh: (() -> List<PlaybackChoice>)? = null,
 ) {
 	val initialFocus get() = choices.indexOfFirst { it.selected }.coerceAtLeast(0)
 }
@@ -193,6 +194,23 @@ private class PlaybackPicker(context: Context, root: PlaybackMenu, video: Surfac
 			list.alpha = 0f
 			list.translationX = 9.dp(context).toFloat()
 			list.animate().alpha(1f).translationX(0f).setDuration(210L).start()
+		}
+		// Update only text in-place, preserving D-pad focus and scroll position.
+		menu.refresh?.let { sample ->
+			val tick = object : Runnable {
+				override fun run() {
+					if (!rows.isAttachedToWindow || !isShowing) return
+					for ((i, choice) in sample().withIndex()) {
+						val row = rows.getChildAt(i) as? LinearLayout ?: continue
+						val column = row.getChildAt(0) as? LinearLayout ?: continue
+						(column.getChildAt(0) as? TextView)?.text = choice.title
+						(column.getChildAt(1) as? TextView)?.text = choice.detail
+						row.contentDescription = listOfNotNull(choice.title, choice.detail).joinToString(", ")
+					}
+					rows.postDelayed(this, 1000)
+				}
+			}
+			rows.post(tick)
 		}
 		val target = rows.getChildAt(focused)
 		target.requestFocus()

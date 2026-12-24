@@ -360,7 +360,7 @@ internal fun RequestDetailsDialog(
 private fun RequestInfo(title: RequestTitle) {
 	val progress = LocalRequestProgress.current
 	val atOpen = remember(title) { progress }
-	val badge = if (progress === atOpen) DownloadBadge(title.status, title.downloadPercent, title.etaSeconds) else progress.resolve(title)
+	val badge = if (progress === atOpen) RequestProgress().resolve(title) else progress.resolve(title)
 	val indicator = badge.takeIf { it.status in requestBadges }
 	val fallback = badge.status.ifBlank { title.requestState.orEmpty() }
 	val date = remember(title.requestedAt) {
@@ -375,6 +375,7 @@ private fun RequestInfo(title: RequestTitle) {
 	val requester = title.requestedBy?.takeIf(String::isNotBlank)
 	Column(Modifier.padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
 		if (fallback.isNotBlank()) RequestField("Status", fallback, indicator)
+		badge.transferLabel()?.let { RequestField("Transfer", it) }
 		RequestField("Quality", title.profileName?.takeIf(String::isNotBlank) ?: "Server default")
 		if (date != null) RequestField("Requested", if (requester != null) "$date by $requester" else date)
 		else if (requester != null) RequestField("Requested by", requester)

@@ -1,6 +1,7 @@
 package org.jellyfin.androidtv.ui.home
 
 import java.time.LocalDate
+import java.util.UUID
 import kotlin.random.Random
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
@@ -20,24 +21,38 @@ internal fun continueTitles(items: List<BaseItemDto>) = items.distinctBy {
 	if (it.type == BaseItemKind.EPISODE) it.seriesId ?: it.id else it.id
 }
 
+internal fun interestScores(catalog: List<BaseItemDto>, seeds: List<BaseItemDto>, scores: Map<UUID, Int>): Map<String, Int> {
+	val favorites = catalog.filter { it.userData?.isFavorite == true }
+	val interests = mutableMapOf<String, Int>()
+	fun weight(item: BaseItemDto, value: Int) {
+		for (genre in item.genres.orEmpty()) interests[genre] = (interests[genre] ?: 0) + value
+	}
+	(seeds + favorites.take(12)).distinctBy { it.id }.forEachIndexed { index, item ->
+		if ((scores[item.id] ?: 3) >= 3)
+			weight(item, (8 - index).coerceAtLeast(1) + if (item.userData?.isFavorite == true) 6 else 0)
+	}
+	for (item in (catalog + seeds).distinctBy { it.id }) {
+		val score = scores[item.id] ?: continue
+		weight(item, (score - 3) * 7)
+	}
+	return interests
+}
+
 internal fun recommendations(
 	catalog: List<BaseItemDto>, history: List<BaseItemDto>, day: Long, unfinished: List<BaseItemDto> = emptyList(),
+	scores: Map<UUID, Int> = emptyMap(), ignored: Set<String> = emptySet(),
 ): List<Pair<String, List<BaseItemDto>>> {
 	fun BaseItemDto.root() = if (type == BaseItemKind.EPISODE) seriesId ?: id else id
 	val watched = history.map { it.root() }.distinct()
-	val favorites = catalog.filter { it.userData?.isFavorite == true }
 	val exclude = watched.toSet() + unfinished.map { it.root() }
 	val byId = catalog.associateBy { it.id }
-	val seeds = watched.mapNotNull { id -> byId[id] ?: history.firstOrNull { it.id == id } }.take(8)
+	val seeds = watched.mapNotNull { id -> byId[id] ?: history.firstOrNull { it.id == id } }.filter { it.id.toString() !in ignored && (scores[it.id] ?: 3) >= 3 }.take(8)
 	// Recent titles and explicitly saved favorites count more than older views.
-	val interests = (seeds + favorites.take(12)).distinctBy { it.id }.flatMapIndexed { index, item ->
-		val weight = (8 - index).coerceAtLeast(1) + if (item.userData?.isFavorite == true) 6 else 0
-		item.genres.orEmpty().map { it to weight }
-	}.groupBy({ it.first }, { it.second }).mapValues { it.value.sum() }
+	val interests = interestScores(catalog.filterNot { it.id.toString() in ignored }, seeds, scores)
 	fun affinity(item: BaseItemDto) = item.genres.orEmpty().sumOf { interests[it] ?: 0 } / 8.0
 	// Watching one edition also rules out recommending another cut of the same film.
 	val fresh = cinemaGroups(catalog).mapNotNull { editions ->
-		if (editions.any { it.id in exclude || it.userData?.played == true || (it.userData?.playbackPositionTicks ?: 0L) > 0L })
+		if (editions.any { it.id.toString() in ignored || (scores[it.id] ?: 3) < 3 || it.id in exclude || it.userData?.played == true || (it.userData?.playbackPositionTicks ?: 0L) > 0L })
 			return@mapNotNull null
 		editions.firstOrNull {
 			it.locationType != LocationType.VIRTUAL && it.locationType != LocationType.OFFLINE && !it.name.isNullOrBlank() &&
@@ -113,9 +128,17 @@ private suspend fun optionalPicks(load: suspend () -> List<BaseItemDto>) = try {
 	emptyList()
 }
 
-internal suspend fun ApiClient.homePicks(hidden: Set<String> = emptySet()): List<HomeFragmentBrowseRowDefRow> = try {
+internal suspend fun ApiClient.homePicks(
+	hidden: Set<String>, profile: android.content.SharedPreferences, completed: suspend () -> List<BaseItemDto>,
+): List<HomeFragmentBrowseRowDefRow> = try {
 	coroutineScope {
 		val today = LocalDate.now()
+		val muted = profile.members(MUTED)
+		val ready = async {
+			if (READY_TO_WATCH in hidden) emptyList() else optionalPicks(completed).filterNot {
+				it.id.toString() in muted || it.userData?.played == true || (it.userData?.playbackPositionTicks ?: 0L) > 0
+			}
+		}
 		val recentEpisodes = async {
 			if (NEW_EPISODES in hidden) emptyList() else optionalPicks {
 				itemsApi.getItems(
@@ -132,7 +155,7 @@ internal suspend fun ApiClient.homePicks(hidden: Set<String> = emptySet()): List
 					fields = setOf(ItemFields.PROVIDER_IDS), isPlayed = true,
 					sortBy = setOf(ItemSortBy.DATE_PLAYED), sortOrder = setOf(SortOrder.ASCENDING),
 				).content.items
-				rediscover(movies, today)
+				rediscover(movies.filterNot { it.id.toString() in muted }, today)
 			}
 		}
 		val catalog = itemsApi.getItems(
@@ -144,7 +167,7 @@ internal suspend fun ApiClient.homePicks(hidden: Set<String> = emptySet()): List
 		val unfinished = itemsApi.getResumeItems(mediaTypes = listOf(MediaType.VIDEO), limit = 50).content.items
 		val followed = (history + unfinished).mapNotNull { it.seriesId }.toSet() +
 			catalog.filter { it.type == BaseItemKind.SERIES && it.userData?.isFavorite == true }.map { it.id }
-		val episodes = episodePicks(recentEpisodes.await(), followed)
+		val episodes = episodePicks(recentEpisodes.await(), followed.filterNot { it.toString() in muted }.toSet())
 		val triggers = arrayOf(ChangeTriggerType.MoviePlayback, ChangeTriggerType.TvPlayback, ChangeTriggerType.LibraryUpdated)
 		// Ask the server for actual premiere dates across the entire library, independent of import order.
 		val releases = GetItemsRequest(
@@ -160,8 +183,11 @@ internal suspend fun ApiClient.homePicks(hidden: Set<String> = emptySet()): List
 			)
 			return HomeFragmentBrowseRowDefRow(BrowseRowDef(heading, query, picks.size, triggers))
 		}
-		val rows = recommendations(catalog, history, today.toEpochDay(), unfinished).map { (label, items) -> row(label, items) }
+		val rows = recommendations(catalog, history, today.toEpochDay(), unfinished, profile.scores(), muted)
+			.map { (label, items) -> row(label, items) }
 		buildList {
+			val arrivals = ready.await()
+			if (arrivals.isNotEmpty()) add(row(READY_TO_WATCH, arrivals))
 			addAll(rows.take(2))
 			if (episodes.isNotEmpty()) add(row(NEW_EPISODES, episodes))
 			add(HomeFragmentBrowseRowDefRow(BrowseRowDef("Recently Released", releases, 12, triggers)))

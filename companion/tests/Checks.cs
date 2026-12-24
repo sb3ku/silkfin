@@ -68,6 +68,41 @@ fake.Reply("/tv/15?language=en-US", """
 var show = await client.TitleAsync("tv", 15, seasonsOnly: true);
 Check(show["availableSeasons"]!.ToJsonString() == "[2]" && show["upcomingSeasons"]!.AsArray().Count == 1);
 Check(show["upcomingSeasons"]![0]!["number"]!.GetValue<int>() == 3 && show["canRequest"] == null);
+fake.Reply("/request?take=50&skip=0&filter=processing&sort=modified", """
+    {"pageInfo":{"page":1,"pageSize":50,"results":2},"results":[
+      {"type":"movie","id":9,"status":2,"media":{"tmdbId":9,"status":3,"downloadStatus":[
+       {"status":"downloading","timeLeft":"00:00:30","size":1000,"sizeLeft":750}]}},
+      {"type":"tv","id":10,"status":2,"media":{"tmdbId":11,"status":3,"downloadStatus":[
+       {"status":"paused","message":"sample-private-details","title":"sample-private-details"}]}}]}
+    """);
+var active = await client.ListAsync(progressOnly:true, filter:"processing");
+Check(active["items"]![0]!["remainingBytes"]!.GetValue<long>() == 750);
+Check(active["items"]![1]!["transferState"]!.GetValue<string>() == "paused" && !active.ToJsonString().Contains("sample-private-details"));
+foreach (var value in new[] {"unknown","failed&skip=2","latest"})
+{
+    try { await client.ListAsync(filter:value); throw new Exception("Invalid filter accepted."); }
+    catch (ArgumentException) { }
+}
+fake.Reply("/movie/11?language=en-US", """{"id":11,"collection":{"id":8}}""");
+fake.Reply("/collection/8?language=en-US", """
+    {"id":8,"name":"Saga","parts":[{"id":11,"title":"One"},{"id":12,"title":"Two","mediaInfo":{"status":5}},
+    {"id":12},{"id":13,"adult":true},{"id":14,"mediaType":"tv"}]}
+    """);
+var movies = (await client.CollectionAsync(11))["items"]!.AsArray();
+Check(movies.Count == 2 && movies[0]!["canRequest"] == null && movies[0]!["collectionName"]!.GetValue<string>() == "Saga");
+Check(movies[1]!["status"]!.GetValue<string>() == "Available");
+fake.Reply("/movie/11?language=en-US", """{"id":11,"collection":{"id":8}}""");
+fake.Reply("/collection/8?language=en-US", """{"id":8,"name":"Other","parts":[{"id":12}]}""");
+try { await client.CollectionAsync(11); throw new Exception("Unrelated collection accepted."); }
+catch (InvalidOperationException) { }
+fake.Reply("/tv/19/season/3?language=en-US", """
+    {"seasonNumber":3,"episodes":[{"seasonNumber":2,"episodeNumber":1},
+      {"seasonNumber":3,"episodeNumber":1,"airDate":"2025-02-01","overview":"spoiler"},
+      {"seasonNumber":3,"episodeNumber":2,"airDate":"undated"}]}
+    """);
+var episodes = (await client.EpisodesAsync(19,3))["items"]!.AsArray();
+Check(episodes.Count == 2 && episodes[0]!["airDate"]!.GetValue<string>() == "2025-02-01" &&
+    episodes[0]!["overview"] == null && episodes[1]!["airDate"] == null);
 Check(fake.Empty);
 Console.WriteLine("Config validation, catalog, pagination, request permissions and action validation passed.");
 

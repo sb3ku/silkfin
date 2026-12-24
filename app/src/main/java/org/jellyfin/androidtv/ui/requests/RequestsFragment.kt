@@ -195,16 +195,23 @@ private fun RequestBrowser(
 		}
 	}
 
-	val origin = RequestPage(page, view == RequestView.Pending)
-	CompositionLocalProvider(LocalRequestProgress provides rememberRequestProgress(client, origin, revision)) {
-		if (!direct) key(revision, origin) {
+	val origin = RequestPage(page, view == RequestView.Pending,
+		if (view == RequestView.Activity && client.libraryTools) activityFilter.filter else null)
+	// Calendar cards may come from a different page than the surrounding Discover view.
+	val progressPage = selected?.takeIf { it.id != null }?.origin ?: origin
+	CompositionLocalProvider(LocalRequestProgress provides rememberRequestProgress(client, progressPage, revision)) {
+		if (!direct) key(revision, origin.page) {
 			if (view == RequestView.Discover) {
 				DiscoverRows(client, start, menu, onSearch = { searching = true }, onRequests = {
 					show(RequestView.Recent)
 				}, onActivity = { show(RequestView.Activity) }, onSelect = ::select)
 			} else {
 				RequestGrid(client, start, menu, query, origin, activity = view == RequestView.Activity,
-					category = activityFilter, onCategory = { activityFilter = it }, onPage = {
+					category = activityFilter, onCategory = {
+						if (page > 1) start.requestFocus()
+						activityFilter = it
+						page = 1
+					}, onPage = {
 						start.requestFocus()
 						page = it
 					}, onSelect = ::select)
@@ -252,10 +259,10 @@ private fun RequestGrid(
 			}
 		}
 	}
-	var listing by remember { mutableStateOf<RequestList?>(null) }
-	var error by remember { mutableStateOf<String?>(null) }
-	var updated by remember { mutableStateOf<String?>(null) }
-	LaunchedEffect(Unit) {
+	var listing by remember(origin) { mutableStateOf<RequestList?>(null) }
+	var error by remember(origin) { mutableStateOf<String?>(null) }
+	var updated by remember(origin) { mutableStateOf<String?>(null) }
+	LaunchedEffect(origin) {
 		try {
 			listing = client.items(query, origin)
 			updated = LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH))
@@ -269,7 +276,9 @@ private fun RequestGrid(
 	val cards = listing?.items.orEmpty()
 	val all = if (activity) cards.map(updates::activityCard) else cards
 	val filterFocus = remember { FocusRequester() }
-	val visible = if (activity) all.filter { category.matches(updates.resolve(it).status) } else all
+	// Only older plugins need a client-side fallback. Seerr can mark an individual
+	// request complete even when other seasons of the same series are still missing.
+	val visible = if (activity && !client.libraryTools) all.filter { category.matches(updates.resolve(it).status) } else all
 	val pending = origin.pending
 	val limited = listing?.limited == true
 	Row(
@@ -277,7 +286,7 @@ private fun RequestGrid(
 		verticalAlignment = Alignment.CenterVertically,
 	) {
 		val heading = when {
-			activity -> "Request updates"
+			activity -> if (client.libraryTools) "Request updates" else "Request updates on this page"
 			query != null -> "Results for “$query”"
 			limited -> if (pending) "Pending in the latest 50" else "Latest 50 requests"
 			else -> if (pending) "Awaiting approval" else "Request history"
@@ -303,9 +312,13 @@ private fun RequestGrid(
 	if (activity) {
 		Row(Modifier.padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
 			ActivityFilter.entries.forEach { entry ->
-				val count = all.count { entry.matches(updates.resolve(it).status) }
+				val count = when {
+					!client.libraryTools -> all.count { entry.matches(updates.resolve(it).status) }
+					entry == category -> listing?.total
+					else -> null
+				}
 				val trigger = if (entry == category) Modifier.focusRequester(filterFocus) else Modifier
-				DiscoverAction("${entry.label}  $count", trigger.focusProperties {
+				DiscoverAction(if (count == null) entry.label else "${entry.label}  $count", trigger.focusProperties {
 					up = tab
 					if (entry == ActivityFilter.All) left = menu
 				}, active = entry == category) { onCategory(entry) }
@@ -316,7 +329,9 @@ private fun RequestGrid(
 		error != null -> error
 		listing == null -> if (query != null) "Searching…" else "Loading requests…"
 		visible.isNotEmpty() -> null
+		activity && origin.page > 1 -> "No more updates. Go back to the previous page."
 		activity && category == ActivityFilter.All -> "No request updates yet."
+		activity && client.libraryTools -> "No ${category.label.lowercase(Locale.ENGLISH)} requests."
 		activity -> "No ${category.label.lowercase(Locale.ENGLISH)} requests on this page."
 		query != null -> "No matching movies or TV shows. Try another title."
 		origin.page > 1 -> "No more requests. Go back to the previous page."
@@ -329,7 +344,8 @@ private fun RequestGrid(
 	} else if (message != null) Text(message, Modifier.padding(top = 8.dp), color = CinemaMuted, fontSize = 15.sp)
 	else key(category) {
 		RequestPosterGrid(visible, if (activity) filterFocus else tab, menu, caption = { item ->
-			etaLabel(updates.resolve(item).etaSeconds) ?: if (activity) item.profileName ?: item.metadata else item.metadata
+			val badge = updates.resolve(item)
+			badge.stateLabel ?: etaLabel(badge.etaSeconds) ?: if (activity) item.profileName ?: item.metadata else item.metadata
 		}, onSelect = onSelect)
 	}
 }

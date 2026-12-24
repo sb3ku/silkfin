@@ -17,6 +17,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
@@ -28,6 +29,8 @@ import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -54,8 +57,12 @@ internal fun BaseItemDto.isPreviewFor(movie: BaseItemDto): Boolean =
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
-internal fun CinemaTrailer(movie: BaseItemDto, modifier: Modifier) {
-	if (movie.localTrailerCount == 0 || !LocalWindowInfo.current.isWindowFocused) return
+internal fun CinemaTrailer(movie: BaseItemDto, modifier: Modifier, onComplete: (() -> Unit)? = null) {
+	// Playback before a feature is explicit and audible. Decorative previews
+	// stay muted, obey preview settings, and stop whenever the window loses focus.
+	val feature = onComplete != null
+	val complete by rememberUpdatedState(onComplete)
+	if (!feature && (movie.localTrailerCount == 0 || !LocalWindowInfo.current.isWindowFocused)) return
 	val owner = LocalLifecycleOwner.current
 	val context = LocalContext.current
 	val preferences = koinInject<UserPreferences>()
@@ -66,15 +73,17 @@ internal fun CinemaTrailer(movie: BaseItemDto, modifier: Modifier) {
 	var visible by remember { mutableStateOf(false) }
 	var aspect by remember { mutableFloatStateOf(16f / 9f) }
 	val opacity = animateFloatAsState(if (visible) 1f else 0f, tween(480), label = "Trailer fade")
-	LaunchedEffect(owner, movie.id) {
+	LaunchedEffect(owner, movie.id, feature) {
 		owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-			if (SilkfinPrefs.reduceMotion(context) || !SilkfinPrefs.store(context).getBoolean("trailer_previews", false) ||
-				preferences[UserPreferences.backdropBehavior] != BackdropBehavior.BACKDROP_WITHOUT_BLUR) return@repeatOnLifecycle
-			delay(5_000)
-			val server = api.baseUrl?.trimEnd('/') ?: return@repeatOnLifecycle
-			val token = api.accessToken ?: return@repeatOnLifecycle
+			if (!feature) {
+				if (SilkfinPrefs.reduceMotion(context) || !SilkfinPrefs.store(context).getBoolean("trailer_previews", false) ||
+					preferences[UserPreferences.backdropBehavior] != BackdropBehavior.BACKDROP_WITHOUT_BLUR) return@repeatOnLifecycle
+				delay(5_000)
+			}
 			try {
-				val source = withTimeoutOrNull(8_000) {
+				val server = api.baseUrl?.trimEnd('/') ?: return@repeatOnLifecycle
+				val token = api.accessToken ?: return@repeatOnLifecycle
+				val source = withTimeoutOrNull(if (feature) 3_000L else 8_000L) {
 					withContext(Dispatchers.IO) {
 						val base = URI(server)
 						if (base.scheme !in listOf("https", "http") || base.host == null || base.userInfo != null ||
@@ -97,27 +106,39 @@ internal fun CinemaTrailer(movie: BaseItemDto, modifier: Modifier) {
 				val preview = ExoPlayer.Builder(context).build()
 				try {
 					val ended = CompletableDeferred<Unit>()
+					val started = CompletableDeferred<Unit>()
+					ended.invokeOnCompletion { started.complete(Unit) }
 					preview.addListener(object : Player.Listener {
 						override fun onVideoSizeChanged(videoSize: VideoSize) {
 							if (videoSize.width > 0 && videoSize.height > 0)
 								aspect = videoSize.width * videoSize.pixelWidthHeightRatio / videoSize.height
 						}
-						override fun onRenderedFirstFrame() { if (!ended.isCompleted) visible = true }
+						override fun onRenderedFirstFrame() {
+							started.complete(Unit)
+							if (!ended.isCompleted) visible = true
+						}
 						override fun onPlayerError(error: PlaybackException) { ended.complete(Unit) }
 						override fun onPlaybackStateChanged(state: Int) { if (state == Player.STATE_ENDED) ended.complete(Unit) }
 					})
-					preview.volume = 0f
+					if (feature) preview.setAudioAttributes(AudioAttributes.DEFAULT, true)
+					else preview.volume = 0f
 					preview.trackSelectionParameters = preview.trackSelectionParameters.buildUpon()
-						.setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
+						.setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, !feature)
 						.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
 					player = preview
 					preview.setMediaSource(source)
 					preview.prepare()
 					preview.play()
-					withTimeoutOrNull(22_000) { ended.await() }
+					if (feature) {
+						if (withTimeoutOrNull(4_000) { started.await() } != null) {
+							withTimeoutOrNull(240_000) { ended.await() }
+						}
+					} else withTimeoutOrNull(22_000) { ended.await() }
 					ended.complete(Unit)
-					visible = false
-					delay(500)
+					if (visible) {
+						visible = false
+						delay(500)
+					}
 				} finally {
 					visible = false
 					player = null
@@ -126,7 +147,9 @@ internal fun CinemaTrailer(movie: BaseItemDto, modifier: Modifier) {
 			} catch (cancelled: CancellationException) {
 				throw cancelled
 			} catch (_: Exception) {
-				// Unavailable or unsupported trailers leave the ordinary artwork in place.
+				// Missing trailers never block the feature.
+			} finally {
+				if (currentCoroutineContext().isActive) complete?.invoke()
 			}
 		}
 	}
@@ -144,8 +167,8 @@ internal fun CinemaTrailer(movie: BaseItemDto, modifier: Modifier) {
 				modifier = Modifier.fillMaxSize().graphicsLayer {
 					alpha = opacity.value
 					val ratio = aspect / (16f / 9f)
-					scaleX = maxOf(1f, ratio)
-					scaleY = maxOf(1f, 1f / ratio)
+					scaleX = if (feature) minOf(1f, ratio) else maxOf(1f, ratio)
+					scaleY = if (feature) minOf(1f, 1f / ratio) else maxOf(1f, 1f / ratio)
 				},
 			)
 		}

@@ -16,16 +16,16 @@ Built on [Jellyfin for Android TV 0.20.2](https://github.com/jellyfin/jellyfin-a
 
 [Explore the gallery and installation guide](https://sb3ku.github.io/silkfin/) · [Release history](CHANGES.md)
 
-## New in 2.0.0
+## New in 2.1.0
 
-1. **Find your place in a collection.** Open a film’s Timeline to see the series in release order, what you’ve finished and what to play next. The charcoal and ivory interface picks up subtle tones from the artwork.
-2. **Make Home yours.** Pin, hide and reorder rows for each profile. Hold OK on Continue Watching to restart, mark watched or hide a title on this TV without losing your position. Try New Episodes, Rediscover or Surprise Me by genre and runtime.
-3. **Catch a missed line.** Choose **More → What did they say?** to replay ten seconds with temporary captions when a compatible track is available. Adjust subtitle timing, set a sleep timer and inspect video delivery, bitrate and buffer. Up Next checks for episode gaps before autoplay.
-4. **Follow requests.** With the [optional Seerr companion](companion/), filter by decade, runtime and language. Browse provider highlights, check **My seasons** for missing and upcoming seasons, and open **Activity** for progress and time estimates when available.
-5. **Share the TV.** Choose a profile picture, hide unwatched episode previews and set a six-digit TV PIN for sensitive actions. Kids mode locks Silkfin to an existing restricted Jellyfin user. Jellyfin controls which media that user can access.
-6. **Keep browsing smoothly.** Silkfin loads nearby artwork ahead of time and remembers the selected Home card by title ID. Under **Settings → Silkfin**, turn on Reduce motion or switch off adaptive colors.
+1. **Find a film for tonight.** Choose a mood and a runtime in Tonight’s Pick. Home uses recent viewing and your ratings. Pin films to the full-screen banner, choose its source or let it rotate.
+2. **Follow a story.** See viewing dates, episode gaps and upcoming premieres. Browse available and missing films together with the companion. Story order appears for recognized Middle-earth and Star Wars films or collections with complete, unique `Story order: N` tags.
+3. **Pick up where you left off.** New profiles rewind five seconds on resume. Silkfin remembers audio mixes per series, updates playback info live and offers automatic night sound from 22:00 to 07:00. A credits prompt can preview the next consecutive episode.
+4. **Track requests.** The [optional Seerr companion](companion/) adds full-history filters, a library calendar, transfer details and a Ready to watch row. Speed is estimated from remaining bytes and time. Episode gaps open a whole-season review.
+5. **Make a profile yours.** Use My library for viewing history, custom lists, ratings and hidden suggestions. Choose an accent and spacing, then reorder or hide sidebar items.
+6. **Browse with fewer interruptions.** Home rechecks recent feature IDs and loads the first backdrop before other artwork. Charcoal panels, focus transitions and optional ambient artwork keep the controls readable.
 
-**First time sharing a TV?** In **Settings → Silkfin**, create a PIN before handing over the remote. It protects requests, deletion controls and login settings. For Kids mode, use a separate Jellyfin account with parental or library restrictions, no administrator access and no deletion rights. Enter the PIN again to exit. Your server enforces library access. Other TV apps and system search have their own settings.
+**Cinema Mode** is off by default. In **Settings → Silkfin → Cinema Mode & sound**, enable a short introduction with title artwork and format badges. Add a local trailer if you like. Press OK to skip or Back to cancel. Resumes go straight to playback. On fresh movie starts the introduction replaces server pre-rolls.
 
 ## What changes from the stock app?
 

@@ -4,6 +4,7 @@ import androidx.compose.animation.core.*
 import androidx.compose.foundation.Image
 import androidx.compose.ui.platform.LocalContext
 import org.jellyfin.androidtv.ui.settings.SilkfinPrefs
+import org.jellyfin.androidtv.ui.settings.spacing
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.CornerRadius
@@ -120,7 +121,8 @@ internal fun CinemaShelfCard(item: BaseItemDto, focused: Boolean, landscape: Boo
 	val remaining = cinemaShelfCaption(null, item.runTimeTicks, progress)
 	val showLogo = still?.type == ImageType.BACKDROP || (landscape && episode && still?.type == ImageType.PRIMARY)
 	val posterFallback = landscape && !episode && still?.type == ImageType.PRIMARY
-	val width = if (landscape) 199.5.dp else 126.dp
+	val factor = when (context.spacing()) { 1 -> .88f; 2 -> 1.07f; else -> 1f }
+	val width = (if (landscape) 199.5.dp else 126.dp) * factor
 	val shape = RoundedCornerShape(if (landscape) 9.dp else 8.dp)
 	val image = rememberAsyncImagePainter(still?.getUrl(api, maxWidth = if (landscape) 780 else 510), loader)
 	val imageState by image.state.collectAsState()
@@ -141,7 +143,7 @@ internal fun CinemaShelfCard(item: BaseItemDto, focused: Boolean, landscape: Boo
 			shape = shape,
 			modifier = Modifier
 				.fillMaxWidth()
-				.height(if (landscape) 112.5.dp else 189.dp)
+				.height((if (landscape) 112.5.dp else 189.dp) * factor)
 				.drawBehind {
 					if (lift.value > 0f) {
 						for (i in 1..5) {

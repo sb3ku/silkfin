@@ -30,6 +30,7 @@ import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.koin.android.ext.android.inject
+import org.jellyfin.androidtv.ui.home.personalActions
 
 /** Never expose the Jellyfin delete operation as a fallback for a movie. */
 internal fun BaseItemDto.deletionScope() = if (canDelete != true || name.isNullOrBlank()) null else when (type) {
@@ -127,6 +128,9 @@ internal fun FullDetailsFragment.showCinemaMenu(anchor: View, media: BaseItemDto
 		if (mPrevItemId != null) mPrevButton?.let { action(R.string.lbl_previous_episode, R.drawable.ic_previous_episode) { it.performClick() } }
 	}
 	heading(R.string.detail_manage)
+	if (media.type == BaseItemKind.MOVIE || media.type == BaseItemKind.SERIES) {
+		action(R.string.detail_manage, R.drawable.wave_star) { personalActions(media) }.text = "Lists & rating"
+	}
 	goToSeriesButton?.let { action(R.string.lbl_goto_series, R.drawable.btr_nav_series) { it.performClick() } }
 	mWatchedToggleButton?.let {
 		val label = if (it.isActivated) R.string.movie_mark_unwatched else R.string.mark_watched

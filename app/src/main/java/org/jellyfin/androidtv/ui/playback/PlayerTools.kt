@@ -116,8 +116,12 @@ internal fun PlaybackController.watchSleepTimer(timer: SleepTimer) {
 	}
 }
 
+internal fun PlaybackController.infoMenu() = PlaybackMenu(
+	"Playback info", playbackStats(), "Live  ·  Refreshes every second", refresh = { playbackStats() },
+)
+
 @OptIn(UnstableApi::class)
-internal fun PlaybackController.infoMenu(): PlaybackMenu {
+private fun PlaybackController.playbackStats(): List<PlaybackChoice> {
 	val source = currentStreamInfo
 	val video = source?.mediaSource?.mediaStreams?.firstOrNull { it.type == MediaStreamType.VIDEO }
 	val player = mVideoManager?.mExoPlayer
@@ -135,13 +139,19 @@ internal fun PlaybackController.infoMenu(): PlaybackMenu {
 	val sourceRate = formatMbps(source?.mediaSource?.bitrate) ?: formatMbps(video?.bitRate)
 	val range = cinemaRange(video?.videoRangeType) ?: video?.videoRangeType?.name
 	val ahead = player?.totalBufferedDuration?.let { String.format(Locale.ENGLISH, "%.1f seconds ahead", it / 1000.0) }
-	return PlaybackMenu("Playback info", listOf(
+	val frames = player?.videoDecoderCounters?.let { "${it.renderedOutputBufferCount} shown   ·   ${it.droppedBufferCount} dropped" }
+	val audio = player?.audioFormat
+	val sound = listOfNotNull(audio?.sampleMimeType?.substringAfter('/')?.uppercase(Locale.ROOT),
+		audio?.channelCount?.takeIf { it > 0 }?.let { "$it channels" }).joinToString("   ·   ")
+	return listOf(
 		PlaybackChoice("Delivery", method),
 		PlaybackChoice("Picture", listOfNotNull(dimensions, codec).joinToString("  ·  ").ifBlank { "Unknown" }),
 		PlaybackChoice("Source range", range ?: "Unknown"),
 		PlaybackChoice(if (bitrate == null) "Source bitrate" else "Video bitrate", bitrate ?: sourceRate ?: "Unknown"),
 		PlaybackChoice("Buffer", ahead ?: "Unknown"),
-	), "Snapshot when you opened the menu")
+		PlaybackChoice("Frames", frames ?: "Unknown"),
+		PlaybackChoice("Audio", sound.ifBlank { "Unknown" }),
+	)
 }
 
 internal fun episodeGap(current: BaseItemDto?, next: BaseItemDto?): String? {

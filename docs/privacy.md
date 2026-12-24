@@ -10,7 +10,7 @@ Your server receives library queries, searches, playback activity, device inform
 
 ## What stays on the TV
 
-Silkfin uses the library and watch history it retrieves from your server to rank suggested titles on the TV. It can cache artwork and store local settings. When Android TV recommendations or system search are enabled, titles and artwork can appear outside the app. Consider other viewers if you share the TV.
+Silkfin uses the library and watch history it retrieves from your server to rank suggested titles on the TV. It can cache artwork and store local settings. The TV stores custom lists, ratings, dismissed titles, pinned items, sidebar choices, selected audio mixes and recent featured IDs per profile. Your ratings stay on the TV. Home rechecks featured IDs with Jellyfin and may preload the next backdrop. When Android TV recommendations or system search are enabled, titles and artwork can appear outside the app. Consider other viewers if you share the TV.
 
 Home layout, hidden Continue Watching entries, chosen avatars, spoiler settings and motion preferences are local to the TV. Hiding a title keeps the server’s playback position. Marking it watched updates Jellyfin.
 
@@ -27,6 +27,8 @@ Under **Settings → Crash reporting**, switch off **Include logs** to limit the
 Voice search uses your device’s configured speech service. Opening a trailer, browser link or external video player shares the requested address or playback information with the selected app. Its own terms apply.
 
 When signed in as an administrator, Silkfin can check the selected server for the optional [Seerr companion](../companion/). Only the paired account and device can use the integration. The server sends Seerr the search terms, catalog filters, title identifiers for ratings, and request details needed for those actions. Opening a movie or series page can trigger a Seerr lookup for a TMDB score. Seerr can query its configured services. The TV can download artwork from image.tmdb.org, which receives the image path and connection information. Service keys stay on your server. Other viewers using your signed-in TV can see request history. Setting a TV PIN protects new requests and management actions. My seasons sends matching series identifiers through the companion to check availability. Activity can refresh request state, progress and remaining time while open.
+
+The optional library calendar, episode gaps and collection guide can fetch series, season and movie details by TMDB ID through your companion and Seerr. The Ready to watch row matches completed requests with recent library additions.
 
 Silkfin keeps My List, per-series track preferences and an availability snapshot on the TV. While Home is open it can refresh the latest 50 requests to announce newly available titles. The snapshot contains request identifiers associated with the profile. The normal Jellyfin library works without Seerr. Muted trailer previews are off by default. When enabled they stream local trailers from your Jellyfin server.
 

@@ -1,10 +1,9 @@
 package org.jellyfin.androidtv.ui.home
 
-import androidx.compose.foundation.background
+import org.jellyfin.androidtv.ui.base.silkPanel
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -24,6 +23,7 @@ import org.koin.compose.koinInject
 
 internal const val HOME_LAYOUT = "homeLayout"
 internal const val NEW_EPISODES = "New Episodes"
+internal const val READY_TO_WATCH = "Ready to watch"
 internal const val REDISCOVER = "Rediscover"
 internal const val CONTINUE = "Continue Watching"
 internal const val BECAUSE = "Because You Watched"
@@ -40,7 +40,7 @@ internal val HomeSectionType.shelf: String? get() = when (this) {
 
 internal fun homeSections(active: List<HomeSectionType>) = active.mapNotNull { it.shelf }.distinct()
 	.ifEmpty { listOf("Recently Added") } + listOf(
-	"Tonight’s Picks", BECAUSE, NEW_EPISODES, "Recently Released", REDISCOVER,
+	READY_TO_WATCH, "Tonight’s Picks", BECAUSE, NEW_EPISODES, "Recently Released", REDISCOVER,
 	"90-Minute Movies", "Critically Acclaimed", "Hidden Gems", "Weekend Picks",
 )
 
@@ -91,7 +91,7 @@ internal fun HomeDialog(title: String, onDismiss: () -> Unit, content: @Composab
 	DialogBase(true, onDismiss) {
 		Column(
 			Modifier.width(620.dp).heightIn(max = 438.dp)
-				.background(Color(0xFF17181B), RoundedCornerShape(18.dp)).padding(24.dp),
+				.silkPanel().padding(24.dp),
 			verticalArrangement = Arrangement.spacedBy(14.dp),
 		) {
 			Text(title, color = CinemaIvory, fontWeight = FontWeight.SemiBold, fontSize = 24.sp, maxLines = 1)

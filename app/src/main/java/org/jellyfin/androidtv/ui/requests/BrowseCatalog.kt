@@ -77,6 +77,9 @@ internal fun BrowseCatalog(client: RequestsClient, calendar: Boolean, upcoming: 
 	var year by rememberSaveable { mutableIntStateOf(0) }
 	var rating by rememberSaveable { mutableIntStateOf(0) }
 	var offset by rememberSaveable { mutableIntStateOf(-1) }
+	var personal by rememberSaveable { mutableStateOf(false) }
+	val library = calendar && client.libraryTools && personal
+	val libraryFocus = remember { FocusRequester() }
 	val coming = calendar && offset < 0 && !tv
 	var chooser by remember { mutableStateOf<Choice?>(null) }
 	val duration = runtimes.getValue(runtime)
@@ -104,15 +107,18 @@ internal fun BrowseCatalog(client: RequestsClient, calendar: Boolean, upcoming: 
 	Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
 		val above = if (streaming) selectedProvider else tab
 		val chip = Modifier.focusProperties { up = above }
-		DiscoverAction(if (tv) "TV Shows" else "Movies", Modifier.focusRequester(first).focusProperties { left = menu; up = above }, active = true) {
-			tv = !tv
+		DiscoverAction(if (tv) "TV Shows" else "Movies", Modifier.focusRequester(first).focusProperties { left = menu; up = above }, active = !library) {
+			if (library) personal = false else tv = !tv
 			genre = 0
 		}
 		if (calendar) {
 			DiscoverAction(if (coming) "Coming soon" else requireNotNull(filter.month).format(monthLabel), chip, dropdown = true) {
 				val months = (0..11).associate { it.toString() to today.plusMonths(it.toLong()).format(monthLabel) }
 				chooser = Choice("Release month", if (tv) months else mapOf("-1" to "Coming soon") + months,
-					if (coming) "-1" else offset.coerceAtLeast(0).toString()) { offset = it.toInt() }
+					if (coming) "-1" else offset.coerceAtLeast(0).toString()) { offset = it.toInt(); personal = false }
+			}
+			if (client.libraryTools) DiscoverAction("Coming to your library", chip.focusRequester(libraryFocus), active = library) {
+				personal = !personal
 			}
 		} else {
 			fun pick(name: String, current: Int, options: Map<Int, String>, set: (Int) -> Unit) {
@@ -180,6 +186,10 @@ internal fun BrowseCatalog(client: RequestsClient, calendar: Boolean, upcoming: 
 		}
 	}
 	Spacer(Modifier.height(12.dp))
+	if (library) {
+		LibraryCalendar(client, libraryFocus, menu, select)
+		return
+	}
 	key(filter, coming) {
 		var page by remember { mutableIntStateOf(1) }
 		var result by remember { mutableStateOf<DiscoveryShelf?>(null) }

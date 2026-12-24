@@ -121,7 +121,10 @@ fun NextUpScreen(itemId: UUID) {
 	Box(Modifier.fillMaxSize().background(Color(0xff090a0d))) {
 		if (art != null) AppBackground()
 		Box(Modifier.matchParentSize().background(Brush.verticalGradient(
-			0f to Color(0x4105080a), .36f to Color(0x1405080a), 1f to Color(0xf2090a0d),
+			0f to Color(0x5605080a), .39f to Color(0x1405080a), 1f to Color(0xfc090a0d),
+		)))
+		Box(Modifier.matchParentSize().background(Brush.horizontalGradient(
+			0f to Color(0x8209080c), .68f to Color.Transparent,
 		)))
 		CinemaTitle(episode.seriesName ?: if (hidden) "Next episode" else item.title, art,
 			Modifier.overscan().size(315.dp, 80.dp))
@@ -170,7 +173,10 @@ fun NextUpOverlay(
 	).joinToString(" ") else ""
 	val remaining by remember(item.id, timeout) { derivedStateOf { countdownSeconds(timeout, countdown.value) } }
 	Row(
-		modifier.overscan().fillMaxWidth().padding(bottom = 16.dp),
+		modifier.overscan().fillMaxWidth()
+			.background(Color(0xe4151619), RoundedCornerShape(19.dp))
+			.border(.7.dp, Color(0x34ffffff), RoundedCornerShape(19.dp))
+			.padding(20.dp),
 		horizontalArrangement = Arrangement.spacedBy(26.dp),
 		verticalAlignment = Alignment.CenterVertically,
 	) {
@@ -190,7 +196,7 @@ fun NextUpOverlay(
 			val status = if (automatic && remaining > 0) "$label in ${remaining}s" else label
 			Text(listOfNotNull(status, duration.takeIf { gap == null }).joinToString("   ·   "),
 				color = if (gap == null) Color(0xffd0d0d4) else Color(0xfff0cc99),
-				fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+				fontSize = 13.sp, fontWeight = FontWeight.SemiBold, letterSpacing = .5.sp)
 			Spacer(Modifier.height(6.dp))
 			val name = item.baseItem.name?.takeIf { it.isNotBlank() } ?: item.title
 			val headline = when {

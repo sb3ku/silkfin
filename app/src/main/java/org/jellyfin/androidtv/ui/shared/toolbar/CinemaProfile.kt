@@ -1,7 +1,6 @@
 package org.jellyfin.androidtv.ui.shared.toolbar
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import org.jellyfin.androidtv.ui.base.silkPanel
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
@@ -39,13 +38,11 @@ internal fun CinemaProfile(
 	var failed by remember { mutableStateOf(false) }
 	val guard = org.jellyfin.androidtv.ui.settings.rememberAdminGuard()
 	val initial = remember { FocusRequester() }
-	val panel = RoundedCornerShape(20.dp)
 	Dialog(onDismissRequest = {
 		if (picking) picking = false else if (confirm) { confirm = false; failed = false } else onClose()
 	}) {
 		Column(
-			Modifier.width(322.dp).background(Color(0xFF17181B), panel)
-				.border(0.75.dp, Color(0x24FFFFFF), panel).padding(22.dp),
+			Modifier.width(322.dp).silkPanel().padding(22.dp),
 			verticalArrangement = Arrangement.spacedBy(6.dp),
 		) {
 			if (!confirm && !picking) ProfileAvatar(avatar, name, image, Modifier.size(42.dp))

@@ -93,11 +93,13 @@ fun FullDetailsFragment.installSeriesOverview(
 	}
 }
 
-class EpisodePresenter : DetailCardPresenter<BaseItemDto>() {
-	override fun bind(item: Any?) = (item as? BaseRowItem)?.baseItem
+class EpisodePresenter : DetailCardPresenter<Any>() {
+	override fun bind(item: Any?) = if (item is EpisodeNotice) item else (item as? BaseRowItem)?.baseItem
 
 	@Composable
-	override fun Card(item: BaseItemDto, focused: Boolean) {
+	override fun Card(item: Any, focused: Boolean) {
+		if (item is EpisodeNotice) return EpisodeNoticeCard(item, focused)
+		if (item !is BaseItemDto) return
 		val hidden = org.jellyfin.androidtv.ui.settings.SilkfinPrefs.hideEpisode(androidx.compose.ui.platform.LocalContext.current, item)
 		val still = if (hidden) null else item.itemImages[ImageType.PRIMARY] ?: item.cinemaCardImage(true)
 		val image = rememberAsyncImagePainter(still?.getUrl(koinInject<ApiClient>(), maxWidth = 720), koinInject<ImageLoader>())

@@ -3,6 +3,8 @@ package org.jellyfin.androidtv.ui.shared.toolbar
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import org.jellyfin.androidtv.ui.settings.profileAccent
+import org.jellyfin.androidtv.ui.settings.spacing
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -63,7 +65,7 @@ internal fun navigationColors(
 ) = ButtonDefaults.colors(
 	containerColor = background,
 	contentColor = foreground,
-	focusedContainerColor = Color(0xFFF9F8F3),
+	focusedContainerColor = androidx.compose.ui.platform.LocalContext.current.profileAccent(),
 	focusedContentColor = Color(0xFF141519),
 )
 
@@ -80,6 +82,8 @@ internal fun CinemaNavigation(
 	entries: @Composable (Float) -> Unit,
 ) {
 	val open = drawer != CinemaDrawer.Closed
+	val density = androidx.compose.ui.platform.LocalContext.current.spacing()
+	val accent = androidx.compose.ui.platform.LocalContext.current.profileAccent()
 	val reduced = org.jellyfin.androidtv.ui.settings.SilkfinPrefs.reduceMotion(androidx.compose.ui.platform.LocalContext.current)
 	val tint = org.jellyfin.androidtv.ui.home.LocalHomeTint.current.value
 	val reveal by animateFloatAsState(
@@ -111,7 +115,7 @@ internal fun CinemaNavigation(
 			}
 			Column(
 				Modifier.weight(1f).padding(top = lerp(1.dp, 7.dp, reveal)).verticalScroll(rememberScrollState()),
-				verticalArrangement = Arrangement.spacedBy(lerp(10.dp, 3.5.dp, reveal), Alignment.CenterVertically),
+				verticalArrangement = Arrangement.spacedBy(lerp(listOf(6.dp, 2.dp, 10.dp)[density], listOf(1.5.dp, 0.dp, 4.dp)[density], reveal), Alignment.CenterVertically),
 			) {
 				CompositionLocalProvider(LocalMenuMarker provides locate) { entries(reveal) }
 			}
@@ -124,7 +128,7 @@ internal fun CinemaNavigation(
 			Box(Modifier.graphicsLayer {
 				translationY = center.value - size.height / 2f
 				alpha = reveal
-			}.width(2.5.dp).height(19.dp).background(Color(0xFFF9F8F3), CircleShape))
+			}.width(2.5.dp).height(19.dp).background(accent, CircleShape))
 		}
 	}
 }

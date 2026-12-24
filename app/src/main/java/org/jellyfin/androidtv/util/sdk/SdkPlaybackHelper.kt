@@ -1,3 +1,4 @@
+// Modified for Silkfin on 2026-12-24. See CHANGES.md.
 package org.jellyfin.androidtv.util.sdk
 
 import android.content.Context
@@ -13,6 +14,7 @@ import org.jellyfin.androidtv.data.repository.ItemRepository
 import org.jellyfin.androidtv.preference.UserPreferences
 import org.jellyfin.androidtv.ui.playback.PlaybackControllerContainer
 import org.jellyfin.androidtv.ui.playback.PlaybackLauncher
+import org.jellyfin.androidtv.ui.settings.SilkfinPrefs
 import org.jellyfin.androidtv.util.PlaybackHelper
 import org.jellyfin.androidtv.util.apiclient.Response
 import org.jellyfin.sdk.api.client.ApiClient
@@ -51,7 +53,7 @@ class SdkPlaybackHelper(
 	) {
 		getScope(context).launch {
 			runCatching {
-				val items = getItems(mainItem, allowIntros, shuffle)
+				val items = getItems(mainItem, allowIntros && useServerIntros(context, mainItem), shuffle)
 				if (items.isEmpty() && !mainItem.mediaSources.isNullOrEmpty()) listOf(mainItem)
 				else items
 			}.fold(
@@ -65,6 +67,9 @@ class SdkPlaybackHelper(
 			)
 		}
 	}
+
+	private fun useServerIntros(context: Context, item: BaseItemDto) =
+		item.type != BaseItemKind.MOVIE || !SilkfinPrefs.store(context).getBoolean("cinema_mode", false)
 
 	private suspend fun getItems(
 		mainItem: BaseItemDto,
@@ -269,10 +274,11 @@ class SdkPlaybackHelper(
 				response
 			}
 
-			val pos = item.userData?.playbackPositionTicks?.ticks?.minus(resumeSubtractDuration) ?: Duration.ZERO
+			val saved = item.userData?.playbackPositionTicks?.ticks ?: Duration.ZERO
+			val pos = (saved - resumeSubtractDuration).coerceAtLeast(Duration.ZERO)
 
-			val allowIntros = pos == Duration.ZERO && item.type == BaseItemKind.MOVIE
-			val items = getItems(item, allowIntros, shuffle)
+			val allowIntros = saved == Duration.ZERO && item.type == BaseItemKind.MOVIE
+			val items = getItems(item, allowIntros && useServerIntros(context, item), shuffle)
 
 			playbackLauncher.launch(
 				context,
@@ -299,9 +305,9 @@ class SdkPlaybackHelper(
 				response.items
 			}
 
-			val pos = position?.ticks ?: items[0].userData?.playbackPositionTicks?.ticks?.minus(
-				resumeSubtractDuration
-			) ?: Duration.ZERO
+			val current = items.getOrNull(index ?: 0) ?: return@launch
+			val saved = current.userData?.playbackPositionTicks?.ticks ?: Duration.ZERO
+			val pos = position?.ticks ?: (saved - resumeSubtractDuration).coerceAtLeast(Duration.ZERO)
 
 			playbackLauncher.launch(
 				context,

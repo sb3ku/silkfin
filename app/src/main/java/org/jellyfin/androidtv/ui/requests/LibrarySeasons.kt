@@ -45,6 +45,32 @@ private enum class SeasonView(val label: String) {
 
 private val premiereDate = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.ENGLISH)
 
+private data class PremierePage(val titles: List<RequestTitle>, val skipped: Int, val hasMore: Boolean)
+
+private suspend fun RequestsClient.seasonPage(page: Int): PremierePage {
+	// Only check series on the requested page. At most two simultaneous Seerr calls.
+	val shows = librarySeries(page)
+	val batch = shows.take(SeasonPageSize)
+	val previews = batch.chunked(2).flatMap { pair ->
+		coroutineScope {
+			pair.map { show ->
+				async {
+					val id = show.providerIds?.entries?.firstOrNull { it.key.equals("Tmdb", true) }
+						?.value?.toIntOrNull() ?: return@async null
+					try {
+						seasonPreview(id, show.productionYear ?: return@async null)
+					} catch (cancelled: CancellationException) {
+						throw cancelled
+					} catch (_: Exception) {
+						null
+					}
+				}
+			}.awaitAll().filterNotNull()
+		}
+	}
+	return PremierePage(previews.distinctBy { it.key }, batch.size - previews.size, shows.size > SeasonPageSize)
+}
+
 @Composable
 internal fun LibrarySeasons(
 	client: RequestsClient, tab: FocusRequester, menu: FocusRequester, select: (RequestTitle) -> Unit,
@@ -59,29 +85,10 @@ internal fun LibrarySeasons(
 	var failed by remember(page, attempt) { mutableStateOf(false) }
 	LaunchedEffect(page, attempt) {
 		try {
-			// Only check series on the requested page. At most two simultaneous Seerr calls.
-			val shows = client.librarySeries(page)
-			val batch = shows.take(SeasonPageSize)
-			val previews = batch.chunked(2).flatMap { pair ->
-				coroutineScope {
-					pair.map { show ->
-						async {
-							val id = show.providerIds?.entries?.firstOrNull { it.key.equals("Tmdb", true) }
-								?.value?.toIntOrNull() ?: return@async null
-							try {
-								client.seasonPreview(id, show.productionYear ?: return@async null)
-							} catch (cancelled: CancellationException) {
-								throw cancelled
-							} catch (_: Exception) {
-								null
-							}
-						}
-					}.awaitAll().filterNotNull()
-				}
-			}
-			skipped = batch.size - previews.size
-			next = shows.size > SeasonPageSize
-			rows = previews.distinctBy { it.key }
+			val result = client.seasonPage(page)
+			skipped = result.skipped
+			next = result.hasMore
+			rows = result.titles
 		} catch (cancelled: CancellationException) {
 			throw cancelled
 		} catch (_: Exception) {
@@ -127,4 +134,98 @@ internal fun LibrarySeasons(
 			}
 		}, onSelect = select)
 	}
+}
+
+private fun RequestTitle.premiereDay(): LocalDate? =
+	if (isSeries) upcomingSeasons.firstOrNull()?.airDate else releaseDate
+
+// Dated titles first, then active requests with no future release date. Keep the
+// request's identity for management and never infer a delivery date from a premiere.
+internal fun libraryCalendar(requests: List<RequestTitle>, shows: List<RequestTitle>, today: LocalDate): List<RequestTitle> {
+	val waiting = requests.filter { it.id != null && it.status in setOf("Pending", "Processing", "Partial") }
+		.distinctBy { it.id }
+	val premieres = shows.filter { it.isSeries && it.id == null && it.upcomingSeasons.isNotEmpty() }
+	return (waiting + premieres).distinctBy { it.key to it.premiereDay() }
+		.sortedBy { it.premiereDay()?.takeUnless { date -> date.isBefore(today) } ?: LocalDate.MAX }
+}
+
+private fun RequestTitle.calendarCaption(today: LocalDate): String {
+	val premiere = upcomingSeasons.firstOrNull()
+	val date = premiereDay()?.takeUnless { it.isBefore(today) }
+	if (date != null) return (if (premiere != null) "S${premiere.number}  ·  " else "") + date.format(premiereDate)
+	if (status == "Pending") return "Awaiting approval"
+	return RequestProgress().resolve(this).stateLabel ?: etaLabel(etaSeconds) ?: "Awaiting arrival"
+}
+
+@Composable
+internal fun LibraryCalendar(
+	client: RequestsClient, tab: FocusRequester, menu: FocusRequester, select: (RequestTitle) -> Unit,
+) {
+	val today = remember { LocalDate.now() }
+	var requestPage by remember { mutableIntStateOf(1) }
+	var seriesPage by remember { mutableIntStateOf(1) }
+	var requests by remember { mutableStateOf(emptyList<RequestTitle>()) }
+	var premieres by remember { mutableStateOf(emptyList<RequestTitle>()) }
+	var moreShows by remember { mutableStateOf(false) }
+	var moreRequests by remember { mutableStateOf(false) }
+	var requestError by remember { mutableStateOf(false) }
+	var seriesError by remember { mutableStateOf(false) }
+	var checkingRequests by remember { mutableStateOf(true) }
+	var checkingShows by remember { mutableStateOf(true) }
+	var retry by remember { mutableIntStateOf(0) }
+	LaunchedEffect(requestPage, retry) {
+		checkingRequests = true
+		requestError = false
+		try {
+			val result = client.items(null, RequestPage(requestPage, filter = "unavailable"))
+			requests = requests.filterNot { it.origin.page == requestPage } + result.items
+			moreRequests = result.hasMore
+		} catch (cancelled: CancellationException) {
+			throw cancelled
+		} catch (_: Exception) {
+			requestError = true
+		} finally {
+			checkingRequests = false
+		}
+	}
+	LaunchedEffect(seriesPage, retry) {
+		checkingShows = true
+		seriesError = false
+		try {
+			val result = client.seasonPage(seriesPage)
+			premieres = (premieres + result.titles.filter { it.upcomingSeasons.isNotEmpty() }).distinctBy { it.key }
+			moreShows = result.hasMore
+			seriesError = result.skipped > 0
+		} catch (cancelled: CancellationException) {
+			throw cancelled
+		} catch (_: Exception) {
+			seriesError = true
+			moreShows = false
+		} finally {
+			checkingShows = false
+		}
+	}
+	val visible = remember(requests, premieres) { libraryCalendar(requests, premieres, today) }
+	Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+		val loading = checkingRequests || checkingShows
+		val partial = requestError || seriesError
+		val message = when {
+			loading -> "Checking open requests and season premieres…"
+			partial -> "Some requests or series could not be matched."
+			visible.isEmpty() -> "No open requests or upcoming seasons found."
+			else -> "Open requests and library series   ·   Premiere dates"
+		}
+		Text(message, Modifier.weight(1f), color = CinemaMuted, fontSize = 13.sp)
+		if (!loading && partial) DiscoverAction("Retry", Modifier) { tab.requestFocus(); retry++ }
+		if (!checkingRequests && !requestError && moreRequests) DiscoverAction("More requests", Modifier) {
+			tab.requestFocus()
+			requestPage++
+		}
+		if (!checkingShows && moreShows) DiscoverAction("More shows", Modifier) {
+			tab.requestFocus()
+			seriesPage++
+		}
+	}
+	Spacer(Modifier.height(9.dp))
+	RequestPosterGrid(visible, tab, menu, caption = { it.calendarCaption(today) }, onSelect = select)
 }

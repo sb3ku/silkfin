@@ -31,6 +31,7 @@ import org.jellyfin.androidtv.ui.presentation.cinemaCardImage
 import org.jellyfin.androidtv.util.apiclient.getUrl
 import org.jellyfin.sdk.model.api.BaseItemKind
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
@@ -40,6 +41,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.jellyfin.androidtv.auth.repository.UserRepository
 import org.jellyfin.androidtv.constant.CustomMessage
 import org.jellyfin.androidtv.constant.HomeSectionType
@@ -67,6 +69,7 @@ import org.jellyfin.androidtv.ui.presentation.CardPresenter
 import org.jellyfin.androidtv.ui.presentation.MutableObjectAdapter
 import org.jellyfin.androidtv.ui.presentation.CinemaShelfPresenter
 import org.jellyfin.androidtv.ui.presentation.SHELF_HEADER_DP
+import org.jellyfin.androidtv.ui.requests.RequestAccess
 import kotlin.math.roundToInt
 import org.jellyfin.androidtv.ui.shared.toolbar.libraryTitle
 import org.jellyfin.androidtv.util.KeyProcessor
@@ -100,6 +103,7 @@ class HomeRowsFragment : RowsSupportFragment(), AudioEventListener, View.OnKeyLi
 	private var prefetch: Job? = null
 	private var refresh: Job? = null
 	private var restoration: Job? = null
+	internal val requestAccess = MutableStateFlow(RequestAccess(checking = true))
 	internal var continuing by mutableStateOf<BaseItemDto?>(null)
 	internal var column by mutableStateOf(0)
 		private set
@@ -166,8 +170,16 @@ class HomeRowsFragment : RowsSupportFragment(), AudioEventListener, View.OnKeyLi
 			else if (genre != null || favorites) rows.addAll(helper.browseVideos(genre, favorites))
 			var deferredPicks = emptyList<String>()
 			val home = !favorites && libraryId == null && genre == null
-			val saved = if (home) SilkfinPrefs.store(requireContext()).getString(HOME_LAYOUT, null) else null
+			val profile = SilkfinPrefs.store(requireContext())
+			val saved = if (home) profile.getString(HOME_LAYOUT, null) else null
 			val layout = HomeLayout.decode(homeSections(homesections), saved)
+			suspend fun picks() = api.homePicks(layout.hidden, profile) {
+				// Reuse the session and pairing checks already made by the drawer. Other shelves
+				// stay usable even if the optional companion is slow or missing.
+				withTimeoutOrNull(4.seconds) {
+					requestAccess.first { !it.checking }.client?.completedTitles()
+				}.orEmpty()
+			}
 			if (home) {
 				val groups = mutableMapOf<String, List<HomeFragmentRow>>()
 				for (section in homesections) {
@@ -198,7 +210,7 @@ class HomeRowsFragment : RowsSupportFragment(), AudioEventListener, View.OnKeyLi
 				val visible = layout.shelves.filterNot { it in layout.hidden }
 				val deferred = visible.dropWhile { it in groups }
 				if (deferred.any { it in groups }) {
-					for (pick in api.homePicks(layout.hidden)) groups[pick.shelf] = listOf(pick)
+					for (pick in picks()) groups[pick.shelf] = listOf(pick)
 				}
 				rows.addAll(visible.flatMap { groups[it].orEmpty() })
 				if (deferred.none { it in groups }) deferredPicks = deferred
@@ -235,7 +247,7 @@ class HomeRowsFragment : RowsSupportFragment(), AudioEventListener, View.OnKeyLi
 
 			// Let the existing shelves render before asking for watch history.
 			if (deferredPicks.isNotEmpty()) {
-				val picks = api.homePicks(layout.hidden).sortedBy { deferredPicks.indexOf(it.shelf) }
+				val picks = picks().sortedBy { deferredPicks.indexOf(it.shelf) }
 				withContext(Dispatchers.Main) {
 					if (!isAdded || currentUser.id != userRepository.currentUser.value?.id) return@withContext
 					val presenter = CardPresenter()

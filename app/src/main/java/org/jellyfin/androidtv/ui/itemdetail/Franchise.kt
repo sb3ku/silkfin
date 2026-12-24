@@ -47,6 +47,10 @@ import org.jellyfin.androidtv.ui.base.button.ButtonBase
 import org.jellyfin.androidtv.ui.base.button.ButtonDefaults
 import org.jellyfin.androidtv.ui.base.dialog.DialogBase
 import org.jellyfin.androidtv.ui.navigation.Destinations
+import org.jellyfin.androidtv.ui.navigation.NavigationRepository
+import org.jellyfin.androidtv.ui.navigation.fragmentDestination
+import org.jellyfin.androidtv.ui.requests.RequestTitle
+import org.jellyfin.androidtv.ui.requests.RequestsFragment
 import org.jellyfin.androidtv.ui.presentation.cinemaCardImage
 import org.jellyfin.androidtv.ui.settings.SilkfinPrefs
 import org.jellyfin.androidtv.util.apiclient.getUrl
@@ -56,15 +60,22 @@ import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.LocationType
 import org.koin.compose.koinInject
+import java.time.LocalDate
 
-internal data class Franchise(val title: String, val releases: List<BaseItemDto>) {
+internal data class Franchise(
+	val title: String,
+	val releases: List<BaseItemDto>,
+	val missing: List<RequestTitle> = emptyList(),
+) {
 	init { require(releases.isNotEmpty()) }
 
 	val watched = releases.count { it.userData?.played == true }
-	val progress = watched.toFloat() / releases.size
+	val count = releases.size + missing.size
+	val progress = watched.toFloat() / count
+	val summary = "$watched of $count watched" + if (missing.isEmpty()) "" else "   ·   ${missing.size} outside library"
 	val next = releases.indices.firstOrNull { !releases[it].watched && releases[it].resumePosition > 0L }
 		?: releases.indexOfFirst { !it.watched }.coerceAtLeast(0)
-	val years = releases.mapNotNull { it.releaseYear }.distinct().let { years ->
+	val years = (releases.mapNotNull { it.releaseYear } + missing.mapNotNull { it.year }).sorted().let { years ->
 		listOfNotNull(years.firstOrNull(), years.lastOrNull()).distinct().joinToString(" – ")
 	}
 }
@@ -95,6 +106,15 @@ private fun Artwork(item: BaseItemDto, modifier: Modifier, width: Int) {
 }
 
 @Composable
+private fun Artwork(item: CollectionEntry, modifier: Modifier, width: Int) {
+	if (item.local != null) return Artwork(item.local, modifier, width)
+	AsyncImage(
+		model = item.remote?.backdrop ?: item.remote?.poster, imageLoader = koinInject<ImageLoader>(),
+		contentDescription = null, contentScale = ContentScale.Crop, modifier = modifier,
+	)
+}
+
+@Composable
 private fun ProgressLine(fraction: Float, modifier: Modifier) {
 	Box(modifier.height(3.dp).clip(CircleShape).background(Color(0x44FFFFFF))) {
 		Box(Modifier.fillMaxHeight().fillMaxWidth(fraction).background(CinemaIvory))
@@ -118,7 +138,7 @@ internal class FranchisePresenter : DetailCardPresenter<Franchise>() {
 				}
 				Spacer(Modifier.weight(1f))
 				Text(item.title, color = CinemaIvory, fontSize = 22.sp, fontFamily = serif, maxLines = 1, overflow = TextOverflow.Ellipsis)
-				Text(item.watched.toString() + " of " + item.releases.size + " watched", color = CinemaMuted, fontSize = 11.sp)
+				Text(item.summary, color = CinemaMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
 				Spacer(Modifier.height(9.dp))
 				ProgressLine(item.progress, Modifier.fillMaxWidth())
 			}
@@ -161,20 +181,39 @@ internal fun FullDetailsFragment.showFranchise(container: ViewGroup, franchise: 
 }
 
 @Composable
-private fun FranchiseScreen(franchise: Franchise, close: () -> Unit, open: (BaseItemDto, Boolean) -> Unit) {
-	val releases = franchise.releases
-	var selected by remember(franchise) { mutableIntStateOf(franchise.next) }
+internal fun FranchiseScreen(franchise: Franchise, close: () -> Unit, open: (BaseItemDto, Boolean) -> Unit) {
+	val navigation = koinInject<NavigationRepository>()
+	val context = LocalContext.current
+	val original = remember(franchise) { franchise.releaseOrder() }
+	val chronology = remember(franchise) { original.chronology() }
+	var byStory by remember(franchise) { mutableStateOf(false) }
+	val releases = if (byStory && chronology != null) chronology else original
+	val next = franchise.releases[franchise.next]
+	var selectedKey by remember(franchise.title) { mutableStateOf(next.id.toString()) }
+	val selected = releases.indexOfFirst { it.key == selectedKey }.coerceAtLeast(0)
 	val feature = releases[selected]
+	fun view(entry: CollectionEntry, play: Boolean) {
+		val remote = entry.remote ?: return open(requireNotNull(entry.local), play)
+		if (SilkfinPrefs.kids(context)) return
+		close()
+		navigation.navigate(fragmentDestination<RequestsFragment> {
+			putString(RequestsFragment.EXTRA_QUERY, remote.title)
+			putString(RequestsFragment.EXTRA_TYPE, "movie")
+			putInt(RequestsFragment.EXTRA_TMDB_ID, remote.tmdbId)
+		})
+	}
 	val action = remember { FocusRequester() }
 	val cards = remember(franchise) { List(releases.size) { FocusRequester() } }
 	val rail = rememberLazyListState(initialFirstVisibleItemIndex = (selected - 1).coerceAtLeast(0))
 	val reduceMotion = SilkfinPrefs.reduceMotion(LocalContext.current)
-	val playable = feature.canPlayFromCollection
+	LaunchedEffect(byStory, franchise) { rail.scrollToItem((selected - 1).coerceAtLeast(0)) }
+	val playable = feature.local?.canPlayFromCollection == true
 	val label = when {
+		feature.remote != null -> if (feature.remote.status in listOf("", "Deleted", "Failed")) "Review request" else "Request details"
 		!playable -> "View details"
-		feature.resumePosition > 0L -> "Resume"
-		feature.watched -> "Play again"
-		selected == franchise.next && franchise.watched > 0 -> "Play next"
+		(feature.local?.resumePosition ?: 0L) > 0L -> "Resume"
+		feature.local?.watched == true -> "Play again"
+		feature.local?.id == next.id && franchise.watched > 0 -> "Play next"
 		else -> "Play"
 	}
 	Box(Modifier.fillMaxSize().background(CinemaNight)) {
@@ -194,27 +233,33 @@ private fun FranchiseScreen(franchise: Franchise, close: () -> Unit, open: (Base
 					fontFamily = serif, maxLines = 1, letterSpacing = (-1).sp, overflow = TextOverflow.Ellipsis)
 				Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
 					ProgressLine(franchise.progress, Modifier.width(128.dp))
-					Text(franchise.watched.toString() + " of " + releases.size + " watched", Modifier.padding(start = 11.dp),
+					Text(franchise.summary, Modifier.padding(start = 11.dp),
 						fontSize = 12.sp, color = CinemaMuted, fontWeight = FontWeight.SemiBold)
 				}
-				Spacer(Modifier.height(31.dp))
-				Text(feature.name.orEmpty(), Modifier.width(465.dp), fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
+				Spacer(Modifier.height(20.dp))
+				Text(feature.title, Modifier.width(465.dp), fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
 					color = CinemaIvory, maxLines = 2, lineHeight = 22.sp, overflow = TextOverflow.Ellipsis)
+				feature.availability(LocalDate.now())?.let {
+					Text(it, Modifier.padding(top = 3.dp), color = softGold, fontSize = 12.sp)
+				}
 				Row(Modifier.padding(top = 13.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-					Button({ open(feature, playable) }, Modifier.focusRequester(action).focusProperties { down = cards[selected] }) {
-						Icon(painterResource(if (playable) R.drawable.wave_play else R.drawable.wave_info), null, Modifier.size(15.dp))
+					Button({ view(feature, playable) }, Modifier.focusRequester(action).focusProperties { down = cards[selected] }) {
+						Icon(painterResource(if (playable) R.drawable.wave_play else if (feature.remote != null) R.drawable.wave_request else R.drawable.wave_info), null, Modifier.size(15.dp))
 						Spacer(Modifier.width(7.dp))
 						Text(label, fontWeight = FontWeight.SemiBold)
+					}
+					if (chronology != null) Button({ byStory = !byStory }, Modifier.focusProperties { down = cards[selected] }) {
+						Text(if (byStory) "Release order" else "Chronological")
 					}
 					Button(close, Modifier.focusProperties { down = cards[selected] }) { Text("Back") }
 				}
 			}
-			Text("Release order", Modifier.padding(start = 47.dp, bottom = 12.dp), color = CinemaIvory,
+			Text(if (byStory) "Chronological order" else "Release order", Modifier.padding(start = 47.dp, bottom = 12.dp), color = CinemaIvory,
 				fontSize = 17.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-.3).sp)
 			LazyRow(state = rail, contentPadding = PaddingValues(horizontal = 47.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-				itemsIndexed(releases, key = { _, item -> item.id }) { index, item ->
+				itemsIndexed(releases, key = { _, item -> item.key }) { index, item ->
 					ReleaseCard(item, index + 1, Modifier.focusRequester(cards[index]).focusProperties { up = action }
-						.onFocusChanged { if (it.isFocused) selected = index }) { open(item, false) }
+						.onFocusChanged { if (it.isFocused) selectedKey = item.key }) { view(item, false) }
 				}
 			}
 		}
@@ -222,7 +267,7 @@ private fun FranchiseScreen(franchise: Franchise, close: () -> Unit, open: (Base
 }
 
 @Composable
-private fun ReleaseCard(item: BaseItemDto, number: Int, modifier: Modifier, open: () -> Unit) {
+private fun ReleaseCard(item: CollectionEntry, number: Int, modifier: Modifier, open: () -> Unit) {
 	var focused by remember { mutableStateOf(false) }
 	Column(Modifier.width(198.dp)) {
 		ButtonBase(open, modifier.fillMaxWidth().height(111.dp).onFocusChanged { focused = it.isFocused }
@@ -232,19 +277,19 @@ private fun ReleaseCard(item: BaseItemDto, number: Int, modifier: Modifier, open
 			Box(Modifier.padding(9.dp).size(27.dp).background(Color(0xD408090C), CircleShape), contentAlignment = Alignment.Center) {
 				Text(number.toString().padStart(2, '0'), color = CinemaIvory, fontSize = 11.sp, fontWeight = FontWeight.Bold)
 			}
-			if (item.watched) Box(Modifier.align(Alignment.TopEnd).padding(10.dp).size(23.dp)
+			if (item.local?.watched == true) Box(Modifier.align(Alignment.TopEnd).padding(10.dp).size(23.dp)
 				.background(CinemaIvory, CircleShape), contentAlignment = Alignment.Center) {
 				Icon(painterResource(R.drawable.wave_check), "Watched", Modifier.size(14.dp), CinemaNight)
 			}
-			val duration = item.runTimeTicks ?: 0L
-			if (duration > 0 && item.resumePosition > 0 && !item.watched) {
-				ProgressLine((item.resumePosition.toFloat() / duration).coerceIn(0f, 1f),
+			val duration = item.local?.runTimeTicks ?: 0L
+			if (duration > 0 && item.local != null && item.local.resumePosition > 0 && !item.local.watched) {
+				ProgressLine((item.local.resumePosition.toFloat() / duration).coerceIn(0f, 1f),
 					Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(10.dp))
 			}
 		}
-		Text(item.name.orEmpty(), Modifier.padding(top = 7.dp).then(if (focused) Modifier.basicMarquee() else Modifier),
+		Text(item.title, Modifier.padding(top = 7.dp).then(if (focused) Modifier.basicMarquee() else Modifier),
 			fontSize = 12.sp, color = CinemaIvory, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-		Text(listOfNotNull(item.releaseYear, item.statusLabel).joinToString("  ·  "), Modifier.padding(top = 3.dp),
+		Text(listOfNotNull(item.year, item.local?.statusLabel ?: item.availability(LocalDate.now())).joinToString("  ·  "), Modifier.padding(top = 3.dp),
 			color = CinemaMuted, fontSize = 11.sp, maxLines = 1)
 	}
 }

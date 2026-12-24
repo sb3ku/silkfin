@@ -17,6 +17,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -35,9 +36,15 @@ import org.jellyfin.androidtv.ui.base.button.ButtonDefaults
 import org.jellyfin.androidtv.ui.base.dialog.DialogBase
 import org.jellyfin.androidtv.ui.home.CinemaVersionPicker
 import org.jellyfin.androidtv.ui.home.cinemaGroups
+import org.jellyfin.androidtv.ui.itemdetail.Franchise
+import org.jellyfin.androidtv.ui.itemdetail.FranchiseScreen
+import org.jellyfin.androidtv.ui.itemdetail.collectionReleases
+import org.jellyfin.androidtv.ui.itemdetail.completeFranchise
+import org.jellyfin.androidtv.ui.itemdetail.tmdbNumber
 import org.jellyfin.androidtv.ui.navigation.Destinations
 import org.jellyfin.androidtv.ui.navigation.NavigationRepository
 import org.jellyfin.androidtv.ui.presentation.cinemaCardImage
+import org.jellyfin.androidtv.util.PlaybackHelper
 import org.jellyfin.androidtv.util.apiclient.getUrl
 import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.model.api.BaseItemDto
@@ -49,6 +56,7 @@ internal data class DiscoveryCollection(
 	val label: String,
 	val items: List<BaseItemDto>,
 	val cover: BaseItemDto,
+	val franchise: Boolean = false,
 )
 
 private val officeShows = setOf("The Office", "Severance", "Parks and Recreation", "Superstore", "The IT Crowd", "30 Rock")
@@ -61,16 +69,24 @@ internal fun discoveryCollections(library: List<BaseItemDto>): List<DiscoveryCol
 	val movies = library.filter { it.type == BaseItemKind.MOVIE }
 	val series = library.filter { it.type == BaseItemKind.SERIES }
 	return buildList {
-		fun collection(title: String, label: String, items: List<BaseItemDto>, preferred: String? = null) {
+		fun collection(title: String, label: String, items: List<BaseItemDto>, preferred: String? = null, franchise: Boolean = false) {
 			if (items.isEmpty() || size >= 3) return
 			val featured = items.firstOrNull { it.named { name -> name.equals(preferred, ignoreCase = true) } }
 			val cover = featured?.takeIf { !it.backdropImageTags.isNullOrEmpty() }
 				?: items.firstOrNull { !it.backdropImageTags.isNullOrEmpty() } ?: items.first()
-			add(DiscoveryCollection(title, label, items, cover))
+			add(DiscoveryCollection(title, label, items, cover, franchise))
 		}
 		collection("Middle-earth", "FILM COLLECTION", movies.filter { movie ->
 			movie.named { it.startsWith("The Lord of the Rings:", true) || it.startsWith("The Hobbit:", true) }
-		}, "The Hobbit: An Unexpected Journey")
+		}, "The Hobbit: An Unexpected Journey", franchise = true)
+		val featured = flatMap { it.items }.mapTo(mutableSetOf()) { it.id }
+		movies.filter { it.id !in featured }.groupBy { it.providerIds?.get("TmdbCollection")?.toIntOrNull() }
+			.filterKeys { it != null && it > 0 }.values.sortedByDescending { it.size }.forEach { group ->
+				if (size >= 3 || cinemaGroups(group).size < 2) return@forEach
+				val first = group.minBy { it.productionYear ?: Int.MAX_VALUE }
+				val name = first.name?.substringBefore(':')?.trim()?.takeIf(String::isNotEmpty) ?: return@forEach
+				collection(name, "FILM COLLECTION", group, first.name, franchise = true)
+			}
 		collection("Action Comedies", "GENRE SPOTLIGHT", movies.filter { it.hasGenre("Action") && it.hasGenre("Comedy") }, "Bullet Train")
 		collection("At the Office", "TV COLLECTION", series.filter { show ->
 			show.named { name -> officeShows.any { it.equals(name, ignoreCase = true) } }
@@ -156,6 +172,10 @@ internal fun CollectionStrip(
 	}
 	expanded?.let { collection ->
 		DialogBase(visible = true, onDismissRequest = { expanded = null }) {
+			if (collection.franchise) {
+				DiscoverFranchise(collection) { expanded = null }
+				return@DialogBase
+			}
 			val back = remember { FocusRequester() }
 			val groups = remember(collection) { cinemaGroups(collection.items).toList() }
 			val open = rememberLibraryOpener()
@@ -174,6 +194,41 @@ internal fun CollectionStrip(
 				}
 			}
 		}
+	}
+}
+
+@Composable
+private fun DiscoverFranchise(collection: DiscoveryCollection, close: () -> Unit) {
+	val context = LocalContext.current
+	val api = koinInject<ApiClient>()
+	val player = koinInject<PlaybackHelper>()
+	val navigation = koinInject<NavigationRepository>()
+	val client = LocalRequestAccess.current.client
+	val anchor = collection.items.firstOrNull { it.tmdbNumber() != null } ?: collection.cover
+	val local = remember(collection) {
+		val members = collectionReleases(anchor.id, collection.items).ifEmpty { listOf(anchor) }
+		Franchise(collection.title, members)
+	}
+	val franchise by produceState(local, collection, client) {
+		value = api.completeFranchise(anchor, local, client) ?: local
+	}
+	val versions = remember(collection) { cinemaGroups(collection.items) }
+	var picker by remember { mutableStateOf(emptyList<BaseItemDto>()) }
+	var autoplay by remember { mutableStateOf(false) }
+	fun open(item: BaseItemDto, play: Boolean) {
+		close()
+		if (play) player.retrieveAndPlay(item.id, false, context)
+		else navigation.navigate(Destinations.itemDetails(item.id))
+	}
+	FranchiseScreen(franchise, close) { item, play ->
+		val editions = versions.firstOrNull { group -> group.any { it.id == item.id } }.orEmpty()
+		if (editions.size <= 1) open(item, play) else {
+			autoplay = play
+			picker = editions
+		}
+	}
+	if (picker.isNotEmpty()) CinemaVersionPicker(picker, dismiss = { picker = emptyList() }) { id ->
+		picker.firstOrNull { it.id == id }?.let { open(it, autoplay) }
 	}
 }
 

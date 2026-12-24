@@ -8,10 +8,48 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.serialization.json.*
+import java.util.Locale
 
 internal val LocalRequestProgress = compositionLocalOf { RequestProgress() }
 
-internal data class DownloadBadge(val status: String, val downloadPercent: Int?, val etaSeconds: Int? = null)
+internal data class DownloadBadge(
+	val status: String, val downloadPercent: Int?, val etaSeconds: Int? = null,
+	val remainingBytes: Long? = null, val transferState: String? = null,
+) {
+	val stateLabel get() = transferState?.let(transferLabels::get)
+
+	fun transferLabel(): String? {
+		if (status != "Processing" && status != "Partial") return null
+		stateLabel?.let { return it }
+		val left = remainingBytes ?: return null
+		if (left == 0L) return "Waiting for import"
+		// Seerr reports remaining bytes and time for one active file. This is an estimate,
+		// not an instantaneous speed or a total for all seasons.
+		val speed = etaSeconds?.takeIf { it > 0 }?.let { "~${sizeLabel(left.toDouble() / it)}/s  ·  " }.orEmpty()
+		return "$speed${sizeLabel(left.toDouble())} left"
+	}
+}
+
+private val transferLabels = mapOf(
+	"queued" to "In download queue", "paused" to "Download paused", "stalled" to "Download stalled",
+	"attention" to "Check download client", "import" to "Waiting for import",
+)
+
+private val transferUnits = listOf("B", "KB", "MB", "GB", "TB")
+
+private fun sizeLabel(bytes: Double): String {
+	var amount = bytes
+	var index = 0
+	while (amount >= 1000 && index < transferUnits.lastIndex) {
+		amount /= 1000
+		index++
+	}
+	return String.format(Locale.ENGLISH, if (index == 0) "%.0f %s" else "%.1f %s", amount, transferUnits[index])
+}
+
+internal fun JsonObject.remainingBytes() = (get("remainingBytes") as? JsonPrimitive)?.longOrNull?.takeIf { it >= 0 }
+
+internal fun JsonObject.transferState() = (get("transferState") as? JsonPrimitive)?.contentOrNull?.takeIf(transferLabels::containsKey)
 
 internal fun JsonObject.etaSeconds() = (get("etaSeconds") as? JsonPrimitive)?.intOrNull?.takeIf { it in 1..2_592_000 }
 
@@ -25,8 +63,8 @@ internal fun etaLabel(seconds: Int?): String? {
 	}
 }
 
-internal enum class ActivityFilter(val label: String) {
-	All("All"), Completed("Completed"), Processing("Processing"), Failed("Failed");
+internal enum class ActivityFilter(val label: String, val filter: String? = null) {
+	All("All"), Completed("Completed", "completed"), Processing("Processing", "processing"), Failed("Failed", "failed");
 
 	fun matches(status: String) = when (this) {
 		All -> true
@@ -48,7 +86,7 @@ internal data class RequestProgress(private val rows: List<Row>? = null) {
 		}?.badge ?: return item
 		if (latest.status == item.status || latest.status !in statuses) return item
 		return item.copy(
-			status = latest.status, downloadPercent = null, etaSeconds = null,
+			status = latest.status, downloadPercent = null, etaSeconds = null, remainingBytes = null, transferState = null,
 			canManage = false, canCancel = false, canDeleteRequest = false, canRemoveFromRadarr = false,
 		)
 	}
@@ -56,7 +94,7 @@ internal data class RequestProgress(private val rows: List<Row>? = null) {
 	// Return display data only. A background refresh must never change which actions are offered.
 	fun resolve(item: RequestTitle): DownloadBadge {
 		if (item.status != "Processing" && item.status != "Partial") return DownloadBadge(item.status, null)
-		if (rows == null) return DownloadBadge(item.status, item.downloadPercent, item.etaSeconds)
+		if (rows == null) return DownloadBadge(item.status, item.downloadPercent, item.etaSeconds, item.remainingBytes, item.transferState)
 		val latest = rows.firstOrNull {
 			it.type == item.type && it.tmdbId == item.tmdbId && (if (item.id != null) it.id == item.id else !it.is4k)
 		}?.badge ?: return DownloadBadge(item.status, null)
@@ -79,7 +117,7 @@ internal fun JsonObject.requestProgress() = RequestProgress(getValue("items").js
 		type = value("type")?.contentOrNull?.takeIf { it == "movie" || it == "tv" } ?: return@mapNotNull null,
 		tmdbId = value("tmdbId")?.intOrNull?.takeIf { it > 0 } ?: return@mapNotNull null,
 		is4k = value("is4k")?.booleanOrNull ?: return@mapNotNull null,
-		badge = DownloadBadge(value("status")?.contentOrNull.orEmpty(), row.downloadPercent(), row.etaSeconds()),
+		badge = DownloadBadge(value("status")?.contentOrNull.orEmpty(), row.downloadPercent(), row.etaSeconds(), row.remainingBytes(), row.transferState()),
 	)
 })
 

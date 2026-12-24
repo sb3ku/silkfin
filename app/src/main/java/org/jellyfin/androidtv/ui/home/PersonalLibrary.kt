@@ -1,0 +1,242 @@
+package org.jellyfin.androidtv.ui.home
+
+import android.content.SharedPreferences
+import android.view.ViewGroup
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.fragment.app.Fragment
+import kotlinx.coroutines.CancellationException
+import org.jellyfin.androidtv.R
+import org.jellyfin.androidtv.data.repository.ItemRepository
+import org.jellyfin.androidtv.ui.base.*
+import org.jellyfin.androidtv.ui.base.button.ButtonBase
+import org.jellyfin.androidtv.ui.base.dialog.DialogBase
+import org.jellyfin.androidtv.ui.navigation.Destinations
+import org.jellyfin.androidtv.ui.navigation.NavigationRepository
+import org.jellyfin.androidtv.ui.presentation.CinemaShelfCard
+import org.jellyfin.androidtv.ui.requests.RequestButton
+import org.jellyfin.androidtv.ui.search.composable.SearchTextInput
+import org.jellyfin.androidtv.ui.settings.SilkfinPrefs
+import org.jellyfin.androidtv.ui.shared.toolbar.navigationColors
+import org.jellyfin.sdk.api.client.ApiClient
+import org.jellyfin.sdk.api.client.extensions.itemsApi
+import org.jellyfin.sdk.model.api.*
+import org.koin.compose.koinInject
+import java.time.format.DateTimeFormatter
+import java.util.UUID
+
+internal const val SHELVES = "lists"
+internal const val MUTED = "ignored"
+internal const val FEATURED = "featured"
+internal const val STARS = "stars."
+private val presets = listOf("Movie Night", "Watch with Family", "Weekend")
+private val special = listOf("History", "Rated", "Featured", "Not interested")
+private fun listKey(name: String) = "list.$name"
+internal fun SharedPreferences.members(key: String) = getStringSet(key, null).orEmpty().toSet()
+internal fun SharedPreferences.scores() = all.mapNotNull { (key, value) ->
+	if (!key.startsWith(STARS) || value !is Int || value !in 1..5) return@mapNotNull null
+	runCatching { UUID.fromString(key.removePrefix(STARS)) }.getOrNull()?.let { it to value }
+}.toMap()
+internal fun validListName(value: String, existing: Collection<String>) =
+	value.trim().length in 1..24 && value.none { it.isISOControl() } &&
+		(existing + special).none { it.equals(value.trim(), true) }
+
+private fun SharedPreferences.toggle(key: String, id: String) {
+	val ids = members(key)
+	val editor = edit().putStringSet(key, if (id in ids) ids - id else ids + id)
+	if (id !in ids && key in listOf(FEATURED, MUTED)) {
+		val other = if (key == FEATURED) MUTED else FEATURED
+		editor.putStringSet(other, members(other) - id)
+	}
+	editor.apply()
+}
+
+internal fun Fragment.personalActions(media: BaseItemDto) {
+	val container = view as? ViewGroup ?: return
+	val overlay = ComposeView(container.context).apply {
+		setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
+	}
+	fun close() {
+		if (overlay.parent !== container) return
+		overlay.disposeComposition()
+		container.removeView(overlay)
+	}
+	overlay.setContent { JellyfinTheme { EditTitle(media, ::close) } }
+	container.addView(overlay, 0, 0)
+}
+
+@Composable
+private fun EditTitle(media: BaseItemDto, close: () -> Unit) {
+	val prefs = SilkfinPrefs.store(LocalContext.current)
+	val id = media.id.toString()
+	var rating by remember { mutableIntStateOf(prefs.getInt(STARS + id, 0)) }
+	var creating by remember { mutableStateOf(false) }
+	var names by remember { mutableStateOf(prefs.members(SHELVES)) }
+	var revision by remember { mutableIntStateOf(0) }
+	val lists = presets + names.sorted()
+	if (creating) {
+		val keyboard = LocalSoftwareKeyboardController.current
+		var text by remember { mutableStateOf("") }
+		val valid = validListName(text, lists)
+		fun save() {
+			if (!valid) return
+			val name = text.trim()
+			names = names + name
+			prefs.edit().putStringSet(SHELVES, names).putStringSet(listKey(name), setOf(id)).apply()
+			keyboard?.hide()
+			creating = false
+		}
+		HomeDialog("Create a watchlist", { creating = false }) {
+			SearchTextInput(text, { text = it.take(24) }, ::save, Modifier.fillMaxWidth(), "Watchlist name")
+			Text(if (text.isNotBlank() && !valid) "Choose a different name." else "This title will be added to your new list.",
+				color = CinemaMuted, fontSize = 14.sp)
+			Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+				RequestButton("Create and add", enabled = valid, onClick = ::save)
+				RequestButton("Cancel") { creating = false }
+			}
+		}
+		return
+	}
+	HomeDialog(media.name.orEmpty(), close) {
+		Text("YOUR RATING   ·   THIS PROFILE", letterSpacing = 1.4.sp, color = CinemaMuted, fontSize = 11.sp)
+		Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+			for (i in 1..5) RequestButton("$i ★", active = i <= rating) {
+				rating = if (rating == i) 0 else i
+				if (rating == 0) prefs.edit().remove(STARS + id).apply()
+				else prefs.edit().putInt(STARS + id, rating).apply()
+			}
+			RequestButton("Done", onClick = close)
+		}
+		Text("Select your score again to clear it. Ratings shape your recommendations.", color = CinemaMuted, fontSize = 13.sp)
+		LazyColumn(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+			val choices = buildList {
+				if (media.type == BaseItemKind.MOVIE) add(FEATURED to "Feature on Home")
+				add(MUTED to "Not interested")
+				addAll(lists.map { listKey(it) to it })
+			}
+			items(choices, key = { it.first }) { (key, name) ->
+				val chosen = remember(revision, key) { id in prefs.members(key) }
+				Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+					RequestButton(if (chosen) "Selected" else "Select", Modifier.width(112.dp), active = chosen,
+						icon = if (chosen) R.drawable.wave_check else R.drawable.wave_plus) {
+						prefs.toggle(key, id)
+						revision++
+					}
+					Text(name, color = CinemaIvory, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+				}
+			}
+			item { RequestButton("New watchlist", icon = R.drawable.wave_plus) { creating = true } }
+		}
+	}
+}
+
+@Composable
+internal fun PersonalLibrary(close: () -> Unit) {
+	val prefs = SilkfinPrefs.store(LocalContext.current)
+	val api = koinInject<ApiClient>()
+	val navigation = koinInject<NavigationRepository>()
+	val scores = remember { prefs.scores() }
+	val groups = remember { special + presets + prefs.members(SHELVES).sorted() }
+	var section by remember { mutableStateOf(groups.first()) }
+	var page by remember(section) { mutableIntStateOf(0) }
+	var retry by remember { mutableIntStateOf(0) }
+	val history = section == special.first()
+	val ids = remember(section) {
+		when (section) {
+			"History" -> emptyList()
+			"Rated" -> scores.keys.sortedByDescending { scores[it] }
+			else -> prefs.members(when (section) {
+				"Featured" -> FEATURED
+				"Not interested" -> MUTED
+				else -> listKey(section)
+			}).mapNotNull { runCatching { UUID.fromString(it) }.getOrNull() }.sorted()
+		}
+	}
+	val batch = 36
+	var hasMore by remember(section, page) { mutableStateOf(false) }
+	var failed by remember(section, page, retry) { mutableStateOf(false) }
+	var items by remember(section, page, retry) { mutableStateOf<List<BaseItemDto>?>(null) }
+	LaunchedEffect(section, page, retry) {
+		try {
+			val slice = ids.drop(page * batch).take(batch)
+			if (!history && slice.isEmpty()) { items = emptyList(); return@LaunchedEffect }
+			val titles = if (history) api.itemsApi.getItems(
+				recursive = true, includeItemTypes = setOf(BaseItemKind.MOVIE, BaseItemKind.EPISODE),
+				sortBy = setOf(ItemSortBy.DATE_PLAYED), sortOrder = setOf(SortOrder.DESCENDING),
+				fields = ItemRepository.browseFields, imageTypeLimit = 1, startIndex = page * batch, limit = batch + 1,
+				enableTotalRecordCount = false,
+			).content.items.filter { it.userData?.lastPlayedDate != null }
+			else api.itemsApi.getItems(ids = slice, fields = ItemRepository.browseFields, imageTypeLimit = 1,
+				recursive = true, collapseBoxSetItems = false).content.items
+				.filter { it.id in slice }.sortedBy { slice.indexOf(it.id) }
+			hasMore = if (history) titles.size > batch else ids.size > (page + 1) * batch
+			items = titles.take(batch)
+		} catch (cancelled: CancellationException) { throw cancelled }
+		catch (_: Exception) { failed = true }
+	}
+	DialogBase(true, close) {
+		Column(Modifier.fillMaxSize().background(CinemaNight).padding(horizontal = 42.dp, vertical = 28.dp)) {
+			Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+				RequestButton("Back", onClick = close)
+				Text("My library", color = CinemaIvory, fontWeight = FontWeight.SemiBold, fontSize = 26.sp)
+				Spacer(Modifier.weight(1f))
+				if (page > 0) RequestButton("Previous") { page-- }
+				if (hasMore) RequestButton("Next") { page++ }
+			}
+			Spacer(Modifier.height(20.dp))
+			Row(horizontalArrangement = Arrangement.spacedBy(22.dp)) {
+				LazyColumn(Modifier.width(180.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+					items(groups) { group ->
+						RequestButton(group, Modifier.fillMaxWidth(), active = section == group) { section = group }
+					}
+				}
+				val visible = items.orEmpty()
+				when {
+					failed -> RequestButton("Retry") { retry++ }
+					items == null -> Text("Loading…", color = CinemaMuted)
+					visible.isEmpty() -> Text(if (history) "No viewing history on this page."
+						else "Open a film or series, then choose More → Lists & rating.", color = CinemaMuted, fontSize = 16.sp)
+					else -> key(section, page) {
+						LazyVerticalGrid(columns = GridCells.Fixed(3), horizontalArrangement = Arrangement.spacedBy(12.dp),
+							verticalArrangement = Arrangement.spacedBy(17.dp)) {
+							items(visible, key = { it.id }) { item ->
+								var focused by remember { mutableStateOf(false) }
+								Column {
+									ButtonBase(onClick = {
+										close()
+										navigation.navigate(Destinations.itemDetails(item.id))
+									}, modifier = Modifier.onFocusChanged { focused = it.hasFocus },
+										shape = RoundedCornerShape(9.dp), colors = navigationColors(Color.Transparent, Color.Transparent)) {
+										CinemaShelfCard(item, focused, true)
+									}
+									val date = if (history) item.userData?.lastPlayedDate?.format(DateTimeFormatter.ofPattern("d MMM yyyy", java.util.Locale.ENGLISH)) else null
+									val label = listOfNotNull(date, scores[item.id]?.let { "$it ★" }).joinToString("   ·   ")
+									if (label.isNotBlank()) Text(label, color = CinemaMuted, fontSize = 12.sp)
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+}

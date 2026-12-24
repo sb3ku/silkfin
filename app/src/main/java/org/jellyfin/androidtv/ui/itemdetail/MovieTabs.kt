@@ -9,6 +9,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import androidx.core.content.res.ResourcesCompat
 import androidx.core.text.bold
 import androidx.core.text.buildSpannedString
@@ -24,12 +25,17 @@ import androidx.leanback.widget.Row
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.jellyfin.androidtv.R
+import org.jellyfin.androidtv.auth.repository.SessionRepository
+import org.jellyfin.androidtv.auth.repository.UserRepository
 import org.jellyfin.androidtv.data.model.DataRefreshService
 import org.jellyfin.androidtv.data.repository.ItemRepository
 import org.jellyfin.androidtv.databinding.MovieTabsBinding
@@ -38,7 +44,11 @@ import org.jellyfin.androidtv.ui.home.cinemaRange
 import org.jellyfin.androidtv.ui.home.movieIntro
 import org.jellyfin.androidtv.ui.itemhandling.BaseRowItem
 import org.jellyfin.androidtv.ui.itemhandling.ItemRowAdapter
+import org.jellyfin.androidtv.ui.navigation.Destinations
 import org.jellyfin.androidtv.ui.presentation.MutableObjectAdapter
+import org.jellyfin.androidtv.ui.requests.RequestsClient
+import org.jellyfin.androidtv.ui.requests.SeasonEpisode
+import org.jellyfin.androidtv.ui.requests.SeasonPremiere
 import org.jellyfin.androidtv.ui.settings.SilkfinPrefs
 import org.jellyfin.androidtv.util.dp
 import org.jellyfin.androidtv.util.stripHtml
@@ -47,10 +57,12 @@ import org.jellyfin.sdk.api.client.exception.ApiClientException
 import org.jellyfin.sdk.api.client.extensions.tvShowsApi
 import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.BaseItemKind
+import org.jellyfin.sdk.model.api.LocationType
 import org.jellyfin.sdk.model.api.MediaStreamType
 import org.jellyfin.sdk.model.api.VideoRangeType
 import org.koin.android.ext.android.inject
 import timber.log.Timber
+import java.time.LocalDate
 import java.util.Locale
 
 // FullDetailsFragment keeps this small value across detaching and reattaching its view.
@@ -86,7 +98,11 @@ internal fun movieTabOrder(id: Long) = when (id) {
 	else -> 6 // Additional parts, all seasons and optional media stream diagnostics.
 }
 
-private class Tab(val id: Long, val label: String, var items: ObjectAdapter?, val season: BaseItemDto? = null)
+private class Tab(val id: Long, val label: String, var items: ObjectAdapter?, val season: BaseItemDto? = null) {
+	// Keep non-playable notices out of the media adapter and playback queue.
+	var episodeSource: ItemRowAdapter? = null
+	var guidePending = false
+}
 
 internal fun videoFormats(range: VideoRangeType?) = when (range) {
 	VideoRangeType.DOVI_WITH_HDR10 -> "Dolby Vision / HDR10"
@@ -111,6 +127,22 @@ class MovieTabs @JvmOverloads constructor(
 	private val api by host.inject<ApiClient>()
 	private val refresh by host.inject<DataRefreshService>()
 	private var reloadSeason: (() -> Unit)? = null
+	private val companionClient by lazy {
+		host.viewLifecycleOwner.lifecycleScope.async(start = CoroutineStart.LAZY) {
+			val sessions by host.inject<SessionRepository>()
+			val users by host.inject<UserRepository>()
+			val session = sessions.currentSession.value ?: return@async null
+			val user = users.currentUser.value ?: return@async null
+			if (user.id != session.userId || user.policy?.isAdministrator != true ||
+				SilkfinPrefs.kids(host.requireContext())) return@async null
+			try {
+				val client = RequestsClient(api, sessions, session)
+				client.takeIf { it.available() && it.libraryTools }
+			} catch (cancelled: CancellationException) {
+				throw cancelled
+			} catch (_: Exception) { null }
+		}
+	}
 
 	fun refreshEpisodes() = reloadSeason?.invoke()
 
@@ -197,7 +229,7 @@ class MovieTabs @JvmOverloads constructor(
 				val episodes = try {
 					withContext(Dispatchers.IO) {
 						api.tvShowsApi.getEpisodes(
-							seriesId = row.item.id, seasonId = season.id, isMissing = false,
+							seriesId = row.item.id, seasonId = season.id, enableUserData = true,
 							fields = ItemRepository.browseFields,
 						).content.items
 					}
@@ -208,17 +240,52 @@ class MovieTabs @JvmOverloads constructor(
 					return@launch
 				}
 				if (tab !== current || host.mBaseItem.id != row.item.id) return@launch
-				val adapter = ItemRowAdapter(context, episodes, EpisodePresenter(), null, true)
-				adapter.Retrieve()
-				tab.items = adapter
-				bridge.setAdapter(adapter)
-				if (episodes.isNotEmpty() && !selection.restoreCard) {
-					grid.selectedPosition = episodes.indexOfFirst { it.id == host.seriesNextEpisode?.id }.coerceAtLeast(0)
+				val source = ItemRowAdapter(context, episodes.filter { it.locationType != LocationType.VIRTUAL }, EpisodePresenter(), null, true)
+				source.Retrieve()
+				tab.episodeSource = source
+				val display = MutableObjectAdapter<Any>(EpisodePresenter())
+				fun render(schedule: List<SeasonEpisode>, review: Boolean, premiere: SeasonPremiere? = null) {
+					val gaps = episodeNotices(season.indexNumber, episodes, schedule, LocalDate.now(), review, premiere)
+					val cards = source.toMutableList()
+					for (gap in gaps) {
+						val index = cards.indexOfFirst { ((it as? BaseRowItem)?.baseItem?.indexNumber ?: 0) > gap.start }
+						if (index < 0) cards.add(gap) else cards.add(index, gap)
+					}
+					display.replaceAll(cards)
+					if (tab.items !== display) {
+						tab.items = display
+						bridge.setAdapter(display)
+					}
+					if (cards.isNotEmpty() && !selection.restoreCard && !grid.hasFocus()) {
+						val target = host.seriesNextEpisode?.id
+						grid.selectedPosition = cards.indexOfFirst { it is BaseRowItem && it.itemId == target }.coerceAtLeast(0)
+					}
+					updateVisibility()
+					if (enterWhenLoaded && cards.isNotEmpty()) grid.post {
+						if (tab === current && currentButton()?.hasFocus() == true) grid.requestFocus()
+						enterWhenLoaded = false
+					}
 				}
-				updateVisibility()
-				if (enterWhenLoaded && episodes.isNotEmpty()) grid.post {
-					if (tab === current && currentButton()?.hasFocus() == true) grid.requestFocus()
-					enterWhenLoaded = false
+				render(emptyList(), false)
+				// Bind real episodes immediately. Metadata never blocks local playback.
+				val number = season.indexNumber?.takeIf { it > 0 } ?: return@launch
+				val show = row.item.tmdbNumber() ?: return@launch
+				val year = row.item.productionYear ?: return@launch
+				tab.guidePending = true
+				try {
+					delay(275)
+					val client = companionClient.await() ?: return@launch
+					val preview = client.seasonPreview(show, year) ?: return@launch
+					val latestSeason = tabs.mapNotNull { it.season?.indexNumber }.maxOrNull()
+					val premiere = preview.upcomingSeasons.firstOrNull { it.number > number && number == latestSeason }
+					val guide = client.episodes(show, number)
+					if (current === tab && host.mBaseItem.id == row.item.id) render(guide, true, premiere)
+				} catch (cancelled: CancellationException) {
+					throw cancelled
+				} catch (_: Exception) {
+					Timber.d("Optional episode guide unavailable")
+				} finally {
+					if (current === tab) tab.guidePending = false
 				}
 			}
 		}
@@ -250,7 +317,7 @@ class MovieTabs @JvmOverloads constructor(
 							seriesCredit = overview.fdMovieCredit.text
 							val hidden = SilkfinPrefs.hideEpisode(context, episode)
 							overview.fdMovieCredit.text = listOfNotNull(
-								episode.detailNumber(), if (hidden) "Unwatched episode" else episode.name,
+								episode.detailNumber(), if (hidden) "Unwatched episode" else episode.name, episode.viewingHistory(),
 							).joinToString("   ·   ")
 							episode.overview?.takeIf { !hidden && it.isNotBlank() }?.let {
 								overview.fdSummaryText.isVisible = true
@@ -271,6 +338,18 @@ class MovieTabs @JvmOverloads constructor(
 			}
 
 			override fun onBind(holder: ItemBridgeAdapter.ViewHolder) {
+				val gap = holder.item as? EpisodeNotice
+				if (gap != null) {
+					holder.itemView.setOnClickListener {
+						val name = row.item.name
+						val id = row.item.tmdbNumber()
+						if (gap.review && !name.isNullOrBlank() && id != null && !SilkfinPrefs.kids(context)) {
+							selection.restoreCard = true
+							host.navigationRepository.value.navigate(Destinations.requestSearch(name, id))
+						} else Toast.makeText(context, gap.episodes + "  ·  " + gap.caption, Toast.LENGTH_SHORT).show()
+					}
+					return
+				}
 				val franchise = holder.item as? Franchise
 				if (franchise != null) {
 					holder.itemView.setOnClickListener {
@@ -291,7 +370,7 @@ class MovieTabs @JvmOverloads constructor(
 					return
 				}
 				val item = holder.item as? BaseRowItem ?: return
-				val adapter = current?.items as? ItemRowAdapter ?: return
+				val adapter = current?.episodeSource ?: current?.items as? ItemRowAdapter ?: return
 				holder.itemView.setOnClickListener {
 					selection.restoreCard = true
 					host.openMovieCard(item, adapter)
@@ -306,6 +385,8 @@ class MovieTabs @JvmOverloads constructor(
 
 		fun activate(tab: Tab) {
 			if (current != tab) {
+				// Reload an incomplete guide if focus returns to this season.
+				current?.takeIf { it.guidePending }?.items = null
 				load?.cancel()
 				failed = false
 				enterWhenLoaded = false
@@ -388,11 +469,15 @@ class MovieTabs @JvmOverloads constructor(
 			button.isVisible = selection.section == tab.id || adapter.size() > 0
 			if (adapter.size() > 0) return@forEachIndexed
 			host.viewLifecycleOwner.lifecycleScope.launch {
+				val client = if (tab.id == TIMELINE && row.item.type == BaseItemKind.MOVIE && row.item.tmdbNumber() != null)
+					companionClient.await() else null
+				suspend fun timeline() = api.completeFranchise(row.item, api.detailTimeline(row.item), client)
 				val cards = try {
 					withContext(Dispatchers.IO) {
 						if (tab.id == EXTRAS) api.detailExtras(context, row.item)
-						else api.detailTimeline(row.item)?.let { franchise ->
-							val members = franchise.releases.mapIndexed { position, release ->
+						else timeline()?.let { franchise ->
+							val members = franchise.releaseOrder().mapIndexedNotNull { position, entry ->
+								val release = entry.local ?: return@mapIndexedNotNull null
 								val year = release.productionYear ?: release.premiereDate?.year
 								val here = if (release.id == row.item.id) context.getString(R.string.cinema_here) else null
 								DetailFeature(release, release.name.orEmpty(), listOfNotNull(year, here).joinToString("  ·  "), position + 1)
@@ -416,7 +501,7 @@ class MovieTabs @JvmOverloads constructor(
 					if (lastPlayback == refresh.lastPlayback || host.mBaseItem.id != row.item.id) return@repeatOnLifecycle
 					delay(750)
 					val updated = try {
-						withContext(Dispatchers.IO) { api.detailTimeline(row.item) }
+						withContext(Dispatchers.IO) { timeline() }
 					} catch (_: ApiClientException) { null } ?: return@repeatOnLifecycle
 					lastPlayback = refresh.lastPlayback
 					adapter.replace(0, updated)
@@ -465,6 +550,7 @@ class MovieTabs @JvmOverloads constructor(
 			selectedAudio?.audioBadge()?.takeIf { it == "Dolby Atmos" || it == "DTS:X" },
 		)
 		if (format.isNotEmpty()) color(Color.rgb(197, 197, 204)) { append("\n" + format.joinToString("   ·   ")) }
+		item.viewingHistory()?.let { append("\n" + it) }
 		item.overview?.takeIf(String::isNotBlank)?.let { append("\n\n" + it.stripHtml()) }
 	}
 }

@@ -1,7 +1,7 @@
 package org.jellyfin.androidtv.ui.home
 
 import android.content.Context
-import androidx.compose.foundation.background
+import org.jellyfin.androidtv.ui.base.silkPanel
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -83,7 +83,7 @@ internal fun CinemaVersionPicker(items: List<BaseItemDto>, dismiss: () -> Unit, 
 		}
 	}
 	Dialog(onDismissRequest = dismiss) {
-		Column(Modifier.width(398.dp).background(Color(0xFF17181B), RoundedCornerShape(18.dp))
+		Column(Modifier.width(398.dp).silkPanel()
 			.verticalScroll(rememberScrollState()).padding(22.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
 			Text(items.first().name.orEmpty(), color = CinemaIvory, fontWeight = FontWeight.SemiBold, fontSize = 21.sp)
 			Text("Choose a version to view details", color = Color(0xFFBCBCC3))
