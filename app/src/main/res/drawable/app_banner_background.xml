@@ -1,8 +1,8 @@
-<!-- Modified for Reelshade on 2026-12-24. See CHANGES.md. -->
+<!-- Modified for Silkfin on 2026-12-24. See CHANGES.md. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="320dp" android:height="180dp"
     android:viewportWidth="320" android:viewportHeight="180">
     <group android:translateX="0" android:translateY="0" android:scaleX="1" android:scaleY="1">
-        <path android:fillColor="#111214" android:pathData="M0 0H320V180H0Z" />
+        <path android:fillColor="#101113" android:pathData="M0 0H320V180H0Z" />
     </group>
 </vector>

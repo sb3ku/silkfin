@@ -1,7 +1,7 @@
-// Modified for Reelshade on 2026-12-24. See CHANGES.md.
+// Modified for Silkfin on 2026-12-24. See CHANGES.md.
 enableFeaturePreview("TYPESAFE_PROJECT_ACCESSORS")
 
-rootProject.name = "reelshade"
+rootProject.name = "silkfin"
 
 // Application
 include(":app")

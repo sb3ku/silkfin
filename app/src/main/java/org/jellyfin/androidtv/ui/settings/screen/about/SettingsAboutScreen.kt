@@ -1,4 +1,4 @@
-// Modified for Reelshade on 2026-12-24. See CHANGES.md.
+// Modified for Silkfin on 2026-12-24. See CHANGES.md.
 package org.jellyfin.androidtv.ui.settings.screen.about
 
 import android.content.ClipData
@@ -38,7 +38,7 @@ fun SettingsAboutScreen(launchedFromLogin: Boolean = false) {
 		}
 
 		item {
-			val heading = "Reelshade"
+			val heading = "Silkfin"
 			val caption = "${BuildConfig.VERSION_NAME}   ·   Independent Jellyfin client   ·   GPL v2"
 			ListButton(
 				leadingContent = { Icon(painterResource(R.drawable.btr_nav_mark), contentDescription = null) },
@@ -71,11 +71,11 @@ fun SettingsAboutScreen(launchedFromLogin: Boolean = false) {
 		}
 
 		item {
-			ProjectLink("Data and privacy", "https://github.com/sb3ku/reelshade/blob/main/docs/privacy.md")
+			ProjectLink("Data and privacy", "https://github.com/sb3ku/silkfin/blob/main/docs/privacy.md")
 		}
 
 		item {
-			ProjectLink("Source code", "https://github.com/sb3ku/reelshade")
+			ProjectLink("Source code", "https://github.com/sb3ku/silkfin")
 		}
 
 		if (!launchedFromLogin) item {

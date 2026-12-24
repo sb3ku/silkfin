@@ -1,4 +1,4 @@
-// Modified for Reelshade on 2026-12-24. See CHANGES.md.
+// Modified for Silkfin on 2026-12-24. See CHANGES.md.
 package org.jellyfin.androidtv.di
 
 import android.content.Context
@@ -88,7 +88,7 @@ val appModule = module {
 
 			// Add client info
 			val clientName = buildString {
-				append("Reelshade")
+				append("Silkfin")
 				if (BuildConfig.DEBUG) append(" (debug)")
 			}
 			clientInfo = ClientInfo(clientName, BuildConfig.VERSION_NAME)

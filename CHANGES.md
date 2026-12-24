@@ -1,3 +1,9 @@
+# Silkfin 1.0.1
+
+24 December 2026. Reelshade is now **Silkfin**. This update introduces the folded-ribbon S, a new launcher icon and TV banner, and matching artwork in navigation and sign-in. Settings, diagnostics and the source and privacy links now use the Silkfin name.
+
+Install the signed APK over Reelshade 1.0.0. The package and signing certificate stay the same so your existing profile and settings carry over. The original source notices refer to Reelshade by its name at the time.
+
 # Reelshade 1.0.0
 
 First public release, 24 December 2026. This independent fork is maintained by [sb3ku](https://github.com/sb3ku). It derives from [Jellyfin for Android TV v0.20.2](https://github.com/jellyfin/jellyfin-androidtv/tree/9e391bc3e624e3152799df47db252d559c738c9e). The upstream contributors retain their copyright. The GNU General Public License version 2 is included in [LICENSE](LICENSE).

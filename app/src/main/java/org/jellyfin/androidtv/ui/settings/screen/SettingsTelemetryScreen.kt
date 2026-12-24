@@ -1,4 +1,4 @@
-// Modified for Reelshade on 2026-12-24. See CHANGES.md.
+// Modified for Silkfin on 2026-12-24. See CHANGES.md.
 package org.jellyfin.androidtv.ui.settings.screen
 
 import androidx.compose.runtime.Composable
@@ -30,7 +30,7 @@ fun SettingsTelemetryScreen() {
 			ListSection(
 				overlineContent = { Text(stringResource(R.string.settings).uppercase()) },
 				headingContent = { Text(stringResource(R.string.pref_telemetry_category)) },
-				captionContent = { Text("Reelshade reports include the error trace, crash time, app version and device details.") },
+				captionContent = { Text("Silkfin reports include the error trace, crash time, app version and device details.") },
 			)
 		}
 

@@ -1,4 +1,4 @@
-// Modified for Reelshade on 2026-12-24. See CHANGES.md.
+// Modified for Silkfin on 2026-12-24. See CHANGES.md.
 package org.jellyfin.androidtv.ui.settings.screen
 
 import androidx.compose.runtime.Composable
@@ -98,7 +98,7 @@ fun SettingsMainScreen() {
 			ListButton(
 				leadingContent = { Icon(painterResource(R.drawable.btr_nav_mark), contentDescription = null) },
 				headingContent = { Text(stringResource(R.string.pref_about_title)) },
-				captionContent = { Text("Reelshade   ·   ${BuildConfig.VERSION_NAME}") },
+				captionContent = { Text("Silkfin   ·   ${BuildConfig.VERSION_NAME}") },
 				onClick = { router.push(Routes.ABOUT) },
 				modifier = Modifier.focusKey(Routes.ABOUT),
 			)

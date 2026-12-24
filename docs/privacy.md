@@ -1,6 +1,6 @@
-# Reelshade data and privacy
+# Silkfin data and privacy
 
-This page describes the Android TV app distributed at [sb3ku/reelshade](https://github.com/sb3ku/reelshade) in version 1.0.0. Updated 24 December 2026.
+This page describes the Android TV app distributed at [sb3ku/silkfin](https://github.com/sb3ku/silkfin) in version 1.0.1. Updated 24 December 2026.
 
 ## Connecting to Jellyfin
 
@@ -10,7 +10,7 @@ Your server receives library queries, searches, playback activity, device inform
 
 ## What stays on the TV
 
-Reelshade uses the library and watch history it retrieves from your server to rank suggested titles on the TV. It can cache artwork and store local settings. When Android TV recommendations or system search are enabled, titles and artwork can appear outside the app. Consider other viewers if you share the TV.
+Silkfin uses the library and watch history it retrieves from your server to rank suggested titles on the TV. It can cache artwork and store local settings. When Android TV recommendations or system search are enabled, titles and artwork can appear outside the app. Consider other viewers if you share the TV.
 
 ## Diagnostics
 
@@ -22,10 +22,10 @@ Under **Settings → Crash reporting**, switch off **Include logs** to limit the
 
 Voice search uses your device’s configured speech service. Opening a trailer, browser link or external video player shares the requested address or playback information with the selected app. Its own terms apply.
 
-When signed in as an administrator, Reelshade can check the selected server for an optional companion plugin. A paired installation can contact additional services through the plugin and load external images. This distribution includes no server plugin or service credentials.
+When signed in as an administrator, Silkfin can check the selected server for an optional companion plugin. A paired installation can contact additional services through the plugin and load external images. This distribution includes no server plugin or service credentials.
 
 ## Your choices
 
-Sign out when you finish on a shared device. Clear Reelshade’s app storage in Android settings to remove its local data. Clearing local data leaves your server account and viewing history intact. Contact the server administrator about server-side records and session revocation.
+Sign out when you finish on a shared device. Clear Silkfin’s app storage in Android settings to remove its local data. Clearing local data leaves your server account and viewing history intact. Contact the server administrator about server-side records and session revocation.
 
-For questions about this app, open a [Reelshade issue](https://github.com/sb3ku/reelshade/issues). Issues are public. Keep account information, server addresses, credentials and unredacted logs private.
+For questions about this app, open a [Silkfin issue](https://github.com/sb3ku/silkfin/issues). Issues are public. Keep account information, server addresses, credentials and unredacted logs private.

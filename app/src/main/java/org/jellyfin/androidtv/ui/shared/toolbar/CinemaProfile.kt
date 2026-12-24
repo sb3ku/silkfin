@@ -48,7 +48,7 @@ internal fun CinemaProfile(
 			verticalArrangement = Arrangement.spacedBy(6.dp),
 		) {
 			if (!confirm && !picking) ProfileAvatar(avatar, name, image, Modifier.size(42.dp))
-			Text(if (confirm) "Sign out of Reelshade?" else if (picking) "Profile picture" else greeting(name),
+			Text(if (confirm) "Sign out of Silkfin?" else if (picking) "Profile picture" else greeting(name),
 				color = CinemaIvory, fontWeight = FontWeight.SemiBold, fontSize = 21.sp,
 				maxLines = 2, overflow = TextOverflow.Ellipsis)
 			Text(

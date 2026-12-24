@@ -1,4 +1,4 @@
-// Modified for Reelshade on 2026-12-24. See CHANGES.md.
+// Modified for Silkfin on 2026-12-24. See CHANGES.md.
 package org.jellyfin.androidtv.telemetry
 
 import android.app.Application
@@ -70,7 +70,7 @@ object TelemetryService {
 			val connection = URL(url).openConnection() as HttpURLConnection
 			// Add authorization
 			val clientName = buildString {
-				append("Reelshade")
+				append("Silkfin")
 				if (BuildConfig.DEBUG) append(" (debug)")
 			}
 			val authorization = AuthorizationHeaderBuilder.buildHeader(
@@ -98,9 +98,9 @@ object TelemetryService {
 		private fun CrashReportData.toReport(): String = buildMarkdown {
 			// Header
 			appendLine("---")
-			appendLine("client: Reelshade")
+			appendLine("client: Silkfin")
 			appendLine("client_version: ${BuildConfig.VERSION_NAME}")
-			appendLine("client_repository: https://github.com/sb3ku/reelshade")
+			appendLine("client_repository: https://github.com/sb3ku/silkfin")
 			appendLine("type: crash_report")
 			appendLine("format: markdown")
 			appendLine("---")
