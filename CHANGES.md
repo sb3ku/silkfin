@@ -1,3 +1,7 @@
+# Silkfin 2.0.1
+
+24 December 2026. Fixed an issue where a collection opened from Timeline could stay on screen after pressing Back. Both the remote key and the on-screen Back button return to the film details. No server update is required.
+
 # Silkfin 2.0.0
 
 24 December 2026

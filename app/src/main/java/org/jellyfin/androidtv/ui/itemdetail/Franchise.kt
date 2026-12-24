@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -129,8 +130,16 @@ internal class FranchisePresenter : DetailCardPresenter<Franchise>() {
 // view disposes its composition and returns control to the selected timeline card.
 internal fun FullDetailsFragment.showFranchise(container: ViewGroup, franchise: Franchise, onNavigate: () -> Unit) {
 	if (!isResumed || container.childCount != 1) return
-	val overlay = ComposeView(container.context)
-	fun close() { container.removeView(overlay) }
+	// This view lives inside a pooled Leanback row. The default disposal policy
+	// can keep the separate dialog window alive after its host has been removed.
+	val overlay = ComposeView(container.context).apply {
+		setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
+	}
+	fun close() {
+		if (overlay.parent !== container) return
+		overlay.disposeComposition()
+		container.removeView(overlay)
+	}
 	overlay.setContent {
 		JellyfinTheme {
 			DialogBase(true, ::close) {
