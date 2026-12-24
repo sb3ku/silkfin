@@ -152,6 +152,7 @@ internal fun RequestDetailsDialog(
 			}
 		}
 	}
+	val guard = org.jellyfin.androidtv.ui.settings.rememberAdminGuard()
 	fun send(action: RequestAction) {
 		val info = details ?: return
 		if (sending || action != confirmation || failure != null) return
@@ -202,6 +203,9 @@ internal fun RequestDetailsDialog(
 					}
 					Text(title.title, color = CinemaText, fontSize = 36.sp, fontWeight = FontWeight.Bold,
 						letterSpacing = (-1.3).sp, lineHeight = 38.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+					title.upcomingSeasons.firstOrNull()?.let { season ->
+						Text("Season ${season.number}  ·  ${season.airDate.format(calendarDate)}", color = CinemaText, fontSize = 14.sp)
+					}
 					Text(title.facts, color = CinemaText, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
 					title.tagline?.let {
 						Text(it, color = CinemaText, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1,
@@ -334,7 +338,9 @@ internal fun RequestDetailsDialog(
 					val dismissLabel = if (action == null) "Close" else "Back"
 					RequestButton(dismissLabel, Modifier.focusRequester(safe), onClick = ::dismiss)
 					if (action != null) {
-						RequestButton(action.label, enabled = !sending) { send(action) }
+						RequestButton(action.label, enabled = !sending) {
+							if (action == RequestAction.Create) guard { send(action) } else send(action)
+						}
 					} else if (details != null && failure == null) {
 						for (option in RequestAction.entries.filter(title::permits)) {
 							val ready = option != RequestAction.Create ||
@@ -354,7 +360,7 @@ internal fun RequestDetailsDialog(
 private fun RequestInfo(title: RequestTitle) {
 	val progress = LocalRequestProgress.current
 	val atOpen = remember(title) { progress }
-	val badge = if (progress === atOpen) DownloadBadge(title.status, title.downloadPercent) else progress.resolve(title)
+	val badge = if (progress === atOpen) DownloadBadge(title.status, title.downloadPercent, title.etaSeconds) else progress.resolve(title)
 	val indicator = badge.takeIf { it.status in requestBadges }
 	val fallback = badge.status.ifBlank { title.requestState.orEmpty() }
 	val date = remember(title.requestedAt) {
@@ -379,8 +385,10 @@ private fun RequestInfo(title: RequestTitle) {
 private fun RequestField(label: String, value: String, badge: DownloadBadge? = null) {
 	Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
 		Text(label, Modifier.width(108.dp), color = CinemaMuted, fontSize = 13.sp)
-		if (badge != null) RequestStatusBadge(badge, if (badge.downloadPercent != null) Modifier.width(132.dp) else Modifier)
-		else Text(
+		if (badge != null) {
+			RequestStatusBadge(badge, if (badge.downloadPercent != null) Modifier.width(132.dp) else Modifier)
+			etaLabel(badge.etaSeconds)?.let { Text(it, Modifier.padding(start = 11.dp), color = CinemaMuted, fontSize = 13.sp) }
+		} else Text(
 			value, color = CinemaText, fontSize = 14.sp, fontWeight = FontWeight.Medium,
 			maxLines = 1, overflow = TextOverflow.Ellipsis,
 		)
@@ -424,9 +432,10 @@ private fun QualityChoices(
 @Composable
 private fun SeasonChoices(title: RequestTitle, selected: Set<Int>, onChange: (Set<Int>) -> Unit) {
 	val available = title.availableSeasons
+	val missing = title.status == "Partial" || title.usesExistingProfile
 	Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
 		Text(
-			if (title.status == "Partial") "Missing seasons" else "Choose seasons",
+			if (missing) "Missing seasons" else "Choose seasons",
 			color = CinemaText, fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
 		)
 		Spacer(Modifier.weight(1f))
@@ -435,7 +444,7 @@ private fun SeasonChoices(title: RequestTitle, selected: Set<Int>, onChange: (Se
 	Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
 		val all = available.size == selected.size
 		if (available.size > 1) RequestButton(
-			"All released", Modifier.width(132.dp), active = all, icon = if (all) R.drawable.cinema_check else null,
+			if (missing) "All missing" else "All released", Modifier.width(132.dp), active = all, icon = if (all) R.drawable.cinema_check else null,
 		) {
 			onChange(if (all) emptySet() else available.toSet())
 		}

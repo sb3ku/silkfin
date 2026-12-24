@@ -59,6 +59,7 @@ fun PlaybackController.disableDefaultSubtitles() {
 @OptIn(UnstableApi::class)
 @JvmOverloads
 fun PlaybackController.setSubtitleIndex(index: Int, force: Boolean = false) {
+	clearReplay()
 	Timber.i("Switching subtitles from index ${mCurrentOptions.subtitleStreamIndex} to $index")
 
 	// Already using this subtitle index

@@ -96,7 +96,7 @@ internal fun collectionReleases(current: UUID, members: List<BaseItemDto>): List
 internal fun middleEarthTitles(items: List<BaseItemDto>) =
 	discoveryCollections(items).firstOrNull { it.title == "Middle-earth" }?.items.orEmpty()
 
-internal suspend fun ApiClient.detailTimeline(item: BaseItemDto): List<BaseItemDto> {
+internal suspend fun ApiClient.detailTimeline(item: BaseItemDto): Franchise? {
 	// Reuse Discover’s existing film collection, even on servers without a
 	// Box Sets library. Search only for its two series and re-check every hit.
 	if (middleEarthTitles(listOf(item)).isNotEmpty()) {
@@ -104,11 +104,12 @@ internal suspend fun ApiClient.detailTimeline(item: BaseItemDto): List<BaseItemD
 			itemsApi.getItems(
 				searchTerm = title, recursive = true, collapseBoxSetItems = false, imageTypeLimit = 1,
 				includeItemTypes = setOf(BaseItemKind.MOVIE), fields = setOf(ItemFields.PROVIDER_IDS, ItemFields.ORIGINAL_TITLE),
+				enableUserData = true,
 				limit = 50, enableTotalRecordCount = false,
 			).content.items
 		}
 		val releases = collectionReleases(item.id, middleEarthTitles(films))
-		if (releases.isNotEmpty()) return releases
+		if (releases.isNotEmpty()) return Franchise("Middle-earth", releases)
 	}
 
 	val grouped = itemsApi.getItems(
@@ -136,10 +137,10 @@ internal suspend fun ApiClient.detailTimeline(item: BaseItemDto): List<BaseItemD
 	for (box in candidates) {
 		val members = itemsApi.getItems(
 			parentId = box.id, recursive = false, collapseBoxSetItems = false, imageTypeLimit = 1,
-			fields = setOf(ItemFields.PROVIDER_IDS), enableTotalRecordCount = false,
+			fields = setOf(ItemFields.PROVIDER_IDS), enableUserData = true, enableTotalRecordCount = false,
 		).content.items
 		val releases = collectionReleases(item.id, members)
-		if (releases.isNotEmpty()) return releases
+		if (releases.isNotEmpty()) return Franchise(box.name?.takeIf(String::isNotBlank) ?: "Collection", releases)
 	}
-	return emptyList()
+	return null
 }

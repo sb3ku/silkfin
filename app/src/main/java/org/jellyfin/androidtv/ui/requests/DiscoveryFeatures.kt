@@ -134,7 +134,7 @@ internal fun DiscoveryFeature(
 		shape = shape,
 		colors = ButtonDefaults.colors(containerColor = CinemaNight, focusedContainerColor = CinemaNight),
 	) {
-		Crossfade(pick, Modifier.fillMaxSize(), tween(240), label = "Discover feature") { feature ->
+		Crossfade(pick, Modifier.fillMaxSize(), tween(motionDuration(240)), label = "Discover feature") { feature ->
 			val title = feature.item
 			DiscoveryArt(title, Modifier.fillMaxSize())
 			Column(Modifier.fillMaxHeight().fillMaxWidth(.60f).padding(horizontal = 24.dp), verticalArrangement = Arrangement.Center) {

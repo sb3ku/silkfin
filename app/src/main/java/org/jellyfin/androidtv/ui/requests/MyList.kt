@@ -72,6 +72,7 @@ internal fun rememberSavedTitles(client: RequestsClient): SavedTitles {
 }
 
 internal fun Fragment.myListAction(media: BaseItemDto, ready: (saved: Boolean, toggle: () -> Unit) -> Unit) {
+	if (org.jellyfin.androidtv.ui.settings.SilkfinPrefs.kids(requireContext())) return
 	val sessions by inject<SessionRepository>()
 	val session = sessions.currentSession.value ?: return
 	if (sessions.state.value != SessionRepositoryState.READY) return

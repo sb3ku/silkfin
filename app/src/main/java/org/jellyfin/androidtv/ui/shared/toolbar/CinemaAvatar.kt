@@ -29,6 +29,10 @@ internal enum class Avatar(val label: String, val icon: Int, val light: Color, v
 	Explorer("Explorer", R.drawable.wave_discover, Color(0xFF6AAEAD), Color(0xFF163F4D)),
 	Studio("Studio", R.drawable.wave_music, Color(0xFFBF7E99), Color(0xFF572D4C)),
 	Noir("Noir", R.drawable.btr_nav_mark, Color(0xFF61646C), Color(0xFF151621)),
+	Classic("Classic", R.drawable.wave_tv, Color(0xFFC09964), Color(0xFF51322A)),
+	Heart("Heart", R.drawable.wave_heart_active, Color(0xFFD58D80), Color(0xFF76394A)),
+	Midnight("Midnight", R.drawable.wave_play, Color(0xFF597EBA), Color(0xFF1F2C51)),
+	Matinee("Matinee", R.drawable.wave_trailer, Color(0xFF90AA82), Color(0xFF234A49)),
 }
 
 internal fun greeting(name: String, hour: Int = LocalTime.now().hour): String {
@@ -41,7 +45,7 @@ internal fun greeting(name: String, hour: Int = LocalTime.now().hour): String {
 }
 
 @Composable
-internal fun ProfileAvatar(avatar: Avatar, name: String, image: String?, modifier: Modifier) {
+internal fun ProfileAvatar(avatar: Avatar, name: String, image: String?, modifier: Modifier, initialSize: Int = 12) {
 	Box(modifier.clip(CircleShape).background(Brush.linearGradient(listOf(avatar.light, avatar.dark)))
 		.border(.5.dp, Color(0x30FFFFFF), CircleShape).semantics { contentDescription = avatar.label },
 		contentAlignment = Alignment.Center,
@@ -49,7 +53,7 @@ internal fun ProfileAvatar(avatar: Avatar, name: String, image: String?, modifie
 		when {
 			avatar.icon != 0 -> Icon(painterResource(avatar.icon), null, Modifier.fillMaxSize(.54f), tint = Color.White)
 			image != null -> ProfilePicture(image, Modifier.fillMaxSize())
-			else -> Text(name.take(1).uppercase().ifBlank { "?" }, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+			else -> Text(name.take(1).uppercase().ifBlank { "?" }, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = initialSize.sp)
 		}
 	}
 }

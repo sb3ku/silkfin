@@ -102,8 +102,12 @@ internal fun SpotlightControls(
 	val favorite = favorites[item.id] ?: (item.userData?.isFavorite == true)
 	val heart = remember { FocusRequester() }
 	val info = remember { FocusRequester() }
+	val dice = remember { FocusRequester() }
+	var picking by remember { mutableStateOf(false) }
+	if (picking) SurpriseMe { picking = false }
 	val previous = remember { FocusRequester() }
 	val next = remember { FocusRequester() }
+	val reduced = org.jellyfin.androidtv.ui.settings.SilkfinPrefs.reduceMotion(context)
 	val resume = (item.userData?.playbackPositionTicks ?: 0) > 0L
 	Row(
 		modifier = Modifier
@@ -128,7 +132,7 @@ internal fun SpotlightControls(
 		val label = if (favorite) "Remove from favorites" else "Add to favorites"
 		ButtonBase(
 			modifier = Modifier.size(38.dp).focusRequester(heart)
-				.focusProperties { left = info; right = if (total > 1) previous else FocusRequester.Cancel }
+				.focusProperties { left = info; right = dice }
 				.border(.7.dp, Color(0x24FFFFFF), CircleShape),
 			shape = CircleShape, colors = navigationColors(Color(0xD72B2E34)),
 			onClick = {
@@ -152,6 +156,12 @@ internal fun SpotlightControls(
 			Icon(ImageVector.vectorResource(if (favorite) R.drawable.wave_heart_active else R.drawable.wave_heart),
 				label, Modifier.align(Alignment.Center).size(16.5.dp))
 		}
+		HeroButton("Surprise Me", R.drawable.ic_shuffle,
+			Modifier.focusRequester(dice).focusProperties {
+				left = heart
+				right = if (total > 1) previous else FocusRequester.Cancel
+			},
+		) { picking = true }
 	}
 	if (total > 1) {
 		Row(
@@ -161,7 +171,7 @@ internal fun SpotlightControls(
 		) {
 			fun change(delta: Int) { onStep((index + delta + total) % total) }
 			FeatureArrow(true, Modifier.focusRequester(previous).focusProperties {
-				left = heart
+				left = dice
 				right = next
 				up = start
 				down = rows
@@ -173,7 +183,7 @@ internal fun SpotlightControls(
 			}) { change(-1) }
 			Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
 				repeat(total) {
-					val emphasis by animateFloatAsState(if (index == it) 1f else 0f, tween(240), label = "Feature indicator")
+					val emphasis by animateFloatAsState(if (index == it) 1f else 0f, tween(if (reduced) 0 else 240), label = "Feature indicator")
 					Box(Modifier.size((4.5f + 11f * emphasis).dp, 4.5.dp)
 						.background(CinemaIvory.copy(alpha = .38f + .62f * emphasis), CircleShape))
 				}

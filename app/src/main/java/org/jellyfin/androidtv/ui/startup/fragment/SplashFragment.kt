@@ -47,8 +47,9 @@ fun SplashScreen() {
 	}
 
 	AppBackground()
-	val reveal = remember { Animatable(0f) }
-	LaunchedEffect(Unit) { reveal.animateTo(1f, tween(640, easing = LinearEasing)) }
+	val reduced = org.jellyfin.androidtv.ui.settings.SilkfinPrefs.reduceMotion(androidx.compose.ui.platform.LocalContext.current)
+	val reveal = remember { Animatable(if (reduced) 1f else 0f) }
+	LaunchedEffect(Unit) { if (!reduced) reveal.animateTo(1f, tween(640, easing = LinearEasing)) }
 
 	// The vector already contains the mark. Split in the empty gap between
 	// the ribbons and the lettering so both settle at their original positions.

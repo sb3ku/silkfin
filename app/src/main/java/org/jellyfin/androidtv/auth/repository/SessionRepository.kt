@@ -1,6 +1,8 @@
 // Modified for Reelshade on 2026-12-24. See CHANGES.md.
 package org.jellyfin.androidtv.auth.repository
 
+import android.content.Context
+import org.jellyfin.androidtv.ui.settings.SilkfinPrefs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -57,6 +59,7 @@ class SessionRepositoryImpl(
 	private val userRepository: UserRepository,
 	private val serverRepository: ServerRepository,
 	private val telemetryPreferences: TelemetryPreferences,
+	private val context: Context,
 ) : SessionRepository {
 	private val currentSessionMutex = Mutex()
 	private val _currentSession = MutableStateFlow<Session?>(null)
@@ -90,7 +93,7 @@ class SessionRepositoryImpl(
 
 	override suspend fun switchCurrentSession(serverId: UUID, userId: UUID): Boolean {
 		// No change in user - don't switch
-		if (currentSession.value?.userId == userId) {
+		if (currentSession.value?.userId == userId && currentSession.value?.serverId == serverId) {
 			Timber.d("Current session user is the same as the requested user")
 			return false
 		}
@@ -118,6 +121,7 @@ class SessionRepositoryImpl(
 	override fun destroyCurrentSession() {
 		Timber.i("Destroying current session")
 
+		userApiClient.applySession(null)
 		clearCrashDestination()
 		userRepository.setCurrentUser(null)
 		serverRepository.setCurrentServer(null)
@@ -130,7 +134,8 @@ class SessionRepositoryImpl(
 
 		if (session != null) {
 			// No change in session - don't switch
-			if (currentSession.value?.userId == session.userId) return true
+			if (!SilkfinPrefs.allowed(context, session.serverId, session.userId)) return false
+			if (currentSession.value?.userId == session.userId && currentSession.value?.serverId == session.serverId) return true
 
 			// Update last active user
 			authenticationPreferences[AuthenticationPreferences.lastServerId] = session.serverId.toString()
@@ -146,10 +151,18 @@ class SessionRepositoryImpl(
 		Timber.i("Updating current session. userId=${session?.userId} server=${server?.serverVersion}")
 
 		val applied = userApiClient.applySession(session, deviceInfo)
-		if (applied && session != null) {
+		if (!applied) {
+			destroyCurrentSession()
+			return false
+		}
+		if (session != null) {
 			try {
 				val user = withContext(Dispatchers.IO) {
 					userApiClient.userApi.getCurrentUser().content
+				}
+				if (SilkfinPrefs.kids(context) && (user.id != session.userId || !SilkfinPrefs.eligible(user.policy))) {
+					destroyCurrentSession()
+					return false
 				}
 				userRepository.setCurrentUser(user)
 				serverRepository.setCurrentServer(server)

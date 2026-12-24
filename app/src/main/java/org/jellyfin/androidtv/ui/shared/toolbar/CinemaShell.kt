@@ -114,6 +114,7 @@ internal fun CinemaShell(
 	val server by koinInject<ServerRepository>().currentServer.collectAsState()
 	val telemetry = koinInject<TelemetryPreferences>()
 	var profile by remember { mutableStateOf(false) }
+	var surprise by remember { mutableStateOf(false) }
 	val prefs = koinInject<UserPreferences>()
 	val settingsVisible by settings.visible.collectAsState()
 	val clock = remember(settingsVisible) { prefs[UserPreferences.clockBehavior] }
@@ -189,8 +190,9 @@ internal fun CinemaShell(
 		if (genres) closeGenres() else contentFocus.requestFocus()
 	}
 
+	val reduceMotion = org.jellyfin.androidtv.ui.settings.SilkfinPrefs.reduceMotion(context)
 	val arrival = remember(page, libraryId, selectedGenre) { androidx.compose.animation.core.Animatable(0f) }
-	LaunchedEffect(arrival) { arrival.animateTo(1f, tween(220, easing = LinearOutSlowInEasing)) }
+	LaunchedEffect(arrival, reduceMotion) { if (reduceMotion) arrival.snapTo(1f) else arrival.animateTo(1f, tween(220, easing = LinearOutSlowInEasing)) }
 	Box(Modifier.fillMaxSize().graphicsLayer {
 		alpha = .45f + .55f * arrival.value
 		translationY = (1f - arrival.value) * 6.dp.toPx()
@@ -215,7 +217,7 @@ internal fun CinemaShell(
 					CinemaDrawer.Menu -> 148f
 					CinemaDrawer.Genres -> 368f
 				}
-				val inset by animateFloatAsState(extra, tween(190, easing = LinearOutSlowInEasing), label = "Page inset")
+				val inset by animateFloatAsState(extra, tween(if (reduceMotion) 0 else 190, easing = LinearOutSlowInEasing), label = "Page inset")
 				Box(Modifier.fillMaxSize().graphicsLayer {
 					transformOrigin = TransformOrigin(0f, .5f)
 					translationX = inset.dp.toPx()
@@ -245,6 +247,7 @@ internal fun CinemaShell(
 			activity?.startActivity(ActivityDestinations.startup(activity))
 			activity?.finishAfterTransition()
 		}
+		if (surprise) org.jellyfin.androidtv.ui.home.SurpriseMe { surprise = false }
 		if (profile) CinemaProfile(
 			name = user?.name.orEmpty(), server = server?.name,
 			avatar = avatar, image = user?.primaryImage?.getUrl(api),
@@ -258,7 +261,7 @@ internal fun CinemaShell(
 			},
 			onClose = { profile = false },
 			onSettings = { profile = false; settings.show() },
-			onSwitch = ::chooseProfile,
+			onSwitch = { org.jellyfin.androidtv.ui.settings.ParentalControls.unlock(context, ::chooseProfile) },
 			onSignOut = {
 				val account = user?.toPublicUser()
 				val signedOut = account != null && account.serverId == session.currentSession.value?.serverId &&
@@ -305,6 +308,7 @@ internal fun CinemaShell(
 					if (page == CinemaPage.Requests) contentFocus.requestFocus() else navigation.navigate(Destinations.requests)
 				}
 			}
+			MenuEntry("Surprise Me", R.drawable.ic_shuffle, reveal, null) { surprise = true }
 			for (item in items) key(item.id) {
 				val icon = when (item.collectionType) {
 					CollectionType.MOVIES -> R.drawable.wave_film

@@ -38,6 +38,8 @@ import org.jellyfin.androidtv.auth.repository.ServerRepository
 import org.jellyfin.androidtv.auth.repository.ServerUserRepository
 import org.jellyfin.androidtv.data.service.BackgroundService
 import org.jellyfin.androidtv.databinding.FragmentServerBinding
+import org.jellyfin.androidtv.ui.settings.ParentalControls
+import org.jellyfin.androidtv.ui.settings.SilkfinPrefs
 import org.jellyfin.androidtv.ui.ServerButtonView
 import org.jellyfin.androidtv.ui.card.UserCardView
 import org.jellyfin.androidtv.ui.startup.StartupViewModel
@@ -79,7 +81,7 @@ class ServerFragment : Fragment() {
 		_binding = FragmentServerBinding.inflate(inflater, container, false)
 
 		val userAdapter = UserAdapter(requireContext(), server, startupViewModel, authenticationRepository, serverUserRepository)
-		userAdapter.onItemPressed = { user ->
+		fun openProfile(user: User) {
 			startupViewModel.authenticate(server, user).onEach { state ->
 				when (state) {
 					// Ignored states
@@ -105,6 +107,10 @@ class ServerFragment : Fragment() {
 					).show()
 				}
 			}.launchIn(lifecycleScope)
+		}
+		userAdapter.onItemPressed = { user ->
+			if (SilkfinPrefs.allowed(requireContext(), server.id, user.id)) openProfile(user)
+			else ParentalControls.unlock(requireContext()) { if (isResumed) openProfile(user) }
 		}
 		binding.users.adapter = userAdapter
 		binding.users.setHorizontalSpacing(PROFILE_SPACING.dp(requireContext()))
@@ -154,7 +160,7 @@ class ServerFragment : Fragment() {
 			version = server.version
 		}
 
-		binding.addUserButton.setOnClickListener {
+		fun openManualLogin() {
 			navigateFragment<UserLoginFragment>(
 				args = createBundle {
 					putString(UserLoginFragment.ARG_SERVER_ID, server.id.toString())
@@ -162,9 +168,12 @@ class ServerFragment : Fragment() {
 				}
 			)
 		}
+		binding.addUserButton.setOnClickListener {
+			ParentalControls.unlock(requireContext()) { openManualLogin() }
+		}
 
 		binding.serverButton.setOnClickListener {
-			navigateFragment<SelectServerFragment>(keepToolbar = true)
+			ParentalControls.unlock(requireContext()) { if (isResumed) navigateFragment<SelectServerFragment>(keepToolbar = true) }
 		}
 
 		if (!server.versionSupported) {
@@ -209,7 +218,7 @@ class ServerFragment : Fragment() {
 
 		val server = serverIdArgument?.let(startupViewModel::getServer)
 		if (server != null) startupViewModel.loadUsers(server)
-		else navigateFragment<SelectServerFragment>(keepToolbar = true)
+		else ParentalControls.unlock(requireContext()) { if (isResumed) navigateFragment<SelectServerFragment>(keepToolbar = true) }
 	}
 
 	private class UserAdapter(
@@ -230,6 +239,9 @@ class ServerFragment : Fragment() {
 		}
 
 		override fun onBindViewHolder(holder: ViewHolder, user: User) {
+			val avatarKey = "${server.id}/${user.id}/avatar"
+			val selected = context.getSharedPreferences("cinema-profiles", Context.MODE_PRIVATE).getString(avatarKey, null)
+			holder.cardView.avatar = org.jellyfin.androidtv.ui.shared.toolbar.Avatar.entries.firstOrNull { it.name == selected }
 			holder.cardView.name = user.name
 			holder.cardView.image = startupViewModel.getUserImage(server, user)
 
@@ -237,15 +249,17 @@ class ServerFragment : Fragment() {
 				// Logout button
 				if (user is PrivateUser && user.accessToken != null) {
 					item(context.getString(R.string.lbl_sign_out)) {
-						authenticationRepository.logout(user)
+						ParentalControls.guard(context) { authenticationRepository.logout(user) }
 					}
 				}
 
 				// Remove button
 				if (user is PrivateUser) {
 					item(context.getString(R.string.lbl_remove)) {
-						serverUserRepository.deleteStoredUser(user)
-						startupViewModel.loadUsers(server)
+						ParentalControls.guard(context) {
+							serverUserRepository.deleteStoredUser(user)
+							startupViewModel.loadUsers(server)
+						}
 					}
 				}
 			}

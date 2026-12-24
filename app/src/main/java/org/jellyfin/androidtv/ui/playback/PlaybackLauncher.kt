@@ -1,3 +1,4 @@
+// Modified for Silkfin on 2026-12-24. See CHANGES.md.
 package org.jellyfin.androidtv.ui.playback
 
 import android.content.Context
@@ -52,7 +53,7 @@ class PlaybackLauncher(
 		} else {
 			val items = if (shuffle) items.shuffled() else items
 
-			videoQueueManager.setCurrentVideoQueue(items.toList())
+			videoQueueManager.setCurrentVideoQueue(items.toList(), shuffle)
 			videoQueueManager.setCurrentMediaPosition(itemsPosition)
 
 			if (items.isEmpty()) return

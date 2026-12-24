@@ -16,7 +16,7 @@ import org.jellyfin.sdk.model.api.ItemFields
 import java.time.LocalDate
 
 private val posterPath = Regex("""/[a-zA-Z0-9_-]{1,128}\.(jpg|jpeg|png|webp)""")
-private val statuses = setOf("Pending", "Processing", "Available", "Declined", "Failed", "Partial", "Blocked", "Deleted")
+internal val statuses = setOf("Pending", "Processing", "Available", "Declined", "Failed", "Partial", "Blocked", "Deleted")
 
 internal enum class RequestAction(val label: String, val success: String) {
 	Create("Request", "Request submitted"),
@@ -92,6 +92,8 @@ internal data class RequestTitle(
 	val director: String? = null,
 	val cast: List<String> = emptyList(),
 	val tagline: String? = null,
+	val etaSeconds: Int? = null,
+	val upcomingSeasons: List<SeasonPremiere> = emptyList(),
 ) {
 	val key get() = type to tmdbId
 	val isSeries get() = type == "tv"
@@ -168,6 +170,8 @@ internal fun JsonObject.requestTitle(): RequestTitle? {
 		defaultProfileId = text("defaultProfileId").toIntOrNull()?.takeIf { id -> profiles.any { it.id == id } },
 		usesExistingProfile = existing,
 		downloadPercent = downloadPercent(),
+		etaSeconds = etaSeconds(),
+		upcomingSeasons = premieres(LocalDate.now()),
 		profileName = text("profileName").ifBlank { null },
 		requestedAt = text("requestedAt").ifBlank { null },
 		requestedBy = text("requestedBy").ifBlank { null },
@@ -300,11 +304,14 @@ internal class RequestsClient(
 		Json.parseToJsonElement(result.body.decodeToString()).jsonObject
 	}
 
+	var advancedFilters = false
+		private set
 	var filtersAvailable = false
 		private set
 
 	suspend fun available(): Boolean {
 		val result = call("Capabilities")
+		advancedFilters = result["advancedFilters"]?.jsonPrimitive?.booleanOrNull == true
 		filtersAvailable = result["filters"]?.jsonPrimitive?.booleanOrNull == true
 		return result["requests"]?.jsonPrimitive?.booleanOrNull == true
 	}
@@ -353,6 +360,35 @@ internal class RequestsClient(
 		titles
 	}
 
+	suspend fun librarySeries(page: Int) = withContext(Dispatchers.IO) {
+		verifySession()
+		val titles = api.itemsApi.getItems(
+			startIndex = (page - 1) * SeasonPageSize, limit = SeasonPageSize + 1,
+			recursive = true, enableTotalRecordCount = false, enableImages = false,
+			includeItemTypes = setOf(BaseItemKind.SERIES), fields = setOf(ItemFields.PROVIDER_IDS),
+			sortBy = setOf(org.jellyfin.sdk.model.api.ItemSortBy.SORT_NAME),
+		).content.items
+		verifySession()
+		titles
+	}
+
+	// Only cache the read-only preview. Opening a poster always reloads the full title and permissions.
+	private val previews = linkedMapOf<Int, Pair<Long, RequestTitle>>()
+
+	suspend fun seasonPreview(id: Int, year: Int): RequestTitle? {
+		verifySession()
+		require(id > 0 && advancedFilters)
+		val cached = previews[id]
+		val now = android.os.SystemClock.elapsedRealtime()
+		if (cached != null && now - cached.first < 300_000) return cached.second.takeIf { it.year == year }
+		val params = mapOf("type" to "tv", "tmdbId" to id.toString(), "seasonsOnly" to "true")
+		val item = requireNotNull(call("Title", params).requestTitle())
+		check(item.id == null && item.isSeries && item.tmdbId == id)
+		if (previews.size >= 60) previews.remove(previews.keys.first())
+		previews[id] = now to item
+		return item.takeIf { it.year == year }
+	}
+
 	suspend fun watched() = withContext(Dispatchers.IO) {
 		verifySession()
 		val history = api.watchedHistory()
@@ -395,5 +431,6 @@ internal class RequestsClient(
 			call("Requests/${requireNotNull(item.id)}/${action.name.lowercase()}", method = HttpMethod.POST)
 		}
 		check(result["ok"]?.jsonPrimitive?.booleanOrNull == true)
+		if (item.isSeries) previews.remove(item.tmdbId)
 	}
 }

@@ -3,6 +3,8 @@ package org.jellyfin.androidtv.ui.home
 import java.time.LocalDate
 import kotlin.random.Random
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import org.jellyfin.androidtv.constant.ChangeTriggerType
 import org.jellyfin.androidtv.data.repository.ItemRepository
 import org.jellyfin.androidtv.ui.browsing.BrowseRowDef
@@ -23,8 +25,16 @@ internal fun recommendations(
 ): List<Pair<String, List<BaseItemDto>>> {
 	fun BaseItemDto.root() = if (type == BaseItemKind.EPISODE) seriesId ?: id else id
 	val watched = history.map { it.root() }.distinct()
+	val favorites = catalog.filter { it.userData?.isFavorite == true }
 	val exclude = watched.toSet() + unfinished.map { it.root() }
-	val seeds = watched.mapNotNull { id -> catalog.firstOrNull { it.id == id } }.take(8)
+	val byId = catalog.associateBy { it.id }
+	val seeds = watched.mapNotNull { id -> byId[id] ?: history.firstOrNull { it.id == id } }.take(8)
+	// Recent titles and explicitly saved favorites count more than older views.
+	val interests = (seeds + favorites.take(12)).distinctBy { it.id }.flatMapIndexed { index, item ->
+		val weight = (8 - index).coerceAtLeast(1) + if (item.userData?.isFavorite == true) 6 else 0
+		item.genres.orEmpty().map { it to weight }
+	}.groupBy({ it.first }, { it.second }).mapValues { it.value.sum() }
+	fun affinity(item: BaseItemDto) = item.genres.orEmpty().sumOf { interests[it] ?: 0 } / 8.0
 	// Watching one edition also rules out recommending another cut of the same film.
 	val fresh = cinemaGroups(catalog).mapNotNull { editions ->
 		if (editions.any { it.id in exclude || it.userData?.played == true || (it.userData?.playbackPositionTicks ?: 0L) > 0L })
@@ -43,7 +53,7 @@ internal fun recommendations(
 	// Vary ties each day while keeping recommendations stable throughout a browsing session.
 	val tonight = fresh.filterNot { it in similar }.shuffled(Random(day))
 		.sortedByDescending { item ->
-			seeds.sumOf { overlap(item, it) } + (item.communityRating?.toDouble() ?: 0.0) / 3.0
+			affinity(item) + (item.communityRating?.toDouble() ?: 0.0) / 3.0
 		}.take(12)
 	val movies = fresh.filter { it.type == BaseItemKind.MOVIE }
 	val minute = 600_000_000L
@@ -68,40 +78,98 @@ internal fun recommendations(
 			(it.productionYear ?: year) <= year - 3 && (it.communityRating ?: 0f) >= 7f
 		})
 		shelf("Weekend Picks", weekly.filter { (it.runTimeTicks ?: 0L) in (90 * minute + 1)..(180 * minute) }
-			.sortedByDescending { item -> seeds.sumOf { overlap(item, it) } })
+			.sortedByDescending { item -> affinity(item) })
 	}
 }
 
 internal suspend fun ApiClient.watchedHistory(): List<BaseItemDto> = itemsApi.getItems(
 		recursive = true, includeItemTypes = setOf(BaseItemKind.MOVIE, BaseItemKind.EPISODE),
-		limit = 50, enableImages = false, sortBy = setOf(ItemSortBy.DATE_PLAYED), sortOrder = setOf(SortOrder.DESCENDING),
+		limit = 50, fields = setOf(ItemFields.GENRES), enableImages = false, sortBy = setOf(ItemSortBy.DATE_PLAYED), sortOrder = setOf(SortOrder.DESCENDING),
 	).content.items.filter { it.userData?.lastPlayedDate != null || it.userData?.played == true || (it.userData?.playbackPositionTicks ?: 0L) > 0L }
 
-internal suspend fun ApiClient.homePicks(): List<HomeFragmentRow> = try {
-	val catalog = itemsApi.getItems(
-		recursive = true, includeItemTypes = setOf(BaseItemKind.MOVIE, BaseItemKind.SERIES),
-		fields = setOf(ItemFields.GENRES, ItemFields.PROVIDER_IDS), limit = 250, enableImages = false,
-		sortBy = setOf(ItemSortBy.DATE_CREATED), sortOrder = setOf(SortOrder.DESCENDING),
-	).content.items
-	val history = watchedHistory()
-	val unfinished = itemsApi.getResumeItems(mediaTypes = listOf(MediaType.VIDEO), limit = 50).content.items
-	val today = LocalDate.now()
-	val triggers = arrayOf(ChangeTriggerType.MoviePlayback, ChangeTriggerType.TvPlayback, ChangeTriggerType.LibraryUpdated)
-	// Ask the server for actual premiere dates across the entire library, independent of import order.
-	val releases = GetItemsRequest(
-		recursive = true, includeItemTypes = setOf(BaseItemKind.MOVIE, BaseItemKind.SERIES),
-		fields = ItemRepository.browseFields, imageTypeLimit = 1,
-		minPremiereDate = today.minusYears(1).atStartOfDay(), maxPremiereDate = today.atTime(23, 59, 59),
-		sortBy = setOf(ItemSortBy.PREMIERE_DATE), sortOrder = setOf(SortOrder.DESCENDING),
-	)
-	val rows = recommendations(catalog, history, today.toEpochDay(), unfinished).map { (heading, picks) ->
-		val query = GetItemsRequest(
-			ids = picks.map { it.id }, imageTypeLimit = 1, fields = ItemRepository.browseFields,
-			recursive = true, isPlayed = false,
+internal fun episodePicks(episodes: List<BaseItemDto>, followed: Set<java.util.UUID>) =
+	episodes.filter {
+		it.seriesId in followed && it.type == BaseItemKind.EPISODE && it.canPlay() &&
+			it.locationType != LocationType.OFFLINE && it.userData?.played != true &&
+			(it.userData?.playbackPositionTicks ?: 0L) == 0L
+	}.distinctBy { it.seriesId }.take(12)
+
+internal fun rediscover(movies: List<BaseItemDto>, today: LocalDate): List<BaseItemDto> =
+	cinemaGroups(movies).mapNotNull { group ->
+		group.firstOrNull {
+			it.type == BaseItemKind.MOVIE && it.locationType != LocationType.OFFLINE &&
+				it.locationType != LocationType.VIRTUAL && it.canPlay() && it.userData?.played == true &&
+				(it.userData?.playbackPositionTicks ?: 0L) == 0L &&
+				it.userData?.lastPlayedDate?.isBefore(today.minusMonths(6).atStartOfDay()) == true
+		}
+	}.shuffled(Random(today.toEpochDay())).take(12)
+
+private suspend fun optionalPicks(load: suspend () -> List<BaseItemDto>) = try {
+	load()
+} catch (cancelled: CancellationException) {
+	throw cancelled
+} catch (failure: Exception) {
+	Timber.w("Optional Home shelf unavailable (%s)", failure.javaClass.simpleName)
+	emptyList()
+}
+
+internal suspend fun ApiClient.homePicks(hidden: Set<String> = emptySet()): List<HomeFragmentBrowseRowDefRow> = try {
+	coroutineScope {
+		val today = LocalDate.now()
+		val recentEpisodes = async {
+			if (NEW_EPISODES in hidden) emptyList() else optionalPicks {
+				itemsApi.getItems(
+					recursive = true, includeItemTypes = setOf(BaseItemKind.EPISODE), enableImages = false, limit = 150,
+					minPremiereDate = today.minusMonths(3).atStartOfDay(), maxPremiereDate = today.atTime(23, 59, 59),
+					isPlayed = false, sortBy = setOf(ItemSortBy.PREMIERE_DATE), sortOrder = setOf(SortOrder.DESCENDING),
+				).content.items
+			}
+		}
+		val older = async {
+			if (REDISCOVER in hidden) emptyList() else optionalPicks {
+				val movies = itemsApi.getItems(
+					recursive = true, includeItemTypes = setOf(BaseItemKind.MOVIE), enableImages = false, limit = 80,
+					fields = setOf(ItemFields.PROVIDER_IDS), isPlayed = true,
+					sortBy = setOf(ItemSortBy.DATE_PLAYED), sortOrder = setOf(SortOrder.ASCENDING),
+				).content.items
+				rediscover(movies, today)
+			}
+		}
+		val catalog = itemsApi.getItems(
+			recursive = true, includeItemTypes = setOf(BaseItemKind.MOVIE, BaseItemKind.SERIES),
+			fields = setOf(ItemFields.GENRES, ItemFields.PROVIDER_IDS), limit = 250, enableImages = false,
+			sortBy = setOf(ItemSortBy.DATE_CREATED), sortOrder = setOf(SortOrder.DESCENDING),
+		).content.items
+		val history = watchedHistory()
+		val unfinished = itemsApi.getResumeItems(mediaTypes = listOf(MediaType.VIDEO), limit = 50).content.items
+		val followed = (history + unfinished).mapNotNull { it.seriesId }.toSet() +
+			catalog.filter { it.type == BaseItemKind.SERIES && it.userData?.isFavorite == true }.map { it.id }
+		val episodes = episodePicks(recentEpisodes.await(), followed)
+		val triggers = arrayOf(ChangeTriggerType.MoviePlayback, ChangeTriggerType.TvPlayback, ChangeTriggerType.LibraryUpdated)
+		// Ask the server for actual premiere dates across the entire library, independent of import order.
+		val releases = GetItemsRequest(
+			recursive = true, includeItemTypes = setOf(BaseItemKind.MOVIE, BaseItemKind.SERIES),
+			fields = ItemRepository.browseFields, imageTypeLimit = 1,
+			minPremiereDate = today.minusYears(1).atStartOfDay(), maxPremiereDate = today.atTime(23, 59, 59),
+			sortBy = setOf(ItemSortBy.PREMIERE_DATE), sortOrder = setOf(SortOrder.DESCENDING),
 		)
-		HomeFragmentBrowseRowDefRow(BrowseRowDef(heading, query, picks.size, triggers))
+		fun row(heading: String, picks: List<BaseItemDto>): HomeFragmentBrowseRowDefRow {
+			val query = GetItemsRequest(
+				ids = picks.map { it.id }, imageTypeLimit = 1, fields = ItemRepository.browseFields,
+				recursive = true, isPlayed = heading == REDISCOVER,
+			)
+			return HomeFragmentBrowseRowDefRow(BrowseRowDef(heading, query, picks.size, triggers))
+		}
+		val rows = recommendations(catalog, history, today.toEpochDay(), unfinished).map { (label, items) -> row(label, items) }
+		buildList {
+			addAll(rows.take(2))
+			if (episodes.isNotEmpty()) add(row(NEW_EPISODES, episodes))
+			add(HomeFragmentBrowseRowDefRow(BrowseRowDef("Recently Released", releases, 12, triggers)))
+			val revisits = older.await()
+			if (revisits.isNotEmpty()) add(row(REDISCOVER, revisits))
+			addAll(rows.drop(2))
+		}.filterNot { it.shelf in hidden }
 	}
-	rows.take(2) + HomeFragmentBrowseRowDefRow(BrowseRowDef("Recently Released", releases, 12, triggers)) + rows.drop(2)
 } catch (cancelled: CancellationException) {
 	throw cancelled
 } catch (failure: Exception) {

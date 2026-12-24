@@ -2,6 +2,8 @@ package org.jellyfin.androidtv.ui.presentation
 
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Image
+import androidx.compose.ui.platform.LocalContext
+import org.jellyfin.androidtv.ui.settings.SilkfinPrefs
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.CornerRadius
@@ -52,7 +54,10 @@ internal fun BaseItemDto.isCinemaVideo() = when (type) {
 	else -> false
 }
 
-internal fun BaseItemDto.cinemaCardImage(landscape: Boolean): JellyfinImage? {
+internal fun BaseItemDto.cinemaCardImage(landscape: Boolean, hideEpisode: Boolean = false): JellyfinImage? {
+	if (hideEpisode && type == BaseItemKind.EPISODE) return if (landscape)
+		parentBackdropImages.firstOrNull() ?: seriesThumbImage ?: parentImages[ImageType.THUMB]
+	else seriesPrimaryImage ?: parentImages[ImageType.PRIMARY]
 	val episode = type == BaseItemKind.EPISODE
 	val primary = itemImages[ImageType.PRIMARY]
 	if (!landscape) {
@@ -99,12 +104,15 @@ private val shade = Brush.verticalGradient(
 )
 
 @Composable
-internal fun CinemaShelfCard(item: BaseItemDto, focused: Boolean, landscape: Boolean, versions: Int = 1) {
-	val still = remember(item, landscape) { item.cinemaCardImage(landscape) }
+internal fun CinemaShelfCard(item: BaseItemDto, focused: Boolean, landscape: Boolean, versions: Int = 1, hasOptions: Boolean = false) {
+	val context = LocalContext.current
+	val hide = SilkfinPrefs.hideEpisode(context, item)
+	val reduced = SilkfinPrefs.reduceMotion(context)
+	val still = remember(item, landscape, hide) { item.cinemaCardImage(landscape, hide) }
 	val api = koinInject<ApiClient>()
 	val loader = koinInject<ImageLoader>()
 	val episode = item.type == BaseItemKind.EPISODE
-	val title = if (episode) item.seriesName?.takeIf(String::isNotBlank) ?: item.name else item.name
+	val title = if (episode) item.seriesName?.takeIf(String::isNotBlank) ?: if (hide) "Episode" else item.name else item.name
 	val progress = item.progressFraction()
 	val episodeNumber = if (episode && item.indexNumber != null) {
 		listOfNotNull(item.parentIndexNumber?.let { "S$it" }, "E${item.indexNumber}").joinToString(" ")
@@ -117,11 +125,13 @@ internal fun CinemaShelfCard(item: BaseItemDto, focused: Boolean, landscape: Boo
 	val image = rememberAsyncImagePainter(still?.getUrl(api, maxWidth = if (landscape) 780 else 510), loader)
 	val imageState by image.state.collectAsState()
 
-	val lift = animateFloatAsState(if (focused) 1f else 0f, tween(210), label = "Card lift")
-	Column(Modifier.width(width).graphicsLayer { translationY = -2.dp.toPx() * lift.value }.semantics(mergeDescendants = true) { contentDescription = title.orEmpty() }) {
+	val lift = animateFloatAsState(if (focused) 1f else 0f, tween(if (reduced) 0 else 210), label = "Card lift")
+	Column(Modifier.width(width).graphicsLayer { translationY = if (reduced) 0f else -2.dp.toPx() * lift.value }.semantics(mergeDescendants = true) { contentDescription = title.orEmpty() }) {
 		ItemCard(
 			image = {
-				if (imageState is AsyncImagePainter.State.Loading) {
+				if (still == null || imageState is AsyncImagePainter.State.Error) {
+					Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0xFF393A40), Color(0xFF15161A)))))
+				} else if (!reduced && imageState is AsyncImagePainter.State.Loading) {
 					val pulse = rememberInfiniteTransition(label = "Artwork loading")
 					val light by pulse.animateFloat(.05f, .14f, infiniteRepeatable(tween(740), RepeatMode.Reverse), label = "Pulse")
 					Box(Modifier.fillMaxSize().drawBehind { drawRect(Color.White.copy(alpha = light)) })
@@ -146,7 +156,7 @@ internal fun CinemaShelfCard(item: BaseItemDto, focused: Boolean, landscape: Boo
 			overlay = {
 				if (landscape) Box(Modifier.fillMaxSize().background(shade))
 				if (showLogo || still == null || imageState is AsyncImagePainter.State.Error) {
-					val logo = remember(item) { item.cinemaLogo() }
+					val logo = remember(item, hide) { if (hide) item.parentImages[ImageType.LOGO] else item.cinemaLogo() }
 					val painter = rememberAsyncImagePainter(logo?.getUrl(api, maxWidth = 490, maxHeight = 160), loader)
 					val logoState by painter.state.collectAsState()
 					val align = Modifier.align(Alignment.BottomStart)
@@ -191,8 +201,13 @@ internal fun CinemaShelfCard(item: BaseItemDto, focused: Boolean, landscape: Boo
 						letterSpacing = (-0.2).sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
 				}
 			}
-			val subtitle = item.name?.takeIf { it.isNotBlank() } ?: title.orEmpty()
-			Text(if (item.type == BaseItemKind.MOVIE) movieCaption(subtitle) else subtitle, Modifier.width(width).padding(start = 1.5.dp, top = 2.5.dp).height(16.dp),
+			val subtitle = when {
+				focused && hasOptions -> "Hold OK for options"
+				hide -> "Unwatched episode"
+				item.type == BaseItemKind.MOVIE -> movieCaption(title.orEmpty())
+				else -> item.name?.takeIf { it.isNotBlank() } ?: title.orEmpty()
+			}
+			Text(subtitle, Modifier.width(width).padding(start = 1.5.dp, top = 2.5.dp).height(16.dp),
 				fontSize = 12.sp, letterSpacing = (-0.22).sp, color = if (focused) CinemaText else Color(0xFFA6A8B1),
 				maxLines = 1, overflow = TextOverflow.Ellipsis)
 		}

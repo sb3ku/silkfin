@@ -21,7 +21,15 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.flowWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import coil3.ImageLoader
+import coil3.request.ImageRequest
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
+import org.jellyfin.androidtv.ui.settings.SilkfinPrefs
+import org.jellyfin.androidtv.ui.settings.CinemaTransition
+import org.jellyfin.androidtv.ui.presentation.cinemaCardImage
+import org.jellyfin.androidtv.util.apiclient.getUrl
+import org.jellyfin.sdk.model.api.BaseItemKind
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.filterNotNull
@@ -88,6 +96,14 @@ class HomeRowsFragment : RowsSupportFragment(), AudioEventListener, View.OnKeyLi
 	private val itemLauncher by inject<ItemLauncher>()
 	private val keyProcessor by inject<KeyProcessor>()
 
+	private val images by inject<ImageLoader>()
+	private var prefetch: Job? = null
+	private var refresh: Job? = null
+	private var restoration: Job? = null
+	internal var continuing by mutableStateOf<BaseItemDto?>(null)
+	internal var column by mutableStateOf(0)
+		private set
+
 	private val helper by lazy { HomeFragmentHelper(requireContext(), userRepository, userPreferences) }
 
 	// Data
@@ -148,35 +164,61 @@ class HomeRowsFragment : RowsSupportFragment(), AudioEventListener, View.OnKeyLi
 			}
 			if (library != null) rows.addAll(helper.libraryRows(library, library.libraryTitle(views)))
 			else if (genre != null || favorites) rows.addAll(helper.browseVideos(genre, favorites))
-			else for (section in homesections) when (section) {
-				HomeSectionType.LATEST_MEDIA -> rows.add(helper.loadRecentlyAdded(views))
-				HomeSectionType.LIBRARY_TILES_SMALL, HomeSectionType.LIBRARY_BUTTONS -> Unit // Libraries live in the rail.
-				HomeSectionType.RESUME -> rows.add(helper.loadResumeVideo())
-				HomeSectionType.RESUME_AUDIO -> rows.add(helper.loadResumeAudio())
-				HomeSectionType.RESUME_BOOK -> Unit // Books are not (yet) supported
-				HomeSectionType.ACTIVE_RECORDINGS -> rows.add(helper.loadLatestLiveTvRecordings())
-				HomeSectionType.NEXT_UP -> rows.add(helper.loadNextUp())
-				HomeSectionType.LIVE_TV -> if (currentUser.policy?.enableLiveTvAccess == true) {
-					rows.add(HomeFragmentLiveTVRow(requireActivity(), userRepository))
-					rows.add(helper.loadOnNow())
+			var deferredPicks = emptyList<String>()
+			val home = !favorites && libraryId == null && genre == null
+			val saved = if (home) SilkfinPrefs.store(requireContext()).getString(HOME_LAYOUT, null) else null
+			val layout = HomeLayout.decode(homeSections(homesections), saved)
+			if (home) {
+				val groups = mutableMapOf<String, List<HomeFragmentRow>>()
+				for (section in homesections) {
+					val label = section.shelf ?: continue
+					if (label in layout.hidden || label in groups) continue
+					val rows = mutableListOf<HomeFragmentRow>()
+					when (section) {
+						HomeSectionType.LATEST_MEDIA -> rows.add(helper.loadRecentlyAdded(views))
+						HomeSectionType.LIBRARY_TILES_SMALL, HomeSectionType.LIBRARY_BUTTONS -> Unit // Libraries live in the rail.
+						HomeSectionType.RESUME -> rows.add(helper.loadResumeVideo())
+						HomeSectionType.RESUME_AUDIO -> rows.add(helper.loadResumeAudio())
+						HomeSectionType.RESUME_BOOK -> Unit // Books are not (yet) supported
+						HomeSectionType.ACTIVE_RECORDINGS -> rows.add(helper.loadLatestLiveTvRecordings())
+						HomeSectionType.NEXT_UP -> rows.add(helper.loadNextUp())
+						HomeSectionType.LIVE_TV -> if (currentUser.policy?.enableLiveTvAccess == true) {
+							rows.add(HomeFragmentLiveTVRow(requireActivity(), userRepository))
+							rows.add(helper.loadOnNow())
+						}
+
+						HomeSectionType.NONE -> Unit
+					}
+					groups[label] = rows
 				}
+				if (homesections.none { it.shelf != null } && "Recently Added" !in layout.hidden)
+					groups["Recently Added"] = listOf(helper.loadRecentlyAdded(views))
 
-				HomeSectionType.NONE -> Unit
-			}
-
-			if (rows.isEmpty()) rows.add(helper.loadRecentlyAdded(views))
+				// Only wait for recommendations if the user moved them ahead of an existing row.
+				val visible = layout.shelves.filterNot { it in layout.hidden }
+				val deferred = visible.dropWhile { it in groups }
+				if (deferred.any { it in groups }) {
+					for (pick in api.homePicks(layout.hidden)) groups[pick.shelf] = listOf(pick)
+				}
+				rows.addAll(visible.flatMap { groups[it].orEmpty() })
+				if (deferred.none { it in groups }) deferredPicks = deferred
+			} else if (rows.isEmpty()) rows.add(helper.loadRecentlyAdded(views))
 
 			// Add sections to layout
 			withContext(Dispatchers.Main) {
+				if (!isAdded || currentUser.id != userRepository.currentUser.value?.id) return@withContext
 				libraries = views
 				val cardPresenter = CardPresenter()
 
 				// Add rows in order
-				if (!favorites && libraryId == null && genre == null) {
+				if (home) {
 					notificationsRow.addToRowsAdapter(requireContext(), cardPresenter, adapter as MutableObjectAdapter<Row>)
 					nowPlaying.addToRowsAdapter(requireContext(), cardPresenter, adapter as MutableObjectAdapter<Row>)
 				}
-				for (row in rows) row.addToRowsAdapter(requireContext(), cardPresenter, adapter as MutableObjectAdapter<Row>)
+				for (row in rows) {
+					if (row is HomeFragmentBrowseRowDefRow) row.onContinueHold = { continuing = it.baseItem }
+					row.addToRowsAdapter(requireContext(), cardPresenter, adapter as MutableObjectAdapter<Row>)
+				}
 
 				// Wire up Live TV sibling rows so the On Now row removes the buttons row when empty
 				@Suppress("UNCHECKED_CAST")
@@ -192,8 +234,8 @@ class HomeRowsFragment : RowsSupportFragment(), AudioEventListener, View.OnKeyLi
 			}
 
 			// Let the existing shelves render before asking for watch history.
-			if (!favorites && libraryId == null && genre == null) {
-				val picks = api.homePicks()
+			if (deferredPicks.isNotEmpty()) {
+				val picks = api.homePicks(layout.hidden).sortedBy { deferredPicks.indexOf(it.shelf) }
 				withContext(Dispatchers.Main) {
 					if (!isAdded || currentUser.id != userRepository.currentUser.value?.id) return@withContext
 					val presenter = CardPresenter()
@@ -257,6 +299,8 @@ class HomeRowsFragment : RowsSupportFragment(), AudioEventListener, View.OnKeyLi
 	}
 
 	override fun onStop() {
+		prefetch?.cancel()
+		restoration?.cancel()
 		backgroundService.homeVisible.value = false
 		super.onStop()
 	}
@@ -279,6 +323,7 @@ class HomeRowsFragment : RowsSupportFragment(), AudioEventListener, View.OnKeyLi
 			justLoaded = false
 		}
 
+		restoreCard()
 		// Update audio queue
 		Timber.i("Updating audio queue in HomeFragment (onResume)")
 		if (arguments?.getBoolean(HomeFragment.FAVORITES) != true && arguments?.getString(HomeFragment.GENRE) == null &&
@@ -294,14 +339,66 @@ class HomeRowsFragment : RowsSupportFragment(), AudioEventListener, View.OnKeyLi
 	}
 
 	private fun refreshRows(force: Boolean = false, delayed: Boolean = true) {
-		lifecycleScope.launch(Dispatchers.IO) {
-			if (delayed) delay(1.5.seconds)
-
-			repeat(adapter.size()) { i ->
-				val rowAdapter = (adapter[i] as? ListRow)?.adapter as? ItemRowAdapter
-				if (force) rowAdapter?.Retrieve()
-				else rowAdapter?.ReRetrieveIfNeeded()
+		if (!force && refresh?.isActive == true) return
+		refresh?.cancel()
+		refresh = lifecycleScope.launch {
+			delay(if (delayed) 1500L else 280L)
+			val loaded = (0 until adapter.size()).mapNotNull { (adapter[it] as? ListRow)?.adapter as? ItemRowAdapter }
+			withContext(Dispatchers.IO) {
+				for (row in loaded) if (force) row.Retrieve() else row.ReRetrieveIfNeeded()
 			}
+		}
+	}
+
+	internal fun dismissTitle(item: BaseItemDto, hide: Boolean) {
+		continuing = null
+		val row = currentRow ?: return
+		val resume = row.adapter as? HomeResumeAdapter ?: return
+		resume.dismiss(item, hide)
+	}
+
+	private fun restoreCard() {
+		val parent = parentFragment as? HomeFragment ?: return
+		val target = parent.returnCard ?: return
+		if (target.profile != SilkfinPrefs.current()) return
+		restoration?.cancel()
+		restoration = viewLifecycleOwner.lifecycleScope.launch {
+			// Leanback adds shelves and their contents separately. Match stable IDs across a reorder.
+			repeat(36) {
+				delay(80)
+				if (parent.returnCard != target || !isResumed) return@launch
+				for (i in 0 until adapter.size()) {
+					val row = adapter[i] as? ListRow ?: continue
+					if (row.headerItem?.name != target.shelf) continue
+					val items = row.adapter as? ItemRowAdapter ?: continue
+					val column = items.indexOfFirst { (it as? BaseRowItem)?.baseItem?.id == target.id }
+					if (column < 0 && items.size() <= target.column && items.size() > 0) {
+						items.loadMoreItemsIfNeeded(items.size() - 1)
+						continue
+					}
+					if (column < 0) continue
+					parent.returnCard = null
+					setSelectedPosition(i, false, ListRowPresenter.SelectItemViewHolderTask(column).apply {
+						setSmoothScroll(false)
+					})
+					return@launch
+				}
+			}
+			parent.returnCard = null
+		}
+	}
+
+	private fun preloadNext(items: ItemRowAdapter, position: Int, landscape: Boolean) {
+		prefetch?.cancel()
+		if (position < 0) return
+		prefetch = lifecycleScope.launch {
+			delay(180)
+			val context = this@HomeRowsFragment.context ?: return@launch
+			// Warm the first poster just outside the viewport. Cancel on further navigation.
+			val next = (items.get(position + if (landscape) 4 else 6) as? BaseRowItem)?.baseItem ?: return@launch
+			val image = next.cinemaCardImage(landscape, SilkfinPrefs.hideEpisode(context, next)) ?: return@launch
+			val url = image.getUrl(api, maxWidth = if (landscape) 780 else 510)
+			images.execute(ImageRequest.Builder(context).data(url).build())
 		}
 	}
 
@@ -338,6 +435,13 @@ class HomeRowsFragment : RowsSupportFragment(), AudioEventListener, View.OnKeyLi
 
 			if (item !is BaseRowItem) return
 			if (row !is ListRow) return
+			item.baseItem?.let { media ->
+				(parentFragment as? HomeFragment)?.returnCard = HomeFragment.ReturnCard(
+					SilkfinPrefs.current(), row.headerItem?.name, media.id, column,
+				)
+				if (item !is CinemaVersions && media.type in setOf(BaseItemKind.MOVIE, BaseItemKind.SERIES, BaseItemKind.EPISODE))
+					itemViewHolder?.view?.let { CinemaTransition.capture(it, media.id) }
+			}
 			if (item is CinemaVersions) {
 				versions = item.choices
 				return
@@ -362,7 +466,13 @@ class HomeRowsFragment : RowsSupportFragment(), AudioEventListener, View.OnKeyLi
 				currentRow = row as ListRow
 
 				val itemRowAdapter = row.adapter as? ItemRowAdapter
-				itemRowAdapter?.loadMoreItemsIfNeeded(itemRowAdapter.indexOf(item))
+				if (itemRowAdapter != null) {
+					column = itemRowAdapter.indexOf(item)
+					itemRowAdapter.loadMoreItemsIfNeeded(column)
+					val landscape = itemRowAdapter is HomeResumeAdapter || itemRowAdapter.queryType == QueryType.NextUp ||
+						row.headerItem?.name == NEW_EPISODES
+					if (landscape || itemRowAdapter is CinemaLibraryAdapter) preloadNext(itemRowAdapter, column, landscape)
+				}
 			}
 		}
 	}

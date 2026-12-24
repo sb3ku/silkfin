@@ -1,5 +1,6 @@
 package org.jellyfin.androidtv.ui.home
 
+import org.jellyfin.androidtv.ui.settings.SilkfinPrefs
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -216,11 +217,13 @@ internal fun movieIntro(title: String?, year: Int?, overview: String): String {
 internal fun CinemaPreview(row: BaseRowItem?, spotlight: BaseItemDto?, feature: Boolean) {
 	val item = spotlight ?: row?.baseItem
 	val context = LocalContext.current
+	val reduced = SilkfinPrefs.reduceMotion(context)
+	val hide = item?.let { SilkfinPrefs.hideEpisode(context, it) } == true
 	val episode = item?.takeIf { it.type == BaseItemKind.EPISODE }
-	val title = episode?.seriesName?.replace(Regex("(?i) +S[0-9]{1,2}$"), "") ?: item?.name ?: row?.getName(context) ?: row?.getCardName(context).orEmpty()
+	val title = episode?.seriesName?.replace(Regex("(?i) +S[0-9]{1,2}$"), "") ?: "Episode".takeIf { hide } ?: item?.name ?: row?.getName(context) ?: row?.getCardName(context).orEmpty()
 	val summary = episode?.let {
 		val label = listOfNotNull(it.parentIndexNumber?.let { n -> "S$n" }, it.indexNumber?.let { n -> "E$n" }).joinToString(" ")
-		val name = it.name?.takeUnless { text -> Regex("(?i)(1080p|2160p|720p|x26[45]|bluray|s[0-9]+e[0-9]+)").containsMatchIn(text) }
+		val name = if (hide) "Unwatched episode" else it.name?.takeUnless { text -> Regex("(?i)(1080p|2160p|720p|x26[45]|bluray|s[0-9]+e[0-9]+)").containsMatchIn(text) }
 		listOfNotNull(label.takeIf(String::isNotEmpty), name).joinToString("  ·  ")
 	} ?: item?.overview?.trim()?.takeIf(String::isNotBlank)
 		?: if (spotlight == null) row?.getSummary(context)?.trim() else null
@@ -228,7 +231,8 @@ internal fun CinemaPreview(row: BaseRowItem?, spotlight: BaseItemDto?, feature: 
 		targetState = Triple(item, title, summary),
 		contentKey = { it.first?.id ?: it.second },
 		transitionSpec = {
-			if (feature) {
+			if (reduced) fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+			else if (feature) {
 				(fadeIn(tween(300, 100)) + slideInVertically(tween(320, 80)) { it / 22 }) togetherWith
 					(fadeOut(tween(140)) + slideOutVertically(tween(160)) { -it / 34 })
 			} else fadeIn(tween(190, 65)) togetherWith fadeOut(tween(95))

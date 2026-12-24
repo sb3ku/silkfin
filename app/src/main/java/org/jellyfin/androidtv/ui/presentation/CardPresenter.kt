@@ -56,6 +56,7 @@ import org.jellyfin.androidtv.util.ImageHelper
 import org.jellyfin.androidtv.util.apiclient.JellyfinImage
 import org.jellyfin.androidtv.util.apiclient.getUrl
 import org.jellyfin.androidtv.util.getActivity
+import org.jellyfin.androidtv.ui.settings.SilkfinPrefs
 import org.jellyfin.design.Tokens
 import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.model.api.BaseItemKind
@@ -68,6 +69,8 @@ class CardPresenter @JvmOverloads constructor(
 	val uniformAspect: Boolean,
 	private val cinemaShelf: Boolean = false,
 ) : Presenter() {
+	internal var onHold: ((BaseRowItem) -> Unit)? = null
+
 	constructor(showInfo: Boolean, imageType: ImageType, staticHeight: Int) : this(showInfo, imageType, staticHeight, false)
 	constructor(showInfo: Boolean, staticHeight: Int) : this(showInfo, ImageType.POSTER, staticHeight)
 	constructor(showInfo: Boolean) : this(showInfo, 150)
@@ -80,10 +83,6 @@ class CardPresenter @JvmOverloads constructor(
 			setViewTreeSavedStateRegistryOwner(parent.findViewTreeSavedStateRegistryOwner())
 			isFocusable = true
 			isFocusableInTouchMode = true
-
-			setOnLongClickListener {
-				context.getActivity()?.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MENU)) ?: false
-			}
 		}
 
 		return CardViewHolder(view)
@@ -107,13 +106,22 @@ class CardPresenter @JvmOverloads constructor(
 		private val _focused = MutableStateFlow(false)
 
 		init {
+			composeView.setOnLongClickListener {
+				val item = _item.value
+				val hold = onHold
+				if (item != null && hold != null) {
+					hold(item)
+					true
+				} else composeView.context.getActivity()?.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MENU)) ?: false
+			}
 			composeView.setContent {
 				val item by _item.collectAsState()
 				val focused by _focused.collectAsState()
 
 				val media = item?.baseItem
 				if (cinemaShelf && media != null && media.isCinemaVideo()) {
-					CinemaShelfCard(media, focused, landscape = imageType == ImageType.THUMB, versions = (item as? CinemaVersions)?.choices?.size ?: 1)
+					CinemaShelfCard(media, focused, landscape = imageType == ImageType.THUMB,
+						versions = (item as? CinemaVersions)?.choices?.size ?: 1, hasOptions = onHold != null)
 					return@setContent
 				}
 
@@ -303,8 +311,14 @@ private fun CardViewHolderContent(
 	val context = LocalContext.current
 	val localDensity = LocalDensity.current
 
-	val title = remember(item, context) { item?.getCardName(context) }
-	val subtitle = remember(item, context) {
+	val hidden = item?.baseItem?.takeIf { SilkfinPrefs.hideEpisode(context, it) }
+	val title = remember(item, context, hidden) {
+		if (hidden != null) hidden.seriesName ?: "Episode" else item?.getCardName(context)
+	}
+	val subtitle = remember(item, context, hidden) {
+		if (hidden != null) return@remember listOfNotNull(
+			hidden.parentIndexNumber?.let { "S$it" }, hidden.indexNumber?.let { "E$it" }, "Unwatched",
+		).joinToString("  ")
 		val media = item?.baseItem
 		when (media?.type) {
 			BaseItemKind.MOVIE -> listOfNotNull(media.productionYear, "Movie").joinToString("  ·  ")
@@ -315,7 +329,9 @@ private fun CardViewHolderContent(
 	val displayConfig = remember(item, imageType, uniformAspect) { item?.getDisplayConfig(imageType, uniformAspect) }
 	if (item == null || displayConfig == null) return
 
-	val image = displayConfig.image
+	val image = if (hidden == null) displayConfig.image else hidden.cinemaCardImage(
+		landscape = displayConfig.aspectRatio > 1f, hideEpisode = true,
+	)
 	val aspectRatio = displayConfig.aspectRatio.takeIf { it >= 0.1f }
 		?: image?.aspectRatio?.takeIf { it >= 0.1f } ?: 1f
 

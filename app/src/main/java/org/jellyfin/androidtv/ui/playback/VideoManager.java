@@ -114,6 +114,7 @@ public class VideoManager {
     private PlaybackControllerNotifiable mPlaybackControllerNotifiable;
     private PlaybackOverlayFragmentHelper _helper;
     public ExoPlayer mExoPlayer;
+    final CaptionTiming captionTiming = new CaptionTiming();
     private PlayerView mExoPlayerView;
     private Handler mHandler = new Handler();
 
@@ -264,9 +265,9 @@ public class VideoManager {
             DefaultMediaSourceFactory mediaSourceFactory = new DefaultMediaSourceFactory(dataSourceFactory, assExtractorsFactory);
             mediaSourceFactory.setSubtitleParserFactory(assSubtitleParserFactory);
             exoPlayerBuilder.setMediaSourceFactory(mediaSourceFactory);
-            exoPlayerBuilder.setRenderersFactory(new AssRenderersFactory(assHandler, defaultRendererFactory));
+            exoPlayerBuilder.setRenderersFactory(captionTiming.wrap(new AssRenderersFactory(assHandler, defaultRendererFactory)));
         } else {
-            exoPlayerBuilder.setRenderersFactory(defaultRendererFactory);
+            exoPlayerBuilder.setRenderersFactory(captionTiming.wrap(defaultRendererFactory));
             exoPlayerBuilder.setMediaSourceFactory(new DefaultMediaSourceFactory(dataSourceFactory, extractorsFactory));
         }
 
@@ -408,6 +409,7 @@ public class VideoManager {
     }
 
     public void setMediaStreamInfo(ApiClient api, StreamInfo streamInfo) {
+        captionTiming.bind(streamInfo.getItemId());
         String path = streamInfo.getMediaUrl();
         if (path == null) {
             Timber.w("Video path is null cannot continue");

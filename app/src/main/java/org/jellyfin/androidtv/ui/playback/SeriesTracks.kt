@@ -33,14 +33,14 @@ internal fun MediaStream.trackSignature(): String? {
 		isCommentary() -> "commentary"
 		isHearingImpaired -> "sdh"
 		isForced -> "forced"
-		displayTitle?.contains("audio description", ignoreCase = true) == true -> "description"
+		isDescribedAudio() -> "description"
 		else -> "main"
 	}
 	return "$code/$role"
 }
 
-// An explicit track choice always wins. Otherwise leave the server's language and
-// accessibility decisions intact unless its default (or first track) is commentary.
+// Keep a deliberate accessibility or commentary selection. When the default
+// is a special track, prefer the main mix in the same language.
 internal fun preferredAudioIndex(streams: List<MediaStream>?, defaultIndex: Int?, remembered: String?): Int? {
 	val tracks = streams.orEmpty().filter { it.type == MediaStreamType.AUDIO }
 	val default = tracks.firstOrNull { it.index == defaultIndex } ?: tracks.firstOrNull() ?: return null
@@ -48,7 +48,7 @@ internal fun preferredAudioIndex(streams: List<MediaStream>?, defaultIndex: Int?
 		if (default.trackSignature() == remembered) return default.index
 		tracks.firstOrNull { it.trackSignature() == remembered }?.let { return it.index }
 	}
-	if (!default.isCommentary()) return null
-	val alternatives = tracks.filterNot { it.isCommentary() }
+	if (!default.isCommentary() && !default.isDescribedAudio()) return null
+	val alternatives = tracks.filterNot { it.isCommentary() || it.isDescribedAudio() }
 	return (alternatives.firstOrNull { it.language == default.language } ?: alternatives.firstOrNull())?.index
 }

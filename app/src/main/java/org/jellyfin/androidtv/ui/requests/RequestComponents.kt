@@ -119,13 +119,17 @@ internal fun RequestPoster(item: RequestTitle, modifier: Modifier, showBadge: Bo
 }
 
 @Composable
+internal fun motionDuration(ms: Int) =
+	if (org.jellyfin.androidtv.ui.settings.SilkfinPrefs.reduceMotion(androidx.compose.ui.platform.LocalContext.current)) 0 else ms
+
+@Composable
 internal fun RequestStatusBadge(badgeItem: DownloadBadge, modifier: Modifier = Modifier) {
 	requestBadges[badgeItem.status]?.let { badge ->
 		val percent = badgeItem.downloadPercent?.takeIf {
 			badgeItem.status == "Processing" || badgeItem.status == "Partial"
 		}?.coerceIn(0, 100)
 		val pill = if (percent != null) {
-			val progress by animateFloatAsState(percent / 100f, tween(320), label = "Download progress")
+			val progress by animateFloatAsState(percent / 100f, tween(motionDuration(320)), label = "Download progress")
 			val track = if (badgeItem.status == "Partial") Color(0xFF0C2020) else Color(0xFF15172B)
 			modifier.width(94.dp).heightIn(min = 23.dp).clip(CircleShape)
 				.drawBehind {
@@ -155,7 +159,7 @@ internal fun RequestStatusBadge(badgeItem: DownloadBadge, modifier: Modifier = M
 
 @Composable
 internal fun Modifier.discoveryFocus(focused: Boolean, shape: RoundedCornerShape): Modifier {
-	val lift = animateFloatAsState(if (focused) 1f else 0f, tween(210), label = "Discover focus")
+	val lift = animateFloatAsState(if (focused) 1f else 0f, tween(motionDuration(210)), label = "Discover focus")
 	return graphicsLayer {
 		this.shape = shape
 		// Keep the focus rectangle aligned with its row on D-pad navigation.
@@ -229,7 +233,7 @@ private fun DiscoveryBadge(state: DownloadBadge, modifier: Modifier) {
 	val style = requestBadges[state.status]
 	val outline = modifier.height(18.dp).border(.65.dp, Color(0x38FFFFFF), CircleShape).clip(CircleShape)
 	if (percent != null) {
-		val progress by animateFloatAsState(percent / 100f, tween(320), label = "Discover download progress")
+		val progress by animateFloatAsState(percent / 100f, tween(motionDuration(320)), label = "Discover download progress")
 		Row(
 			outline.widthIn(min = 47.dp).drawBehind {
 				drawRect(Color(0xEE242740))

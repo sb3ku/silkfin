@@ -1,6 +1,6 @@
 # Silkfin data and privacy
 
-This page describes the Android TV app distributed at [sb3ku/silkfin](https://github.com/sb3ku/silkfin) in version 1.1.0. Updated 24 December 2026.
+This page describes the Android TV app distributed at [sb3ku/silkfin](https://github.com/sb3ku/silkfin) in version 2.0.0. Updated 24 December 2026.
 
 ## Connecting to Jellyfin
 
@@ -12,6 +12,10 @@ Your server receives library queries, searches, playback activity, device inform
 
 Silkfin uses the library and watch history it retrieves from your server to rank suggested titles on the TV. It can cache artwork and store local settings. When Android TV recommendations or system search are enabled, titles and artwork can appear outside the app. Consider other viewers if you share the TV.
 
+Home layout, hidden Continue Watching entries, chosen avatars, spoiler settings and motion preferences are local to the TV. Hiding a title keeps the server’s playback position. Marking it watched updates Jellyfin.
+
+The optional PIN is verified locally with an Android Keystore key. Silkfin stores a verifier, failed attempt count, retry time and, in Kids mode, the locked server and profile identifiers. It does not send the PIN to Jellyfin or Seerr. This lock only applies inside Silkfin, and clearing app data removes it along with saved sign-ins. Keep parental restrictions on the Jellyfin account and review Android TV search and recommendations separately.
+
 ## Diagnostics
 
 Crash reporting and inclusion of logs are enabled by default. Reports go to your configured Jellyfin server. They can include the time of the crash, app and device information, error details and log entries that mention filenames, server information or recent playback. Your server administrator may be able to read these reports.
@@ -22,7 +26,7 @@ Under **Settings → Crash reporting**, switch off **Include logs** to limit the
 
 Voice search uses your device’s configured speech service. Opening a trailer, browser link or external video player shares the requested address or playback information with the selected app. Its own terms apply.
 
-When signed in as an administrator, Silkfin can check the selected server for the optional [Seerr companion](../companion/). Only the paired account and device can use the integration. The server sends Seerr the search terms, catalog filters, title identifiers for ratings, and request details needed for those actions. Opening a movie or series page can trigger a Seerr lookup for a TMDB score. Seerr can query its configured services. The TV can download artwork from image.tmdb.org, which receives the image path and connection information. Service keys stay on your server. Other viewers using your signed-in TV can see request history and act on pending requests.
+When signed in as an administrator, Silkfin can check the selected server for the optional [Seerr companion](../companion/). Only the paired account and device can use the integration. The server sends Seerr the search terms, catalog filters, title identifiers for ratings, and request details needed for those actions. Opening a movie or series page can trigger a Seerr lookup for a TMDB score. Seerr can query its configured services. The TV can download artwork from image.tmdb.org, which receives the image path and connection information. Service keys stay on your server. Other viewers using your signed-in TV can see request history. Setting a TV PIN protects new requests and management actions. My seasons sends matching series identifiers through the companion to check availability. Activity can refresh request state, progress and remaining time while open.
 
 Silkfin keeps My List, per-series track preferences and an availability snapshot on the TV. While Home is open it can refresh the latest 50 requests to announce newly available titles. The snapshot contains request identifiers associated with the profile. The normal Jellyfin library works without Seerr. Muted trailer previews are off by default. When enabled they stream local trailers from your Jellyfin server.
 

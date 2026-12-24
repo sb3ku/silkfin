@@ -214,6 +214,7 @@ public class FullDetailsFragment extends Fragment implements RecordingIndicatorV
 
         loadItem(mItemId);
 
+        org.jellyfin.androidtv.ui.settings.CinemaTransition.enter(binding.getRoot(), mItemId);
         return binding.getRoot();
     }
 
@@ -437,7 +438,8 @@ public class FullDetailsFragment extends Fragment implements RecordingIndicatorV
 
             mDetailsOverviewRow = new MyDetailsOverviewRow(item);
             // Keep the cover for music, people and videos without clear full-screen artwork.
-            if (mDetailsOverviewRow.needsCover(userPreferences.getValue().get(UserPreferences.Companion.getBackdropBehavior()))) {
+            if (!org.jellyfin.androidtv.ui.settings.SilkfinPrefs.hideEpisode(requireContext(), item) &&
+                    mDetailsOverviewRow.needsCover(userPreferences.getValue().get(UserPreferences.Companion.getBackdropBehavior()))) {
                 String cover = MovieDetailsKt.usesCinemaDetails(item) ? null : imageHelper.getValue().getLogoImageUrl(item, 600);
                 if (cover == null) {
                     cover = imageHelper.getValue().getPrimaryImageUrl(item, false, null, Utils.convertDpToPixel(requireContext(), 210));
@@ -528,7 +530,7 @@ public class FullDetailsFragment extends Fragment implements RecordingIndicatorV
                         mProgramInfo.getRunTimeTicks()
                 );
             }
-            new BuildDorTask().execute(item);
+            new BuildDorTask().execute(org.jellyfin.androidtv.ui.settings.SilkfinPrefs.displayItem(requireContext(), item));
         }
     }
 
@@ -636,6 +638,8 @@ public class FullDetailsFragment extends Fragment implements RecordingIndicatorV
                     ItemRowAdapter nextAdapter = new ItemRowAdapter(requireContext(), BrowsingUtils.createNextEpisodesRequest(mBaseItem.getSeasonId(), mBaseItem.getIndexNumber()), 0, false, true, new CardPresenter(true, 120), adapter);
                     addItemRow(adapter, nextAdapter, 5, getString(R.string.lbl_next_episode));
                 }
+
+                if (org.jellyfin.androidtv.ui.settings.SilkfinPrefs.hideEpisode(requireContext(), mBaseItem)) break;
 
                 //Guest stars
                 if (mBaseItem.getPeople() != null && !mBaseItem.getPeople().isEmpty()) {
@@ -752,6 +756,12 @@ public class FullDetailsFragment extends Fragment implements RecordingIndicatorV
     private void deleteItem() {
         final BaseItemDto item = mBaseItem;
         if (item.getType() == BaseItemKind.MOVIE || !Boolean.TRUE.equals(item.getCanDelete())) return;
+        org.jellyfin.androidtv.ui.settings.ParentalControls.guardAction(requireContext(), () -> {
+            if (isResumed() && mBaseItem == item) showDeleteConfirmation(item);
+        });
+    }
+
+    private void showDeleteConfirmation(BaseItemDto item) {
         Timber.i("Showing item delete confirmation");
         new AlertDialog.Builder(requireContext())
                 .setTitle(getString(R.string.item_delete_confirm_title))

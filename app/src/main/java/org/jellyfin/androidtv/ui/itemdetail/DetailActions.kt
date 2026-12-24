@@ -101,7 +101,9 @@ internal fun FullDetailsFragment.showCinemaMenu(anchor: View, media: BaseItemDto
 			compoundDrawablePadding = 12.dp(context)
 			setOnClickListener {
 				sheet.dismiss()
-				if (isResumed && mBaseItem.id == media.id) callback()
+				fun runAction() { if (isResumed && mBaseItem.id == media.id) callback() }
+				if (danger) org.jellyfin.androidtv.ui.settings.ParentalControls.guard(context, ::runAction)
+				else runAction()
 			}
 		}
 		stack.addView(button, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 38.dp(context)).apply {

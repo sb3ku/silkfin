@@ -51,7 +51,7 @@ public sealed class SilkfinController(IUserManager users, ILogger<SilkfinControl
     [HttpGet("Capabilities")]
     public Task<IActionResult> Capabilities() => Run(() =>
     {
-        return Task.FromResult(new JsonObject { ["requests"] = true, ["filters"] = true, ["remove"] = false });
+        return Task.FromResult(new JsonObject { ["requests"] = true, ["filters"] = true, ["advancedFilters"] = true, ["remove"] = false });
     });
 
     [HttpGet("Search")]
@@ -64,8 +64,11 @@ public sealed class SilkfinController(IUserManager users, ILogger<SilkfinControl
     [HttpGet("Browse")]
     public Task<IActionResult> Browse([FromQuery] string type, [FromQuery] int page = 1,
         [FromQuery] int? provider = null, [FromQuery] string? region = null, [FromQuery] int? genre = null,
-        [FromQuery] int? year = null, [FromQuery] int? rating = null, [FromQuery] string? month = null) =>
-        Run(() => Services.Requests.Value.BrowseAsync(type, page, provider, region, genre, year, rating, month));
+        [FromQuery] int? year = null, [FromQuery] int? rating = null, [FromQuery] string? month = null,
+        [FromQuery] int? decade = null, [FromQuery] int? minRuntime = null, [FromQuery] int? maxRuntime = null,
+        [FromQuery] string? language = null) =>
+        Run(() => Services.Requests.Value.BrowseAsync(type, page, provider, region, genre, year, rating, month,
+            decade, minRuntime, maxRuntime, language));
 
     [HttpGet("Requests")]
     public Task<IActionResult> Requests([FromQuery] int page = 1, [FromQuery] bool pending = false) =>
@@ -76,7 +79,8 @@ public sealed class SilkfinController(IUserManager users, ILogger<SilkfinControl
         Run(() => Services.Requests.Value.ListAsync(progressOnly: true, page: page, pending: pending));
 
     [HttpGet("Title")]
-    public Task<IActionResult> Title(string type, int tmdbId) => Run(() => Services.Requests.Value.TitleAsync(type, tmdbId));
+    public Task<IActionResult> Title(string type, int tmdbId, [FromQuery] bool seasonsOnly = false) =>
+        Run(() => Services.Requests.Value.TitleAsync(type, tmdbId, seasonsOnly));
 
     [HttpPost("Request")]
     public Task<IActionResult> RequestTitle(string type, int tmdbId, string? seasons = null, int? profileId = null) =>

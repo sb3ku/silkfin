@@ -98,18 +98,21 @@ class EpisodePresenter : DetailCardPresenter<BaseItemDto>() {
 
 	@Composable
 	override fun Card(item: BaseItemDto, focused: Boolean) {
-		val still = item.itemImages[ImageType.PRIMARY] ?: item.cinemaCardImage(true)
+		val hidden = org.jellyfin.androidtv.ui.settings.SilkfinPrefs.hideEpisode(androidx.compose.ui.platform.LocalContext.current, item)
+		val still = if (hidden) null else item.itemImages[ImageType.PRIMARY] ?: item.cinemaCardImage(true)
 		val image = rememberAsyncImagePainter(still?.getUrl(koinInject<ApiClient>(), maxWidth = 720), koinInject<ImageLoader>())
 		val state by image.state.collectAsState()
 		val progress = episodeProgress(item.userData?.playbackPositionTicks, item.runTimeTicks, item.userData?.played == true)
 		val shape = RoundedCornerShape(8.dp)
 		val score = item.communityRating?.takeIf { it.isFinite() && it > 0 }
 		val duration = cinemaRuntime(item.runTimeTicks?.ticks?.inWholeSeconds?.let { (it + 30) / 60 })
-		val title = listOfNotNull(item.indexNumber?.let { "E$it" }, item.name).joinToString("  ")
+		val title = if (hidden) "Episode ${item.indexNumber ?: ""}" else listOfNotNull(item.indexNumber?.let { "E$it" }, item.name).joinToString("  ")
 		Column(Modifier.width(207.dp).height(138.dp)) {
 			Box(Modifier.fillMaxWidth().height(114.dp).clip(shape).background(Color(0xff202126))
 				.border(if (focused) 2.dp else .7.dp, if (focused) CinemaIvory else Color(0x20ffffff), shape)) {
-				if (state is AsyncImagePainter.State.Success) {
+				if (hidden) {
+					Text("Unwatched", Modifier.align(Alignment.Center), fontSize = 14.sp, color = CinemaIvory)
+				} else if (state is AsyncImagePainter.State.Success) {
 					Image(image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
 				} else if (state is AsyncImagePainter.State.Error) {
 					Text(item.detailNumber().orEmpty(), Modifier.align(Alignment.Center), fontSize = 20.sp, color = CinemaIvory)

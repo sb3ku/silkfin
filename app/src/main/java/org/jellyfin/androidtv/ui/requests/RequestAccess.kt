@@ -13,6 +13,7 @@ internal val LocalRequestAccess = compositionLocalOf { RequestAccess() }
 
 @Composable
 internal fun rememberRequestAccess(api: ApiClient, sessions: SessionRepository, user: UserDto?): RequestAccess {
+	if (org.jellyfin.androidtv.ui.settings.SilkfinPrefs.kids(androidx.compose.ui.platform.LocalContext.current)) return RequestAccess()
 	val current by sessions.currentSession.collectAsState()
 	val state by sessions.state.collectAsState()
 	val session = current ?: return RequestAccess()

@@ -115,6 +115,7 @@ public class PlaybackController implements PlaybackControllerNotifiable {
     // tmp position used when seeking
     private long mSeekPosition = -1;
     private boolean wasSeeking = false;
+    long replayUntil = -1;
     private boolean finishedInitialSeek = false;
 
     private LocalDateTime mCurrentProgramEnd = null;
@@ -162,6 +163,7 @@ public class PlaybackController implements PlaybackControllerNotifiable {
         mVideoManager.subscribe(this);
         mVideoManager.setZoom(userPreferences.getValue().get(UserPreferences.Companion.getPlayerZoomMode()));
         mFragment = fragment;
+        PlayerToolsKt.watchSleepTimer(this, videoQueueManager.getValue().getSleepTimer());
         directStreamLiveTv = userPreferences.getValue().get(UserPreferences.Companion.getLiveTvDirectPlayEnabled());
     }
 
@@ -812,6 +814,7 @@ public class PlaybackController implements PlaybackControllerNotifiable {
     }
 
     public void stop() {
+        PlayerToolsKt.clearReplay(this);
         refreshCurrentPosition();
         Timber.i("stop called at %s", mCurrentPosition);
         stopReportLoop();
@@ -922,6 +925,7 @@ public class PlaybackController implements PlaybackControllerNotifiable {
             }
             return;
         }
+        PlayerToolsKt.clearReplay(this);
         wasSeeking = true;
 
         // Stop playback when the requested seek position is at the end of the video
@@ -1130,21 +1134,24 @@ public class PlaybackController implements PlaybackControllerNotifiable {
 
         BaseItemDto nextItem = getNextItem();
         BaseItemDto curItem = getCurrentlyPlayingItem();
-        if (nextItem == null || curItem == null) {
+        VideoQueueManager queue = videoQueueManager.getValue();
+        if (nextItem == null || curItem == null || queue.getSleepTimer().stopAfterItem()) {
             endPlayback(true);
             return;
         }
 
         Timber.i("Moving to next queue item. Index: %s", (mCurrentIndex + 1));
-        boolean stillWatchingEnabled = userPreferences.getValue().get(UserPreferences.Companion.getStillWatchingBehavior()) != StillWatchingBehavior.DISABLED;
-        boolean nextUpEnabled = userPreferences.getValue().get(UserPreferences.Companion.getNextUpBehavior()) != NextUpBehavior.DISABLED;
+        boolean stillWatchingEnabled = userPreferences.getValue().get(UserPreferences.Companion.getStillWatchingBehavior()) != StillWatchingBehavior.DISABLED
+                && interactionTracker.getShowStillWatching();
+        boolean gap = !queue.getShuffled() && PlayerToolsKt.episodeGap(curItem, nextItem) != null;
+        boolean nextUpEnabled = gap || userPreferences.getValue().get(UserPreferences.Companion.getNextUpBehavior()) != NextUpBehavior.DISABLED;
         if ((stillWatchingEnabled || nextUpEnabled) && curItem.getType() != BaseItemKind.TRAILER) {
             mCurrentIndex++;
             videoQueueManager.getValue().setCurrentMediaPosition(mCurrentIndex);
             spinnerOff = false;
 
             if (mFragment != null) {
-                if (stillWatchingEnabled && interactionTracker.getShowStillWatching()) {
+                if (!gap && stillWatchingEnabled) {
                     // Show "Still Watching" fragment
                     mFragment.showStillWatching(nextItem.getId());
                 } else if (nextUpEnabled) {
@@ -1226,6 +1233,7 @@ public class PlaybackController implements PlaybackControllerNotifiable {
     @Override
     public void onProgress() {
         refreshCurrentPosition();
+        if (replayUntil >= 0 && mCurrentPosition >= replayUntil) PlayerToolsKt.clearReplay(this);
         if (isPlaying()) {
             if (!spinnerOff) {
                 if (mStartPosition > 0) {

@@ -19,6 +19,7 @@ import org.jellyfin.androidtv.ui.GridButton
 import org.jellyfin.androidtv.ui.browsing.BrowseGridFragment.SortOption
 import org.jellyfin.androidtv.ui.home.CinemaLibraryAdapter
 import org.jellyfin.androidtv.ui.home.continueTitles
+import org.jellyfin.androidtv.ui.home.HomeResumeAdapter
 import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.exception.InvalidStatusException
 import org.jellyfin.sdk.api.client.extensions.artistsApi
@@ -81,8 +82,10 @@ fun ItemRowAdapter.retrieveResumeItems(api: ApiClient, query: GetResumeItemsRequ
 				api.itemsApi.getResumeItems(query).content
 			}
 
+			val titles = continueTitles(response.items)
+			val visible = (this@retrieveResumeItems as? HomeResumeAdapter)?.visible(titles) ?: titles
 			setItems(
-				items = continueTitles(response.items),
+				items = visible,
 				transform = { item, _ ->
 					BaseItemDtoBaseRowItem(
 						item,
@@ -92,7 +95,7 @@ fun ItemRowAdapter.retrieveResumeItems(api: ApiClient, query: GetResumeItemsRequ
 				}
 			)
 
-			if (response.items.isEmpty()) removeRow()
+			if (visible.isEmpty()) removeRow()
 		}.fold(
 			onSuccess = { notifyRetrieveFinished() },
 			onFailure = { error -> notifyRetrieveFinished(error as? Exception) }

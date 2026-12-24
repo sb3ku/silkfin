@@ -35,6 +35,39 @@ var row = list["items"]![0]!;
 Check(row["canManage"]!.GetValue<bool>() && row["canDeleteRequest"] == null && row["canRemoveFromRadarr"] == null);
 try { await client.ActAsync(3, "delete"); throw new Exception("Unexpected action accepted."); }
 catch (ArgumentException) { }
+fake.Reply("/discover/tv?withRuntimeGte=20&withRuntimeLte=45&language=pl&firstAirDateGte=1990-01-01&firstAirDateLte=1999-12-31&sortBy=popularity.desc&page=1",
+    """{"page":1,"totalPages":0,"results":[]}""");
+await client.BrowseAsync("tv", 1, null, null, null, null, null, null, 1990, 20, 45, "pl");
+foreach (var (decade, year, min, max, lang) in new (int, int?, int, int, string)[] {
+    (1991, null, 20, 45, "en"), (1980, 1982, 20, 45, "en"), (2000, null, 60, 30, "en"),
+    (1980, null, 20, 45, "en&"), (1980, null, 20, 45, "p1"), (1980, null, 0, 45, "en") })
+{
+    try
+    {
+        await client.BrowseAsync("movie", 1, null, null, null, year, null, null, decade, min, max, lang);
+        throw new Exception("Invalid filter accepted.");
+    }
+    catch (ArgumentException) { }
+}
+fake.Reply("/request?take=50", """
+    {"results":[{"type":"movie","id":4,"status":2,"media":{"tmdbId":9,"status":3,"downloadStatus":[
+      {"status":"downloading","timeLeft":"01:02:03","size":1000,"sizeLeft":750,"downloadId":"sample-private-id"}]}},
+      {"type":"tv","id":5,"status":2,"media":{"tmdbId":11,"status":3,"downloadStatus":[
+      {"status":"downloading","estimatedCompletionTime":"1990-01-01T00:00:00Z","timeLeft":"05:00:00"}]}}]}
+    """);
+var progress = await client.ListAsync(progressOnly: true);
+Check(progress["items"]![0]!["etaSeconds"]!.GetValue<int>() == 3723);
+Check(progress["items"]![0]!["downloadPercent"]!.GetValue<int>() == 25);
+Check(progress["items"]![1]!["etaSeconds"] == null && !progress.ToJsonString().Contains("sample-private-id"));
+fake.Reply("/tv/15?language=en-US", """
+    {"id":15,"name":"Show","firstAirDate":"2015-03-01","mediaInfo":{"status":4,"seasons":[{"seasonNumber":1,"status":5}]},
+    "seasons":[{"seasonNumber":0,"airDate":"2090-01-02","episodeCount":1},{"seasonNumber":1,"airDate":"2015-03-01","episodeCount":3},
+    {"seasonNumber":2,"airDate":"2016-03-01","episodeCount":9},{"seasonNumber":3,"airDate":"2090-02-01","episodeCount":10},
+    {"seasonNumber":4,"airDate":"undated"}]}
+    """);
+var show = await client.TitleAsync("tv", 15, seasonsOnly: true);
+Check(show["availableSeasons"]!.ToJsonString() == "[2]" && show["upcomingSeasons"]!.AsArray().Count == 1);
+Check(show["upcomingSeasons"]![0]!["number"]!.GetValue<int>() == 3 && show["canRequest"] == null);
 Check(fake.Empty);
 Console.WriteLine("Config validation, catalog, pagination, request permissions and action validation passed.");
 

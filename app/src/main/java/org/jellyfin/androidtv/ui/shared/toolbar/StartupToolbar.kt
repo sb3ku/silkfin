@@ -26,6 +26,7 @@ import org.jellyfin.androidtv.ui.settings.routes
 fun StartupToolbar(
 	openHelp: () -> Unit
 ) {
+	val guard = org.jellyfin.androidtv.ui.settings.rememberAdminGuard()
 	var settingsVisible by remember { mutableStateOf(false) }
 
 	Toolbar(
@@ -39,7 +40,7 @@ fun StartupToolbar(
 					)
 				}
 
-				IconButton(onClick = { settingsVisible = true }) {
+				IconButton(onClick = { guard { settingsVisible = true } }) {
 					Icon(
 						imageVector = ImageVector.vectorResource(R.drawable.cinema_settings),
 						contentDescription = stringResource(R.string.lbl_settings),

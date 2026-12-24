@@ -11,20 +11,57 @@ import kotlinx.serialization.json.*
 
 internal val LocalRequestProgress = compositionLocalOf { RequestProgress() }
 
-internal data class DownloadBadge(val status: String, val downloadPercent: Int?)
+internal data class DownloadBadge(val status: String, val downloadPercent: Int?, val etaSeconds: Int? = null)
+
+internal fun JsonObject.etaSeconds() = (get("etaSeconds") as? JsonPrimitive)?.intOrNull?.takeIf { it in 1..2_592_000 }
+
+internal fun etaLabel(seconds: Int?): String? {
+	if (seconds == null || seconds !in 1..2_592_000) return null
+	val minutes = (seconds + 59) / 60
+	return when {
+		minutes < 60 -> "~$minutes min left"
+		minutes < 1440 -> "~${minutes / 60}h ${minutes % 60}m left"
+		else -> "~${minutes / 1440}d ${minutes / 60 % 24}h left"
+	}
+}
+
+internal enum class ActivityFilter(val label: String) {
+	All("All"), Completed("Completed"), Processing("Processing"), Failed("Failed");
+
+	fun matches(status: String) = when (this) {
+		All -> true
+		Completed -> status == "Available"
+		Processing -> status == "Processing" || status == "Partial"
+		Failed -> status == "Failed"
+	}
+}
 
 internal data class RequestProgress(private val rows: List<Row>? = null) {
 	internal data class Row(val id: Int, val type: String, val tmdbId: Int, val is4k: Boolean, val badge: DownloadBadge)
 
+	// Track pending approvals that move to a new state while Activity is open. No cached
+	// management rights travel with a changed card. Opening it fetches fresh details.
+	fun activityCard(item: RequestTitle): RequestTitle {
+		if (item.id == null) return item
+		val latest = rows?.firstOrNull {
+			it.id == item.id && it.type == item.type && it.tmdbId == item.tmdbId
+		}?.badge ?: return item
+		if (latest.status == item.status || latest.status !in statuses) return item
+		return item.copy(
+			status = latest.status, downloadPercent = null, etaSeconds = null,
+			canManage = false, canCancel = false, canDeleteRequest = false, canRemoveFromRadarr = false,
+		)
+	}
+
 	// Return display data only. A background refresh must never change which actions are offered.
 	fun resolve(item: RequestTitle): DownloadBadge {
 		if (item.status != "Processing" && item.status != "Partial") return DownloadBadge(item.status, null)
-		if (rows == null) return DownloadBadge(item.status, item.downloadPercent)
+		if (rows == null) return DownloadBadge(item.status, item.downloadPercent, item.etaSeconds)
 		val latest = rows.firstOrNull {
 			it.type == item.type && it.tmdbId == item.tmdbId && (if (item.id != null) it.id == item.id else !it.is4k)
 		}?.badge ?: return DownloadBadge(item.status, null)
 		return when (latest.status) {
-			"Available" -> DownloadBadge("Available", null)
+			"Available", "Failed", "Blocked", "Declined" -> DownloadBadge(latest.status, null)
 			"Processing", "Partial" -> latest
 			else -> DownloadBadge(item.status, null)
 		}
@@ -42,15 +79,15 @@ internal fun JsonObject.requestProgress() = RequestProgress(getValue("items").js
 		type = value("type")?.contentOrNull?.takeIf { it == "movie" || it == "tv" } ?: return@mapNotNull null,
 		tmdbId = value("tmdbId")?.intOrNull?.takeIf { it > 0 } ?: return@mapNotNull null,
 		is4k = value("is4k")?.booleanOrNull ?: return@mapNotNull null,
-		badge = DownloadBadge(value("status")?.contentOrNull.orEmpty(), row.downloadPercent()),
+		badge = DownloadBadge(value("status")?.contentOrNull.orEmpty(), row.downloadPercent(), row.etaSeconds()),
 	)
 })
 
 @Composable
-internal fun rememberRequestProgress(client: RequestsClient, origin: RequestPage): RequestProgress {
+internal fun rememberRequestProgress(client: RequestsClient, origin: RequestPage, revision: Int): RequestProgress {
 	val owner = LocalLifecycleOwner.current
-	var progress by remember(client, origin) { mutableStateOf(RequestProgress()) }
-	LaunchedEffect(client, owner, origin) {
+	var progress by remember(client, origin, revision) { mutableStateOf(RequestProgress()) }
+	LaunchedEffect(client, owner, origin, revision) {
 		owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
 			while (isActive) {
 				delay(15_000)
@@ -87,8 +124,10 @@ internal fun RequestNotices(client: RequestsClient, notify: (String) -> Unit) {
 						val list = client.items(null, RequestPage()).items
 						val waiting = prefs.getStringSet(key, emptySet()).orEmpty()
 						val ready = list.filter { it.status == "Available" && it.noticeKey() in waiting }
+						val failed = list.filter { it.status == "Failed" && it.noticeKey() in waiting }
 						val pending = list.filter { it.status in setOf("Processing", "Partial", "Pending") }.mapTo(mutableSetOf()) { it.noticeKey() }
 						prefs.edit().putStringSet(key, pending).putLong("$key/last", now).apply()
+						if (failed.isNotEmpty()) notify(if (failed.size == 1) "Request failed  ·  ${failed.first().title}" else "${failed.size} requests failed")
 						if (ready.isNotEmpty()) notify(if (ready.size == 1) "Now available  ·  ${ready.first().title}" else "${ready.size} requests are now available")
 					}
 				} catch (cancelled: CancellationException) {

@@ -6,9 +6,12 @@ import org.jellyfin.androidtv.preference.constant.ZoomMode
 import org.jellyfin.androidtv.ui.playback.PlaybackController
 import org.jellyfin.androidtv.ui.playback.VideoQueueManager
 import org.jellyfin.androidtv.ui.playback.VideoSpeedController
+import org.jellyfin.androidtv.ui.playback.infoMenu
 import org.jellyfin.androidtv.ui.playback.overlay.CustomPlaybackTransportControlGlue
+import org.jellyfin.androidtv.ui.playback.replayDialogue
 import org.jellyfin.androidtv.ui.playback.segment.MediaSegmentAction
 import org.jellyfin.androidtv.ui.playback.segment.MediaSegmentRepository
+import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.MediaSegmentType
 import org.koin.android.ext.android.inject
 
@@ -39,6 +42,12 @@ internal class MoreAction(
 		val queue by controller.fragment.inject<VideoQueueManager>()
 		val source = controller.currentStreamInfo
 		return PlaybackMenu("More", buildList {
+			add(PlaybackChoice("What did they say?", "Replay 10 seconds with captions if available") {
+				if (controller.currentStreamInfo === source) controller.replayDialogue()
+			})
+			add(queue.sleepTimer.menu(controller.currentlyPlayingItem?.type == BaseItemKind.EPISODE))
+			val info = controller.infoMenu()
+			add(PlaybackChoice(info.title, info.choices.first().detail, page = info))
 			for (page in listOf(speedPage, size, skipMenu(segments, MediaSegmentType.INTRO), skipMenu(segments, MediaSegmentType.OUTRO))) {
 				add(PlaybackChoice(page.title, page.choices.firstOrNull { it.selected }?.title, page = page))
 			}

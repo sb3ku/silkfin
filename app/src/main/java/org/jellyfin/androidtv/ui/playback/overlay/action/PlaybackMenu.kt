@@ -24,6 +24,7 @@ import org.jellyfin.androidtv.R
 import org.jellyfin.androidtv.ui.playback.PlaybackController
 import org.jellyfin.androidtv.ui.playback.overlay.CustomPlaybackTransportControlGlue
 import org.jellyfin.androidtv.ui.playback.overlay.VideoPlayerAdapter
+import org.jellyfin.androidtv.ui.settings.SilkfinPrefs
 import org.jellyfin.androidtv.util.dp
 
 internal data class PlaybackChoice(
@@ -31,6 +32,7 @@ internal data class PlaybackChoice(
 	val detail: String? = null,
 	val selected: Boolean = false,
 	val page: PlaybackMenu? = null,
+	val adjust: (() -> PlaybackMenu)? = null,
 	val select: () -> Unit = {},
 )
 
@@ -91,6 +93,7 @@ private class PlaybackPicker(context: Context, root: PlaybackMenu, video: Surfac
 	private val muted = 0xffc7c7cf.toInt()
 	private val charcoal = 0xff222220.toInt()
 	private val padding = 12.dp(context)
+	private val reduceMotion = SilkfinPrefs.reduceMotion(context)
 	private val history = ArrayDeque<Pair<PlaybackMenu, Int>>()
 	private val panel = LinearLayout(context).apply {
 		orientation = LinearLayout.VERTICAL
@@ -134,7 +137,7 @@ private class PlaybackPicker(context: Context, root: PlaybackMenu, video: Surfac
 		ellipsize = TextUtils.TruncateAt.END
 	}
 
-	private fun render(menu: PlaybackMenu, focused: Int = menu.initialFocus) {
+	private fun render(menu: PlaybackMenu, focused: Int = menu.initialFocus, animate: Boolean = true) {
 		panel.removeAllViews()
 		setTitle(menu.title)
 		val glyph = when (menu.title) {
@@ -169,7 +172,9 @@ private class PlaybackPicker(context: Context, root: PlaybackMenu, video: Surfac
 		menu.choices.forEachIndexed { index, choice ->
 			val row = choiceView(choice)
 			row.setOnClickListener {
-				if (choice.page != null) {
+				if (choice.adjust != null) {
+					render(choice.adjust(), index, animate = false)
+				} else if (choice.page != null) {
 					history.addLast(menu to index)
 					render(choice.page)
 				} else {
@@ -184,9 +189,11 @@ private class PlaybackPicker(context: Context, root: PlaybackMenu, video: Surfac
 		val width = View.MeasureSpec.makeMeasureSpec(342.dp(context) - 2 * padding, View.MeasureSpec.EXACTLY)
 		rows.measure(width, View.MeasureSpec.UNSPECIFIED)
 		panel.addView(list, MATCH_PARENT, minOf(maxHeight, rows.measuredHeight))
-		list.alpha = 0f
-		list.translationX = 9.dp(context).toFloat()
-		list.animate().alpha(1f).translationX(0f).setDuration(210L).start()
+		if (animate && !reduceMotion) {
+			list.alpha = 0f
+			list.translationX = 9.dp(context).toFloat()
+			list.animate().alpha(1f).translationX(0f).setDuration(210L).start()
+		}
 		val target = rows.getChildAt(focused)
 		target.requestFocus()
 		list.post {
@@ -222,7 +229,9 @@ private class PlaybackPicker(context: Context, root: PlaybackMenu, video: Surfac
 		background = surface(if (choice.selected) charcoal else Color.TRANSPARENT, 10)
 		setOnFocusChangeListener { _, focused ->
 			val ink = if (focused) charcoal else ivory
-			getChildAt(0).animate().translationX(if (focused) 4.dp(context).toFloat() else 0f).setDuration(180L).start()
+			if (!reduceMotion) {
+				getChildAt(0).animate().translationX(if (focused) 4.dp(context).toFloat() else 0f).setDuration(180L).start()
+			}
 			(background as GradientDrawable).setColor(when {
 				focused -> ivory
 				choice.selected -> charcoal

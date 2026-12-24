@@ -1,6 +1,6 @@
 package org.jellyfin.androidtv.ui.home
 
-import android.content.Context
+import org.jellyfin.androidtv.ui.settings.SilkfinPrefs
 import android.view.TextureView
 import android.view.View
 import androidx.compose.animation.core.animateFloatAsState
@@ -68,7 +68,7 @@ internal fun CinemaTrailer(movie: BaseItemDto, modifier: Modifier) {
 	val opacity = animateFloatAsState(if (visible) 1f else 0f, tween(480), label = "Trailer fade")
 	LaunchedEffect(owner, movie.id) {
 		owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-			if (!context.getSharedPreferences("silkfin_appearance", Context.MODE_PRIVATE).getBoolean("trailer_previews", false) ||
+			if (SilkfinPrefs.reduceMotion(context) || !SilkfinPrefs.store(context).getBoolean("trailer_previews", false) ||
 				preferences[UserPreferences.backdropBehavior] != BackdropBehavior.BACKDROP_WITHOUT_BLUR) return@repeatOnLifecycle
 			delay(5_000)
 			val server = api.baseUrl?.trimEnd('/') ?: return@repeatOnLifecycle

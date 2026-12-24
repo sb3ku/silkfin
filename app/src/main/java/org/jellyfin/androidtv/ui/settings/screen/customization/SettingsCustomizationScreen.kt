@@ -56,7 +56,7 @@ fun SettingsCustomizationScreen() {
 		}
 
 		item {
-			val appearance = remember(context) { context.getSharedPreferences("silkfin_appearance", android.content.Context.MODE_PRIVATE) }
+			val appearance = remember(context) { org.jellyfin.androidtv.ui.settings.SilkfinPrefs.store(context) }
 			var previews by remember { mutableStateOf(appearance.getBoolean("trailer_previews", false)) }
 			ListButton(
 				headingContent = { Text("Muted trailer previews") },

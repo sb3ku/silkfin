@@ -83,7 +83,7 @@ class SelectServerFragment : Fragment() {
 			},
 			serverPopupBuilder = { server ->
 				item(getString(R.string.lbl_remove)) {
-					startupViewModel.deleteServer(server.id)
+					org.jellyfin.androidtv.ui.settings.ParentalControls.guard(requireContext()) { startupViewModel.deleteServer(server.id) }
 				}
 			}
 		)

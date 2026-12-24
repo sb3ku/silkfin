@@ -22,7 +22,15 @@ internal sealed class SeerrRequests(Services services)
         if (Text(item["status"]) is not ("Processing" or "Partial")) return;
         var transfer = Objects(media?[is4k ? "downloadStatus4k" : "downloadStatus"])
             .FirstOrDefault(d => Text(d["status"]).Equals("downloading", StringComparison.OrdinalIgnoreCase));
-        if (transfer?["size"] is not JsonValue total || !total.TryGetValue<long>(out var bytes) || bytes <= 0 ||
+        if (transfer == null) return;
+        // An ETA applies only to this active transfer. Never expose the source download record.
+        var finish = Text(transfer["estimatedCompletionTime"]);
+        var eta = DateTimeOffset.TryParse(finish, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var end)
+            ? end - DateTimeOffset.UtcNow
+            : TimeSpan.TryParseExact(Text(transfer["timeLeft"]), "c", CultureInfo.InvariantCulture, out var leftTime)
+                ? leftTime : TimeSpan.Zero;
+        if (eta.TotalSeconds is > 0 and <= 2592000) item["etaSeconds"] = (int)Math.Ceiling(eta.TotalSeconds);
+        if (transfer["size"] is not JsonValue total || !total.TryGetValue<long>(out var bytes) || bytes <= 0 ||
             transfer["sizeLeft"] is not JsonValue left || !left.TryGetValue<long>(out var remaining) ||
             remaining < 0 || remaining > bytes) return;
         item["downloadPercent"] = (int)Math.Round((bytes - remaining) * 100m / bytes, MidpointRounding.AwayFromZero);
@@ -139,11 +147,15 @@ internal sealed class SeerrRequests(Services services)
     ];
 
     public async Task<JsonObject> BrowseAsync(string type, int page, int? provider, string? region,
-        int? genre, int? year, int? rating, string? month)
+        int? genre, int? year, int? rating, string? month,
+        int? decade = null, int? minRuntime = null, int? maxRuntime = null, string? language = null)
     {
         if (type is not ("movie" or "tv") || page is < 1 or > MaxPage ||
             provider is <= 0 or > 99999 || genre is <= 0 or > 99999 || rating is < 1 or > 10 ||
             year is < 1900 or > 2100 || (month != null && year != null) ||
+            (decade != null && (decade is < 1900 or > 2090 || decade % 10 != 0 || year != null || month != null)) ||
+            minRuntime is < 1 or > 1440 || maxRuntime is < 1 or > 1440 || minRuntime > maxRuntime ||
+            (language != null && (language.Length != 2 || !language.All(char.IsAsciiLetterLower))) ||
             (region != null && (region.Length != 2 || !region.All(char.IsAsciiLetterUpper))) ||
             (provider != null && region == null)) throw new ArgumentException();
 
@@ -152,12 +164,15 @@ internal sealed class SeerrRequests(Services services)
         if (provider != null) query.Add($"watchProviders={provider}&watchRegion={region}");
         if (genre != null) query.Add($"genre={genre}");
         if (rating != null) query.Add($"voteAverageGte={rating}&voteCountGte=50");
-        if (month != null || year != null)
+        if (minRuntime != null) query.Add($"withRuntimeGte={minRuntime}");
+        if (maxRuntime != null) query.Add($"withRuntimeLte={maxRuntime}");
+        if (language != null) query.Add($"language={language}");
+        if (month != null || year != null || decade != null)
         {
             var date = movie ? "primaryReleaseDate" : "firstAirDate";
-            if (!DateTime.TryParseExact(month ?? $"{year}-01", "yyyy-MM", CultureInfo.InvariantCulture,
+            if (!DateTime.TryParseExact(month ?? $"{year ?? decade}-01", "yyyy-MM", CultureInfo.InvariantCulture,
                 DateTimeStyles.None, out var start) || start.Year is < 1900 or > 2100) throw new ArgumentException();
-            var end = start.AddMonths(month == null ? 12 : 1).AddDays(-1);
+            var end = start.AddMonths(decade != null ? 120 : month == null ? 12 : 1).AddDays(-1);
             query.Add(FormattableString.Invariant($"{date}Gte={start:yyyy-MM-dd}&{date}Lte={end:yyyy-MM-dd}"));
         }
         query.Add(month == null ? "sortBy=popularity.desc" :
@@ -228,11 +243,20 @@ internal sealed class SeerrRequests(Services services)
         return new JsonObject { ["items"] = items };
     }
 
-    public async Task<JsonObject> TitleAsync(string type, int tmdbId)
+    public async Task<JsonObject> TitleAsync(string type, int tmdbId, bool seasonsOnly = false)
     {
+        if (seasonsOnly && type != "tv") throw new ArgumentException();
         var key = ValidateKey(type, tmdbId);
         var source = await ReadTitleAsync(key);
         var title = Describe(key, source, true);
+        if (seasonsOnly)
+        {
+            // A calendar lookup cannot supply submission rights. Re-read the title to request a season.
+            var summary = Item(key, ReadMetadata(key, source), Text(title["status"]));
+            summary["availableSeasons"] = title["availableSeasons"]?.DeepClone();
+            summary["upcomingSeasons"] = title["upcomingSeasons"]?.DeepClone();
+            return summary;
+        }
         if (title["canRequest"]?.GetValue<bool>() != true) return title;
         if (LinkedSeries(key, source))
         {
@@ -473,6 +497,22 @@ internal sealed class SeerrRequests(Services services)
         item["canRequest"] = canRequest;
         AddCatalogInfo(item, key, result, details);
         if (details) item["availableSeasons"] = available;
+        if (details && key.Type == "tv")
+        {
+            // Announced seasons are informational until aired. Never include specials or undated rumors.
+            var today = DateOnly.FromDateTime(DateTime.UtcNow);
+            var upcoming = new JsonArray();
+            foreach (var season in Objects(result["seasons"]).OrderBy(o => Text(o["airDate"])))
+            {
+                var number = Number(season["seasonNumber"]);
+                var date = Text(season["airDate"]);
+                if (number <= 0 || !DateOnly.TryParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture,
+                    DateTimeStyles.None, out var premiere) || premiere <= today) continue;
+                upcoming.Add(new JsonObject { ["number"] = number, ["airDate"] = date });
+                if (upcoming.Count >= 12) break;
+            }
+            item["upcomingSeasons"] = upcoming;
+        }
         return item;
     }
 

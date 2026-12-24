@@ -21,6 +21,8 @@ import org.koin.core.component.inject
 class HomeFragmentBrowseRowDefRow(
 	private val browseRowDef: BrowseRowDef
 ) : HomeFragmentRow, KoinComponent {
+	internal val shelf get() = if (browseRowDef.headerText.orEmpty().startsWith(BECAUSE)) BECAUSE else browseRowDef.headerText.orEmpty()
+	internal var onContinueHold: ((org.jellyfin.androidtv.ui.itemhandling.BaseRowItem) -> Unit)? = null
 	private val userPreferences by inject<UserPreferences>()
 
 	override fun addToRowsAdapter(context: Context, cardPresenter: CardPresenter, rowsAdapter: MutableObjectAdapter<Row>) {
@@ -32,7 +34,7 @@ class HomeFragmentBrowseRowDefRow(
 		val preferParentThumb = userPreferences[UserPreferences.seriesThumbnailsEnabled]
 
 		val shelf = when {
-			browseRowDef.queryType == QueryType.NextUp || browseRowDef.resumeQuery?.mediaTypes?.contains(MediaType.VIDEO) == true ->
+			this.shelf == NEW_EPISODES || browseRowDef.queryType == QueryType.NextUp || browseRowDef.resumeQuery?.mediaTypes?.contains(MediaType.VIDEO) == true ->
 				CardPresenter(false, ImageType.THUMB, 109, true, cinemaShelf = true)
 			browseRowDef.queryType == QueryType.Items || browseRowDef.queryType == QueryType.LatestItems ->
 				CardPresenter(true, ImageType.POSTER, 150, false, cinemaShelf = true)
@@ -48,7 +50,10 @@ class HomeFragmentBrowseRowDefRow(
 			QueryType.LiveTvChannel -> ItemRowAdapter(context, browseRowDef.tvChannelQuery, 40, cardPresenter, rowsAdapter)
 			QueryType.LiveTvProgram -> ItemRowAdapter(context, browseRowDef.programQuery, cardPresenter, rowsAdapter)
 			QueryType.LiveTvRecording -> ItemRowAdapter(context, browseRowDef.recordingQuery, browseRowDef.chunkSize, cardPresenter, rowsAdapter)
-			QueryType.Resume -> ItemRowAdapter(context, browseRowDef.resumeQuery, browseRowDef.chunkSize, browseRowDef.preferParentThumb, browseRowDef.isStaticHeight, shelf, rowsAdapter)
+			QueryType.Resume -> if (browseRowDef.resumeQuery.mediaTypes?.contains(MediaType.VIDEO) == true) {
+				shelf.onHold = onContinueHold
+				HomeResumeAdapter(context, browseRowDef, shelf, rowsAdapter)
+			} else ItemRowAdapter(context, browseRowDef.resumeQuery, browseRowDef.chunkSize, browseRowDef.preferParentThumb, browseRowDef.isStaticHeight, shelf, rowsAdapter)
 			else -> ItemRowAdapter(context, browseRowDef.query, browseRowDef.chunkSize, browseRowDef.preferParentThumb, browseRowDef.isStaticHeight, shelf, rowsAdapter, browseRowDef.queryType)
 		}
 

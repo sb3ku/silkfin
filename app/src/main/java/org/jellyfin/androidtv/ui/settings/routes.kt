@@ -68,6 +68,7 @@ import org.jellyfin.sdk.model.serializer.toUUIDOrNull
 
 object Routes {
 	const val MAIN = "/"
+	const val SILKFIN = "/silkfin"
 	const val AUTHENTICATION = "/authentication"
 	const val AUTHENTICATION_FROM_LOGIN = "/authentication+login"
 	const val AUTHENTICATION_SERVER = "/authentication/server/{serverId}"
@@ -130,6 +131,7 @@ object Routes {
 }
 
 val routes = mapOf<String, RouteComposable>(
+	Routes.SILKFIN to { SilkfinSettings() },
 	Routes.MAIN to {
 		SettingsMainScreen()
 	},

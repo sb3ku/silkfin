@@ -80,8 +80,10 @@ internal fun CinemaNavigation(
 	entries: @Composable (Float) -> Unit,
 ) {
 	val open = drawer != CinemaDrawer.Closed
+	val reduced = org.jellyfin.androidtv.ui.settings.SilkfinPrefs.reduceMotion(androidx.compose.ui.platform.LocalContext.current)
+	val tint = org.jellyfin.androidtv.ui.home.LocalHomeTint.current.value
 	val reveal by animateFloatAsState(
-		if (open) 1f else 0f, tween(if (open) 200 else 145, easing = LinearOutSlowInEasing), label = "Navigation",
+		if (open) 1f else 0f, tween(if (reduced) 0 else if (open) 200 else 145, easing = LinearOutSlowInEasing), label = "Navigation",
 	)
 	var rootTop by remember { mutableFloatStateOf(0f) }
 	var marker by remember { mutableFloatStateOf(0f) }
@@ -90,7 +92,7 @@ internal fun CinemaNavigation(
 		.onGloballyPositioned { rootTop = it.positionInRoot().y }) {
 		if (reveal > 0f) {
 			val surface = if (drawer == CinemaDrawer.Genres) Modifier.background(Color(0xFF0B0C11)) else Modifier.background(MenuBackground)
-			Box(Modifier.matchParentSize().graphicsLayer { alpha = reveal }.then(surface).drawerEdge())
+			Box(Modifier.matchParentSize().graphicsLayer { alpha = reveal }.then(surface).background(tint.copy(alpha = .27f)).drawerEdge())
 		}
 		Column(
 			Modifier.fillMaxSize().padding(top = lerp(24.5.dp, 31.5.dp, reveal), bottom = lerp(27.5.dp, 26.25.dp, reveal)),
@@ -118,7 +120,7 @@ internal fun CinemaNavigation(
 			}
 		}
 		if (open && marker > rootTop) {
-			val center = animateFloatAsState(marker - rootTop, tween(210, easing = LinearOutSlowInEasing), label = "Selection")
+			val center = animateFloatAsState(marker - rootTop, tween(if (reduced) 0 else 210, easing = LinearOutSlowInEasing), label = "Selection")
 			Box(Modifier.graphicsLayer {
 				translationY = center.value - size.height / 2f
 				alpha = reveal
@@ -146,7 +148,7 @@ internal fun MenuEntry(
 	val selected = active != null
 	val filledHome = selected && icon == R.drawable.wave_home
 	val nudge = animateFloatAsState(
-		if (focused && !expanded) 1f else 0f, tween(160, easing = LinearOutSlowInEasing), label = "Navigation label",
+		if (focused && !expanded) 1f else 0f, tween(if (org.jellyfin.androidtv.ui.settings.SilkfinPrefs.reduceMotion(androidx.compose.ui.platform.LocalContext.current)) 0 else 160, easing = LinearOutSlowInEasing), label = "Navigation label",
 	)
 	val colors = when {
 		expanded -> navigationColors(Color(0x16FFFFFF), Color.White)

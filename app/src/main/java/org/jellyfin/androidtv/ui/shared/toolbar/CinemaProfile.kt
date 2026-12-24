@@ -37,6 +37,7 @@ internal fun CinemaProfile(
 	var picking by remember { mutableStateOf(false) }
 	var confirm by remember { mutableStateOf(false) }
 	var failed by remember { mutableStateOf(false) }
+	val guard = org.jellyfin.androidtv.ui.settings.rememberAdminGuard()
 	val initial = remember { FocusRequester() }
 	val panel = RoundedCornerShape(20.dp)
 	Dialog(onDismissRequest = {
@@ -62,8 +63,8 @@ internal fun CinemaProfile(
 			)
 			key(confirm, picking) {
 				if (picking) {
-					Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-						for (option in Avatar.entries) {
+					for (options in Avatar.entries.chunked(5)) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+						for (option in options) {
 							ButtonBase(
 								modifier = if (option == avatar) Modifier.focusRequester(initial) else Modifier,
 								onClick = { onAvatar(option) }, shape = androidx.compose.foundation.shape.CircleShape,
@@ -84,7 +85,7 @@ internal fun CinemaProfile(
 					ProfileChoice("Switch profile", R.drawable.ic_switch_users, Modifier.focusRequester(initial), onClick = onSwitch)
 					ProfileChoice("Profile picture", R.drawable.wave_star) { picking = true }
 					ProfileChoice("Settings", R.drawable.btr_nav_settings, onClick = onSettings)
-					ProfileChoice("Sign out", R.drawable.ic_logout, danger = true) { confirm = true }
+					ProfileChoice("Sign out", R.drawable.ic_logout, danger = true) { guard { confirm = true } }
 				}
 				LaunchedEffect(Unit) { initial.requestFocus() }
 			}

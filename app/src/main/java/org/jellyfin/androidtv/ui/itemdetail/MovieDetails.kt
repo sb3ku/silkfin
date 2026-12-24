@@ -110,10 +110,11 @@ fun FullDetailsFragment.showMovieBackdrop(showArtwork: Boolean) {
 		val image by service.currentBackground.collectAsState()
 		val enabled by service.enabled.collectAsState()
 		val black = if (film) Color(0xff0b0b0f) else Color(0xff090909)
-		val reveal = remember(mBaseItem.id) { Animatable(if (film) 0f else 1f) }
-		LaunchedEffect(reveal) { reveal.animateTo(1f, tween(280)) }
+		val reduced = org.jellyfin.androidtv.ui.settings.SilkfinPrefs.reduceMotion(root.context)
+		val reveal = remember(mBaseItem.id) { Animatable(if (film && !reduced) 0f else 1f) }
+		LaunchedEffect(reveal) { reveal.animateTo(1f, tween(if (reduced) 0 else 280)) }
 		Box(Modifier.fillMaxSize().background(black)) {
-			Crossfade(if (enabled) image else null, modifier = Modifier.fillMaxSize(), animationSpec = tween(260), label = "Movie backdrop") { still ->
+			Crossfade(if (enabled) image else null, modifier = Modifier.fillMaxSize(), animationSpec = tween(if (reduced) 0 else 260), label = "Movie backdrop") { still ->
 				if (still != null) {
 					Image(
 						still, null, contentScale = ContentScale.Crop,

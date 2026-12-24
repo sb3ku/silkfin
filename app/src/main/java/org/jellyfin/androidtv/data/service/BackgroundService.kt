@@ -74,7 +74,8 @@ class BackgroundService(
 		val backdropBehavior = userPreferences[UserPreferences.backdropBehavior]
 
 		// Check if item is set and backgrounds are enabled
-		if (baseItem == null || backdropBehavior == BackdropBehavior.DISABLED)
+		if (baseItem == null || backdropBehavior == BackdropBehavior.DISABLED ||
+			org.jellyfin.androidtv.ui.settings.SilkfinPrefs.hideEpisode(context, baseItem))
 			return clearBackgrounds()
 
 		// Enable blur for backdrops

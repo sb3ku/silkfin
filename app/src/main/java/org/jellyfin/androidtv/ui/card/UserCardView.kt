@@ -1,3 +1,4 @@
+// Modified for Silkfin on 2026-12-24. See CHANGES.md.
 package org.jellyfin.androidtv.ui.card
 
 import android.content.Context
@@ -36,6 +37,8 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.AbstractComposeView
 import androidx.compose.ui.unit.dp
+import org.jellyfin.androidtv.ui.shared.toolbar.Avatar
+import org.jellyfin.androidtv.ui.shared.toolbar.ProfileAvatar
 import org.jellyfin.androidtv.ui.base.JellyfinTheme
 import org.jellyfin.androidtv.ui.base.LocalTextStyle
 import org.jellyfin.androidtv.ui.base.ProfilePicture
@@ -60,10 +63,11 @@ fun UserCard(
 	// Mix button background with input foreground because we display text beneath the profile picture on a transparent background similar
 	// to the input text
 	val color = when {
-		focused -> JellyfinTheme.colorScheme.buttonFocused to JellyfinTheme.colorScheme.onInputFocused
-		else -> JellyfinTheme.colorScheme.button to JellyfinTheme.colorScheme.onInput
+		focused -> androidx.compose.ui.graphics.Color(0xFFFFF8E8) to androidx.compose.ui.graphics.Color(0xFFFFF8E8)
+		else -> androidx.compose.ui.graphics.Color(0x25FFFFFF) to androidx.compose.ui.graphics.Color(0xFFABAAB0)
 	}
-	val scale by animateFloatAsState(if (focused) 1.1f else 1f, label = "UserCardFocusScale")
+	val reduced = org.jellyfin.androidtv.ui.settings.SilkfinPrefs.reduceMotion(androidx.compose.ui.platform.LocalContext.current)
+	val scale by animateFloatAsState(if (focused && !reduced) 1.1f else 1f, label = "UserCardFocusScale")
 
 	Column(
 		modifier = modifier
@@ -107,6 +111,7 @@ class UserCardView @JvmOverloads constructor(
 	attrs: AttributeSet? = null,
 	defStyleAttr: Int = 0,
 ) : AbstractComposeView(context, attrs, defStyleAttr) {
+	internal var avatar by mutableStateOf<Avatar?>(null)
 	var name by mutableStateOf<String?>(null)
 	var image by mutableStateOf<String?>(null)
 	private var focused by mutableStateOf(false)
@@ -151,11 +156,7 @@ class UserCardView @JvmOverloads constructor(
 
 		UserCard(
 			image = {
-				ProfilePicture(
-					url = image,
-					iconPadding = PaddingValues(24.dp),
-					modifier = Modifier.fillMaxSize()
-				)
+				ProfileAvatar(avatar ?: Avatar.Default, name.orEmpty(), image, Modifier.fillMaxSize(), 36)
 			},
 			name = {
 				Text(

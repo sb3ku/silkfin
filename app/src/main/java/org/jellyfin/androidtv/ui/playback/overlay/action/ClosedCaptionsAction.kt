@@ -8,6 +8,7 @@ import org.jellyfin.androidtv.ui.playback.VideoQueueManager
 import org.jellyfin.androidtv.ui.playback.captionAppearanceMenu
 import org.jellyfin.androidtv.ui.playback.overlay.CustomPlaybackTransportControlGlue
 import org.jellyfin.androidtv.ui.playback.setSubtitleIndex
+import org.jellyfin.androidtv.ui.playback.timingChoice
 import org.jellyfin.androidtv.ui.playback.trackChoices
 import org.jellyfin.sdk.model.api.MediaStreamType
 import org.koin.android.ext.android.inject
@@ -32,6 +33,7 @@ internal class ClosedCaptionsAction(context: Context, glue: CustomPlaybackTransp
 					controller.setSubtitleIndex(index)
 				}
 			})
+			controller.timingChoice()?.let { add(it) }
 			add(PlaybackChoice("Appearance", "Size, color, position and weight", page = controller.captionAppearanceMenu()))
 		}
 		return PlaybackMenu("Subtitles", choices, if (queue.savesSeriesTracks) "Your choice is saved for this series." else null)

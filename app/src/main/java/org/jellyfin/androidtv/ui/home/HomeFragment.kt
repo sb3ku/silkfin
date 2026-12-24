@@ -1,7 +1,10 @@
 // Modified for Reelshade on 2026-12-24. See CHANGES.md.
 package org.jellyfin.androidtv.ui.home
 
+import android.content.SharedPreferences
 import android.os.Bundle
+import org.jellyfin.androidtv.ui.settings.SilkfinPrefs
+import org.jellyfin.androidtv.ui.base.CinemaNight
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -62,6 +65,8 @@ class HomeFragment : Fragment() {
 
 	// This fragment is detached while its grid is open. The returning view must restore
 	// focus after Leanback has attached its first card, even if the rail focused Home first.
+	internal data class ReturnCard(val profile: String?, val shelf: String?, val id: java.util.UUID, val column: Int)
+	internal var returnCard: ReturnCard? = null
 	private var returnToLibraryAction = false
 	private var restoringGrid by mutableStateOf(false)
 
@@ -99,7 +104,7 @@ class HomeFragment : Fragment() {
 		}
 		var index by rememberSaveable { mutableIntStateOf(0) }
 		var featureId by rememberSaveable { mutableStateOf<String?>(null) }
-		var preferHero by rememberSaveable { mutableStateOf(page == CinemaPage.Home) }
+		var preferHero by rememberSaveable { mutableStateOf(page == CinemaPage.Home && returnCard == null) }
 		val selections = features.orEmpty()
 		val selected = selections.indexOfFirst { it.id.toString() == featureId }.takeIf { it >= 0 }
 			?: index.coerceIn(0, selections.lastIndex.coerceAtLeast(0))
@@ -116,126 +121,157 @@ class HomeFragment : Fragment() {
 			empty -> emptyFocus
 			else -> rowsFocusRequester
 		}
+		val profile = SilkfinPrefs.store(requireContext())
+		var layout by remember(profile) { mutableStateOf(profile.getString(HOME_LAYOUT, null)) }
+		var appearance by remember(profile) { mutableIntStateOf(0) }
+		var cards by remember(profile) { mutableIntStateOf(0) }
+		DisposableEffect(profile, page) {
+			val listener = SharedPreferences.OnSharedPreferenceChangeListener { prefs, name ->
+				if (page == CinemaPage.Home && name == HOME_LAYOUT) {
+					returnCard = null
+					layout = prefs.getString(name, null)
+				}
+				if (name == "spoilers" || name == "reduce_motion") cards++
+				if (name == "spoilers" || name == "reduce_motion" || name == "adaptive" || name == "trailer_previews")
+					appearance++
+			}
+			profile.registerOnSharedPreferenceChangeListener(listener)
+			onDispose { profile.unregisterOnSharedPreferenceChangeListener(listener) }
+		}
 		val versions = rowsSupportFragment?.versions.orEmpty()
 		if (versions.isNotEmpty()) CinemaVersionPicker(versions, dismiss = { rowsSupportFragment?.versions = emptyList() }) {
 			rowsSupportFragment?.versions = emptyList()
 			navigation.navigate(Destinations.itemDetails(it))
 		}
-		CinemaShell(
-			page, activeFocus, libraries, libraryId, genre,
-			restoreShortcut = gridFocus.takeIf { restoringGrid && section != null },
-		) { menu ->
-			val drawer = LocalCinemaDrawer.current
-			val open = drawer != CinemaDrawer.Closed
-			val library = LocalCinemaDrawerLibrary.current
-			val category = LocalCinemaDrawerGenre.current
-			val preview = drawerItems(library, category)
-			val visible = preview.isNotEmpty()
-			val current = rowsSupportFragment?.currentItem
-			// Leanback can take focus when it attaches the first card after the feature has loaded.
-			LaunchedEffect(activeFocus, features != null, current != null, section?.id, restoringGrid) {
-				if (!restoringGrid && !open && features != null) activeFocus.requestFocus()
-			}
-			CinemaBackdrop(
-				preview.firstOrNull() ?: spotlight ?: current?.baseItem, drawer, spotlight != null,
-				allowPreview = heroFocused && versions.isEmpty() && !visible,
-			)
-			Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (visible) 0f else 1f }) {
-				val featureMode = spotlight != null
-				val onHome = page == CinemaPage.Home && rowsSupportFragment?.selectedPosition.let { it == null || it <= 0 }
-				val inset = if (open) 242.5.dp else 87.dp
-				val heading = section?.libraryTitle(libraries) ?: genre ?: "Favorites".takeIf { page == CinemaPage.Favorites }
-				if (page == CinemaPage.Home && features == null && current == null && !open) {
-					Column(Modifier.padding(start = inset, end = 39.dp, top = 58.dp)) {
-						Column(Modifier.width(235.dp)) { LoadingShelf(65.dp, 1) }
-						Column(Modifier.width(354.dp)) { LoadingShelf(15.dp, 1); LoadingShelf(15.dp, 1) }
-						Column(Modifier.width(232.dp)) { LoadingShelf(38.dp, 2) }
-						Spacer(Modifier.height(96.dp))
-						LoadingShelf(112.dp, 4)
+		val tint = remember { mutableStateOf(CinemaNight) }
+		CompositionLocalProvider(LocalHomeTint provides tint) {
+			CinemaShell(
+				page, activeFocus, libraries, libraryId, genre,
+				restoreShortcut = gridFocus.takeIf { restoringGrid && section != null },
+			) { menu ->
+				rowsSupportFragment?.let { rows ->
+					rows.continuing?.let { item ->
+						ContinueActions(item, { rows.continuing = null }) { hide -> rows.dismissTitle(item, hide) }
 					}
 				}
-				if (heading != null) Text(
-					heading, Modifier.padding(start = inset, top = 25.dp), color = CinemaIvory,
-					fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
-				)
-				if (!empty) Box(Modifier.padding(start = inset, top = if (featureMode) 36.5.dp else 62.dp)) {
-					CinemaPreview(current, spotlight, featureMode)
+				val drawer = LocalCinemaDrawer.current
+				val open = drawer != CinemaDrawer.Closed
+				val library = LocalCinemaDrawerLibrary.current
+				val category = LocalCinemaDrawerGenre.current
+				val preview = drawerItems(library, category)
+				val visible = preview.isNotEmpty()
+				val current = rowsSupportFragment?.currentItem
+				// Leanback can take focus when it attaches the first card after the feature has loaded.
+				LaunchedEffect(activeFocus, features != null, current != null, section?.id, restoringGrid) {
+					if (!restoringGrid && !open && features != null) activeFocus.requestFocus()
 				}
-				if (section != null) {
-					val music = section.collectionType == CollectionType.MUSIC
-					val action = when (section.collectionType) {
-						CollectionType.MUSIC -> "Music views"
-						CollectionType.TVSHOWS -> "All TV shows"
-						else -> "All movies"
-					}
-					ShelfAction(action, Modifier.padding(start = inset, top = 239.dp).focusRequester(gridFocus)
-						.focusProperties { left = menu; down = if (empty) FocusRequester.Cancel else rowsFocusRequester }) {
-						val view = section.copy(name = heading, displayPreferencesId = section.displayPreferencesId ?: section.id.toString())
-						returnToLibraryAction = true
-						navigation.navigate(if (music) Destinations.librarySmartScreen(view) else Destinations.libraryBrowser(view))
-					}
+				key(appearance) {
+					CinemaBackdrop(
+						preview.firstOrNull() ?: spotlight ?: current?.baseItem, drawer, spotlight != null,
+						allowPreview = heroFocused && versions.isEmpty() && !visible,
+						column = rowsSupportFragment?.column ?: 0,
+					)
 				}
-				if (empty) Column(Modifier.padding(start = inset, top = 123.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-					val favorites = page == CinemaPage.Favorites
-					Text(if (favorites) "Your favorites will appear here" else "No titles here yet",
-						color = CinemaIvory, fontWeight = FontWeight.SemiBold, fontSize = 25.sp)
-					if (favorites) Text("Select the heart on a movie, show or episode to save it here.", color = Color(0xFFCECED3))
-					if (section == null) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-						if (available.isEmpty()) ShelfAction("Browse Home", Modifier.focusRequester(emptyFocus)
-							.focusProperties { left = menu }) { navigation.reset(clearHistory = true) }
-						available.take(2).forEachIndexed { i, view ->
-							ShelfAction("Browse " + view.libraryTitle(libraries),
-								if (i == 0) Modifier.focusRequester(emptyFocus).focusProperties { left = menu } else Modifier,
-							) { navigation.navigate(Destinations.cinemaLibrary(view)) }
+				Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (visible) 0f else 1f }) {
+					val featureMode = spotlight != null
+					val onHome = page == CinemaPage.Home && rowsSupportFragment?.selectedPosition.let { it == null || it <= 0 }
+					val inset = if (open) 242.5.dp else 87.dp
+					val heading = section?.libraryTitle(libraries) ?: genre ?: "Favorites".takeIf { page == CinemaPage.Favorites }
+					if (page == CinemaPage.Home && features == null && current == null && !open) {
+						Column(Modifier.padding(start = inset, end = 39.dp, top = 58.dp)) {
+							Column(Modifier.width(235.dp)) { LoadingShelf(65.dp, 1) }
+							Column(Modifier.width(354.dp)) { LoadingShelf(15.dp, 1); LoadingShelf(15.dp, 1) }
+							Column(Modifier.width(232.dp)) { LoadingShelf(38.dp, 2) }
+							Spacer(Modifier.height(96.dp))
+							LoadingShelf(112.dp, 4)
 						}
 					}
-				}
-				if (spotlight != null) {
-					Box(Modifier.fillMaxSize().offset(x = inset - 87.dp)
-						.onFocusChanged { heroFocused = it.hasFocus }.focusGroup()) {
-						SpotlightControls(spotlight, selected, selections.size, heroFocus, rowsFocusRequester, menu,
-							onStep = { index = it; featureId = selections[it].id.toString() }, onDown = { preferHero = false })
+					if (heading != null) Text(
+						heading, Modifier.padding(start = inset, top = 25.dp), color = CinemaIvory,
+						fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+					)
+					if (!empty) Box(Modifier.padding(start = inset, top = if (featureMode) 36.5.dp else 62.dp)) {
+						key(cards) { CinemaPreview(current, spotlight, featureMode) }
 					}
-				}
-				AndroidFragment<HomeRowsFragment>(
-					arguments = arguments ?: Bundle.EMPTY,
-					modifier = Modifier
-						.padding(start = inset - 16.dp, top = if (featureMode || onHome) 326.dp else 289.dp, end = if (featureMode) 32.dp else 0.dp)
-						.graphicsLayer { alpha = if (empty) 0f else 1f }
-						.focusProperties { canFocus = !empty }
-						.focusGroup()
-						.focusRequester(rowsFocusRequester)
-						.onPreviewKeyEvent {
-							val rows = rowsSupportFragment
-							when {
-								it.type != KeyEventType.KeyDown -> false
-								it.key == Key.DirectionLeft && rows?.atStartOfRow == true -> menu.requestFocus()
-								it.key == Key.DirectionUp && rows?.selectedPosition == 0 && section != null -> gridFocus.requestFocus()
-								it.key == Key.DirectionUp && rows?.selectedPosition == 0 && selections.isNotEmpty() -> {
-									if (spotlight == null) preferHero = true else heroFocus.requestFocus()
-									true
-								}
-								else -> false
+					if (section != null) {
+						val music = section.collectionType == CollectionType.MUSIC
+						val action = when (section.collectionType) {
+							CollectionType.MUSIC -> "Music views"
+							CollectionType.TVSHOWS -> "All TV shows"
+							else -> "All movies"
+						}
+						ShelfAction(action, Modifier.padding(start = inset, top = 239.dp).focusRequester(gridFocus)
+							.focusProperties { left = menu; down = if (empty) FocusRequester.Cancel else rowsFocusRequester }) {
+							val view = section.copy(name = heading, displayPreferencesId = section.displayPreferencesId ?: section.id.toString())
+							returnToLibraryAction = true
+							navigation.navigate(if (music) Destinations.librarySmartScreen(view) else Destinations.libraryBrowser(view))
+						}
+					}
+					if (empty) Column(Modifier.padding(start = inset, top = 123.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+						val favorites = page == CinemaPage.Favorites
+						Text(if (favorites) "Your favorites will appear here" else "No titles here yet",
+							color = CinemaIvory, fontWeight = FontWeight.SemiBold, fontSize = 25.sp)
+						if (favorites) Text("Select the heart on a movie, show or episode to save it here.", color = Color(0xFFCECED3))
+						if (section == null) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+							if (available.isEmpty()) ShelfAction("Browse Home", Modifier.focusRequester(emptyFocus)
+								.focusProperties { left = menu }) { navigation.reset(clearHistory = true) }
+							available.take(2).forEachIndexed { i, view ->
+								ShelfAction("Browse " + view.libraryTitle(libraries),
+									if (i == 0) Modifier.focusRequester(emptyFocus).focusProperties { left = menu } else Modifier,
+								) { navigation.navigate(Destinations.cinemaLibrary(view)) }
 							}
 						}
-						.focusProperties {
-							onExit = {
-								val rows = rowsSupportFragment
-								when {
-									// Explicit transfers to Play and the drawer arrive as Enter.
-									requestedFocusDirection == FocusDirection.Enter -> Unit
-									requestedFocusDirection == FocusDirection.Left && rows?.atStartOfRow == true -> menu.requestFocus()
-									requestedFocusDirection == FocusDirection.Up && rows?.selectedPosition == 0 -> Unit
-									else -> cancelFocusChange()
-								}
-							}
+					}
+					if (spotlight != null) {
+						Box(Modifier.fillMaxSize().offset(x = inset - 87.dp)
+							.onFocusChanged { heroFocused = it.hasFocus }.focusGroup()) {
+							SpotlightControls(spotlight, selected, selections.size, heroFocus, rowsFocusRequester, menu,
+								onStep = { index = it; featureId = selections[it].id.toString() }, onDown = { preferHero = false })
 						}
-						.fillMaxSize(),
-					maxLifecycle = Lifecycle.State.RESUMED,
-					onUpdate = { rowsSupportFragment = it },
-				)
+					}
+					key(layout, cards) {
+						AndroidFragment<HomeRowsFragment>(
+							arguments = arguments ?: Bundle.EMPTY,
+							modifier = Modifier
+								.padding(start = inset - 16.dp, top = if (featureMode || onHome) 326.dp else 289.dp, end = if (featureMode) 32.dp else 0.dp)
+								.graphicsLayer { alpha = if (empty) 0f else 1f }
+								.focusProperties { canFocus = !empty }
+								.focusGroup()
+								.focusRequester(rowsFocusRequester)
+								.onPreviewKeyEvent {
+									val rows = rowsSupportFragment
+									if (it.type == KeyEventType.KeyDown) returnCard = null
+									when {
+										it.type != KeyEventType.KeyDown -> false
+										it.key == Key.DirectionLeft && rows?.atStartOfRow == true -> menu.requestFocus()
+										it.key == Key.DirectionUp && rows?.selectedPosition == 0 && section != null -> gridFocus.requestFocus()
+										it.key == Key.DirectionUp && rows?.selectedPosition == 0 && selections.isNotEmpty() -> {
+											if (spotlight == null) preferHero = true else heroFocus.requestFocus()
+											true
+										}
+										else -> false
+									}
+								}
+								.focusProperties {
+									onExit = {
+										val rows = rowsSupportFragment
+										when {
+											// Explicit transfers to Play and the drawer arrive as Enter.
+											requestedFocusDirection == FocusDirection.Enter -> Unit
+											requestedFocusDirection == FocusDirection.Left && rows?.atStartOfRow == true -> menu.requestFocus()
+											requestedFocusDirection == FocusDirection.Up && rows?.selectedPosition == 0 -> Unit
+											else -> cancelFocusChange()
+										}
+									}
+								}
+								.fillMaxSize(),
+							maxLifecycle = Lifecycle.State.RESUMED,
+							onUpdate = { rowsSupportFragment = it },
+						)
+					}
+				}
+				if (visible) DrawerPreview(preview, library, category, libraries)
 			}
-			if (visible) DrawerPreview(preview, library, category, libraries)
 		}
 	}
 

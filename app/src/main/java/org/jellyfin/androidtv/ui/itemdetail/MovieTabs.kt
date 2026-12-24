@@ -16,16 +16,21 @@ import androidx.core.text.color
 import androidx.core.view.children
 import androidx.core.view.isVisible
 import androidx.leanback.widget.ArrayObjectAdapter
+import androidx.leanback.widget.ClassPresenterSelector
 import androidx.leanback.widget.ItemBridgeAdapter
 import androidx.leanback.widget.ListRow
 import androidx.leanback.widget.ObjectAdapter
 import androidx.leanback.widget.Row
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.jellyfin.androidtv.R
+import org.jellyfin.androidtv.data.model.DataRefreshService
 import org.jellyfin.androidtv.data.repository.ItemRepository
 import org.jellyfin.androidtv.databinding.MovieTabsBinding
 import org.jellyfin.androidtv.databinding.ViewRowDetailsBinding
@@ -34,6 +39,7 @@ import org.jellyfin.androidtv.ui.home.movieIntro
 import org.jellyfin.androidtv.ui.itemhandling.BaseRowItem
 import org.jellyfin.androidtv.ui.itemhandling.ItemRowAdapter
 import org.jellyfin.androidtv.ui.presentation.MutableObjectAdapter
+import org.jellyfin.androidtv.ui.settings.SilkfinPrefs
 import org.jellyfin.androidtv.util.dp
 import org.jellyfin.androidtv.util.stripHtml
 import org.jellyfin.sdk.api.client.ApiClient
@@ -103,6 +109,7 @@ class MovieTabs @JvmOverloads constructor(
 	seasons: List<BaseItemDto> = emptyList(),
 ) {
 	private val api by host.inject<ApiClient>()
+	private val refresh by host.inject<DataRefreshService>()
 	private var reloadSeason: (() -> Unit)? = null
 
 	fun refreshEpisodes() = reloadSeason?.invoke()
@@ -122,7 +129,11 @@ class MovieTabs @JvmOverloads constructor(
 		if ((item.localTrailerCount ?: 0) > 0 || (item.specialFeatureCount ?: 0) > 0 || !item.remoteTrailers.isNullOrEmpty()) {
 			add(Tab(EXTRAS, host.getString(R.string.cinema_details_extras), ArrayObjectAdapter(FeaturePresenter())))
 		}
-		add(Tab(TIMELINE, host.getString(R.string.cinema_details_timeline), ArrayObjectAdapter(FeaturePresenter())))
+		val timeline = ClassPresenterSelector().apply {
+			addClassPresenter(Franchise::class.java, FranchisePresenter())
+			addClassPresenter(DetailFeature::class.java, FeaturePresenter())
+		}
+		add(Tab(TIMELINE, host.getString(R.string.cinema_details_timeline), ArrayObjectAdapter(timeline)))
 	}.sortedBy { movieTabOrder(it.id) }
 
 	fun attach(overview: ViewRowDetailsBinding, row: MyDetailsOverviewRow) {
@@ -237,8 +248,11 @@ class MovieTabs @JvmOverloads constructor(
 							summaryVisible = overview.fdSummaryText.isVisible
 							seriesSummary = overview.fdSummaryText.text
 							seriesCredit = overview.fdMovieCredit.text
-							overview.fdMovieCredit.text = listOfNotNull(episode.detailNumber(), episode.name).joinToString("   ·   ")
-							episode.overview?.takeIf(String::isNotBlank)?.let {
+							val hidden = SilkfinPrefs.hideEpisode(context, episode)
+							overview.fdMovieCredit.text = listOfNotNull(
+								episode.detailNumber(), if (hidden) "Unwatched episode" else episode.name,
+							).joinToString("   ·   ")
+							episode.overview?.takeIf { !hidden && it.isNotBlank() }?.let {
 								overview.fdSummaryText.isVisible = true
 								overview.fdSummaryText.text = movieIntro(null, null, it.stripHtml())
 							}
@@ -257,6 +271,13 @@ class MovieTabs @JvmOverloads constructor(
 			}
 
 			override fun onBind(holder: ItemBridgeAdapter.ViewHolder) {
+				val franchise = holder.item as? Franchise
+				if (franchise != null) {
+					holder.itemView.setOnClickListener {
+						host.showFranchise(container, franchise) { selection.restoreCard = true }
+					}
+					return
+				}
 				val feature = holder.item as? DetailFeature
 				if (feature != null) {
 					holder.itemView.setOnClickListener {
@@ -370,11 +391,14 @@ class MovieTabs @JvmOverloads constructor(
 				val cards = try {
 					withContext(Dispatchers.IO) {
 						if (tab.id == EXTRAS) api.detailExtras(context, row.item)
-						else api.detailTimeline(row.item).mapIndexed { position, release ->
-							val year = release.productionYear ?: release.premiereDate?.year
-							val here = if (release.id == row.item.id) context.getString(R.string.cinema_here) else null
-							DetailFeature(release, release.name.orEmpty(), listOfNotNull(year, here).joinToString("  ·  "), position + 1)
-						}
+						else api.detailTimeline(row.item)?.let { franchise ->
+							val members = franchise.releases.mapIndexed { position, release ->
+								val year = release.productionYear ?: release.premiereDate?.year
+								val here = if (release.id == row.item.id) context.getString(R.string.cinema_here) else null
+								DetailFeature(release, release.name.orEmpty(), listOfNotNull(year, here).joinToString("  ·  "), position + 1)
+							}
+							listOf(franchise) + members
+						}.orEmpty()
 					}
 				} catch (_: ApiClientException) {
 					Timber.w("Optional detail section unavailable")
@@ -384,6 +408,19 @@ class MovieTabs @JvmOverloads constructor(
 				adapter.addAll(0, cards)
 				button.isVisible = true
 				if (tab === current) updateVisibility()
+				if (tab.id != TIMELINE) return@launch
+				// The detail fragment can survive playback. Refresh completion once
+				// on return, keeping the rail and its selected card in place.
+				var lastPlayback = refresh.lastPlayback
+				host.viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+					if (lastPlayback == refresh.lastPlayback || host.mBaseItem.id != row.item.id) return@repeatOnLifecycle
+					delay(750)
+					val updated = try {
+						withContext(Dispatchers.IO) { api.detailTimeline(row.item) }
+					} catch (_: ApiClientException) { null } ?: return@repeatOnLifecycle
+					lastPlayback = refresh.lastPlayback
+					adapter.replace(0, updated)
+				}
 			}
 		}
 		grid.setOnKeyInterceptListener { event ->

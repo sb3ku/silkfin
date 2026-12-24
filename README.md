@@ -16,13 +16,16 @@ Built on [Jellyfin for Android TV 0.20.2](https://github.com/jellyfin/jellyfin-a
 
 [Explore the gallery and installation guide](https://sb3ku.github.io/silkfin/) · [Release history](CHANGES.md)
 
-## New in 1.1.0
+## New in 2.0.0
 
-Find a film that fits your evening with **90-Minute Movies**, **Critically Acclaimed**, **Hidden Gems**, **Weekend Picks** and **Recently Released**. Rows depend on available titles and metadata. Optional muted previews play local trailers after five seconds on a featured film. Enable them under **Settings → Appearance**.
+1. **Find your place in a collection.** Open a film’s Timeline to see the series in release order, what you’ve finished and what to play next. The charcoal and ivory interface picks up subtle tones from the artwork.
+2. **Make Home yours.** Pin, hide and reorder rows for each profile. Hold OK on Continue Watching to restart, mark watched or hide a title on this TV without losing your position. Try New Episodes, Rediscover or Surprise Me by genre and runtime.
+3. **Catch a missed line.** Choose **More → What did they say?** to replay ten seconds with temporary captions when a compatible track is available. Adjust subtitle timing, set a sleep timer and inspect video delivery, bitrate and buffer. Up Next checks for episode gaps before autoplay.
+4. **Follow requests.** With the [optional Seerr companion](companion/), filter by decade, runtime and language. Browse provider highlights, check **My seasons** for missing and upcoming seasons, and open **Activity** for progress and time estimates when available.
+5. **Share the TV.** Choose a profile picture, hide unwatched episode previews and set a six-digit TV PIN for sensitive actions. Kids mode locks Silkfin to an existing restricted Jellyfin user. Jellyfin controls which media that user can access.
+6. **Keep browsing smoothly.** Silkfin loads nearby artwork ahead of time and remembers the selected Home card by title ID. Under **Settings → Silkfin**, turn on Reduce motion or switch off adaptive colors.
 
-Explore a film series in release order, read an actor’s full biography or browse trailers and extras. The pause screen shows the story, time left and estimated finish. Audio and subtitle choices follow the series. Use the player’s **More** menu to change intro and credits behavior. Chapter-only markers always ask before skipping.
-
-[Set up the optional Seerr companion](companion/) for Discover charts, the release calendar, streaming provider and region filters, genre, year and rating. Request films and seasons, track progress, see availability notices on Home and play a matching library copy.
+**First time sharing a TV?** In **Settings → Silkfin**, create a PIN before handing over the remote. It protects requests, deletion controls and login settings. For Kids mode, use a separate Jellyfin account with parental or library restrictions, no administrator access and no deletion rights. Enter the PIN again to exit. Your server enforces library access. Other TV apps and system search have their own settings.
 
 ## What changes from the stock app?
 

@@ -31,12 +31,12 @@ import org.jellyfin.androidtv.ui.shared.toolbar.CinemaGenres
 import org.koin.compose.koinInject
 
 internal enum class DiscoverySection(val label: String) {
-	ForYou("For You"), Movies("Movies"), Shows("TV Shows"), Calendar("Calendar"), Filters("Filters"), Saved("My List");
+	ForYou("For You"), Movies("Movies"), Shows("TV Shows"), Streaming("Streaming"), Seasons("My seasons"), Calendar("Calendar"), Filters("Filters"), Saved("My List");
 
 	fun shelves(rows: List<DiscoveryShelf>) = when (this) {
 		ForYou -> rows.sortedBy { it.key != "movies" }
 		Movies -> rows.filter { it.key in setOf("movies", "upcoming", "topmovies") }
-		Saved, Filters, Calendar -> emptyList()
+		Saved, Filters, Calendar, Streaming, Seasons -> emptyList()
 		Shows -> rows.filter { it.key == "series" || it.key == "topseries" }
 	}
 }
@@ -44,7 +44,7 @@ internal enum class DiscoverySection(val label: String) {
 @Composable
 internal fun DiscoverHeader(
 	section: DiscoverySection, tab: FocusRequester, menu: FocusRequester,
-	onSection: (DiscoverySection) -> Unit, onSearch: () -> Unit, onRequests: () -> Unit,
+	onSection: (DiscoverySection) -> Unit, onSearch: () -> Unit, onRequests: () -> Unit, onActivity: () -> Unit,
 ) {
 	val search = remember { FocusRequester() }
 	val genres = remember { FocusRequester() }
@@ -59,12 +59,14 @@ internal fun DiscoverHeader(
 			"Search library & Seerr", Modifier.focusRequester(search).focusProperties { left = menu; down = tab },
 			icon = R.drawable.wave_search, onClick = onSearch,
 		)
+		DiscoverAction("Activity", Modifier.focusProperties { down = tab }, icon = R.drawable.wave_download, onClick = onActivity)
 		DiscoverAction("Requests", Modifier.focusProperties { down = tab }, icon = R.drawable.wave_request, onClick = onRequests)
 	}
 	Spacer(Modifier.height(17.5.dp))
 	Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
 		DiscoverySection.entries.forEach { entry ->
-			if ((entry == DiscoverySection.Calendar || entry == DiscoverySection.Filters) &&
+			if (entry == DiscoverySection.Seasons && LocalRequestAccess.current.client?.advancedFilters != true) return@forEach
+			if ((entry == DiscoverySection.Calendar || entry == DiscoverySection.Filters || entry == DiscoverySection.Streaming) &&
 				LocalRequestAccess.current.client?.filtersAvailable != true) return@forEach
 			val active = section == entry
 			DiscoverAction(

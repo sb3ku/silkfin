@@ -1,3 +1,14 @@
+# Silkfin 2.0.0
+
+24 December 2026
+
+1. **Find your place in a collection.** Open a film’s Timeline to see the series in release order, what you’ve finished and what to play next. The charcoal and ivory interface picks up subtle tones from the artwork.
+2. **Make Home yours.** Pin, hide and reorder rows for each profile. Hold OK on Continue Watching to restart, mark watched or hide a title on this TV without losing your position. Try New Episodes, Rediscover or Surprise Me by genre and runtime.
+3. **Catch a missed line.** Choose **More → What did they say?** to replay ten seconds with temporary captions when a compatible track is available. Adjust subtitle timing, set a sleep timer and inspect video delivery, bitrate and buffer. Up Next checks for episode gaps before autoplay.
+4. **Follow requests.** With the [optional Seerr companion](https://github.com/sb3ku/silkfin/tree/v2.0.0/companion), filter by decade, runtime and language. Browse provider highlights, check **My seasons** for missing and upcoming seasons, and open **Activity** for progress and time estimates when available.
+5. **Share the TV.** Choose a profile picture, hide unwatched episode previews and set a six-digit TV PIN for sensitive actions. Kids mode locks Silkfin to an existing restricted Jellyfin user. Jellyfin controls which media that user can access.
+6. **Keep browsing smoothly.** Silkfin loads nearby artwork ahead of time and remembers the selected Home card by title ID. Under **Settings → Silkfin**, turn on Reduce motion or switch off adaptive colors.
+
 # Silkfin 1.1.0
 
 24 December 2026. Silkfin 1.1.0 adds new ways to pick a film, see what is coming and get back to a series.

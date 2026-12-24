@@ -116,6 +116,7 @@ private enum class RequestView(val heading: String, val label: String) {
 	Search("Search library & Seerr", "Search"),
 	Recent("Requests", "All requests"),
 	Pending("Pending requests", "Pending"),
+	Activity("Notification center", "Activity"),
 }
 
 @Composable
@@ -132,10 +133,16 @@ private fun RequestBrowser(
 	var view by rememberSaveable { mutableStateOf(if (initialQuery == null) RequestView.Discover else RequestView.Search) }
 	var query by rememberSaveable { mutableStateOf(initialQuery) }
 	var page by rememberSaveable { mutableIntStateOf(1) }
+	var activityFilter by rememberSaveable { mutableStateOf(ActivityFilter.All) }
 	var revision by remember { mutableIntStateOf(0) }
 	val notify = LocalCinemaNotice.current
 	var searching by remember { mutableStateOf(false) }
 	var selected by remember { mutableStateOf(shortcut) }
+	val guard = org.jellyfin.androidtv.ui.settings.rememberAdminGuard()
+	fun select(item: RequestTitle) {
+		// Unlock before loading a management dialog, never while a destructive hold is in progress.
+		if (item.id == null) selected = item else guard { selected = item }
+	}
 	val direct = shortcut != null && selected === shortcut
 
 	fun show(next: RequestView, text: String? = null, message: String? = null) {
@@ -189,17 +196,18 @@ private fun RequestBrowser(
 	}
 
 	val origin = RequestPage(page, view == RequestView.Pending)
-	CompositionLocalProvider(LocalRequestProgress provides rememberRequestProgress(client, origin)) {
+	CompositionLocalProvider(LocalRequestProgress provides rememberRequestProgress(client, origin, revision)) {
 		if (!direct) key(revision, origin) {
 			if (view == RequestView.Discover) {
 				DiscoverRows(client, start, menu, onSearch = { searching = true }, onRequests = {
 					show(RequestView.Recent)
-				}) { selected = it }
+				}, onActivity = { show(RequestView.Activity) }, onSelect = ::select)
 			} else {
-				RequestGrid(client, start, menu, query, origin, onPage = {
-					start.requestFocus()
-					page = it
-				}) { selected = it }
+				RequestGrid(client, start, menu, query, origin, activity = view == RequestView.Activity,
+					category = activityFilter, onCategory = { activityFilter = it }, onPage = {
+						start.requestFocus()
+						page = it
+					}, onSelect = ::select)
 			}
 		}
 		if (searching) RequestSearchDialog(
@@ -217,7 +225,7 @@ private fun RequestBrowser(
 				onDismiss = { if (direct) goBack() else selected = null },
 				onSuccess = {
 					selected = null
-					val destination = if (view == RequestView.Pending) RequestView.Pending else RequestView.Recent
+					val destination = if (view == RequestView.Pending || view == RequestView.Activity) view else RequestView.Recent
 					show(destination, message = it)
 				},
 			)
@@ -228,7 +236,8 @@ private fun RequestBrowser(
 @Composable
 private fun RequestGrid(
 	client: RequestsClient, tab: FocusRequester, menu: FocusRequester,
-	query: String?, origin: RequestPage, onPage: (Int) -> Unit, onSelect: (RequestTitle) -> Unit,
+	query: String?, origin: RequestPage, activity: Boolean,
+	category: ActivityFilter, onCategory: (ActivityFilter) -> Unit, onPage: (Int) -> Unit, onSelect: (RequestTitle) -> Unit,
 ) {
 	var local by remember { mutableStateOf<List<BaseItemDto>?>(null) }
 	var libraryError by remember { mutableStateOf(false) }
@@ -256,7 +265,11 @@ private fun RequestGrid(
 			error = requestError(failure)
 		}
 	}
-	val visible = listing?.items.orEmpty()
+	val updates = LocalRequestProgress.current
+	val cards = listing?.items.orEmpty()
+	val all = if (activity) cards.map(updates::activityCard) else cards
+	val filterFocus = remember { FocusRequester() }
+	val visible = if (activity) all.filter { category.matches(updates.resolve(it).status) } else all
 	val pending = origin.pending
 	val limited = listing?.limited == true
 	Row(
@@ -264,6 +277,7 @@ private fun RequestGrid(
 		verticalAlignment = Alignment.CenterVertically,
 	) {
 		val heading = when {
+			activity -> "Request updates"
 			query != null -> "Results for “$query”"
 			limited -> if (pending) "Pending in the latest 50" else "Latest 50 requests"
 			else -> if (pending) "Awaiting approval" else "Request history"
@@ -274,17 +288,36 @@ private fun RequestGrid(
 		)
 		updated?.let {
 			val total = listing?.total ?: visible.size
-			val count = if (query != null) "Library & Seerr" else if (total > 50) "Page ${origin.page}  ·  $total total" else "$total shown"
+			val count = when {
+				query != null -> "Library & Seerr"
+				total > 50 -> "Page ${origin.page}  ·  $total total"
+				activity -> "${visible.size} of $total"
+				else -> "$total shown"
+			}
 			Text("$count  ·  Updated $it", color = CinemaMuted, fontSize = 13.sp)
 		}
 		if (origin.page > 1) RequestButton("Previous", Modifier.padding(start = 10.dp)) { onPage(origin.page - 1) }
 		if (listing?.hasMore == true) RequestButton("Next", Modifier.padding(start = 10.dp)) { onPage(origin.page + 1) }
 	}
 
+	if (activity) {
+		Row(Modifier.padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+			ActivityFilter.entries.forEach { entry ->
+				val count = all.count { entry.matches(updates.resolve(it).status) }
+				val trigger = if (entry == category) Modifier.focusRequester(filterFocus) else Modifier
+				DiscoverAction("${entry.label}  $count", trigger.focusProperties {
+					up = tab
+					if (entry == ActivityFilter.All) left = menu
+				}, active = entry == category) { onCategory(entry) }
+			}
+		}
+	}
 	val message = when {
 		error != null -> error
 		listing == null -> if (query != null) "Searching…" else "Loading requests…"
 		visible.isNotEmpty() -> null
+		activity && category == ActivityFilter.All -> "No request updates yet."
+		activity -> "No ${category.label.lowercase(Locale.ENGLISH)} requests on this page."
 		query != null -> "No matching movies or TV shows. Try another title."
 		origin.page > 1 -> "No more requests. Go back to the previous page."
 		pending && limited -> "No pending approvals here. Check Seerr for older requests."
@@ -294,7 +327,11 @@ private fun RequestGrid(
 	if (query != null) {
 		CombinedSearchGrid(local, libraryError, visible, message, tab, menu, onSelect)
 	} else if (message != null) Text(message, Modifier.padding(top = 8.dp), color = CinemaMuted, fontSize = 15.sp)
-	else RequestPosterGrid(visible, tab, menu, onSelect = onSelect)
+	else key(category) {
+		RequestPosterGrid(visible, if (activity) filterFocus else tab, menu, caption = { item ->
+			etaLabel(updates.resolve(item).etaSeconds) ?: if (activity) item.profileName ?: item.metadata else item.metadata
+		}, onSelect = onSelect)
+	}
 }
 
 @Composable
@@ -351,21 +388,28 @@ private fun SearchSection(title: String, message: String?) {
 @Composable
 internal fun RequestPosterGrid(
 	items: List<RequestTitle>, tab: FocusRequester, menu: FocusRequester? = null,
-	onFocus: (Int) -> Unit = {}, calendar: Boolean = false, onSelect: (RequestTitle) -> Unit,
+	onFocus: (Int) -> Unit = {}, calendar: Boolean = false, caption: (RequestTitle) -> String = { it.metadata },
+	spotlights: List<FeaturePick> = emptyList(), onSelect: (RequestTitle) -> Unit,
 ) {
 	val columns = 5
+	val feature = remember { FocusRequester() }
 	LazyVerticalGrid(
 		columns = GridCells.Fixed(columns),
 		horizontalArrangement = Arrangement.spacedBy(11.dp),
 		verticalArrangement = Arrangement.spacedBy(12.dp),
 		contentPadding = PaddingValues(bottom = 26.dp),
 	) {
+		if (spotlights.isNotEmpty() && menu != null) {
+			item("spotlight", span = { GridItemSpan(maxLineSpan) }) {
+				DiscoveryFeature(spotlights, tab, menu, feature, 164.dp, onSelect)
+			}
+		}
 		itemsIndexed(items, key = { _, item -> item.id?.toString() ?: "${item.type}-${item.tmdbId}" }) { index, item ->
 			RequestTile(
 				item, Modifier.onFocusChanged { if (it.isFocused) onFocus(index) }.focusProperties {
 					if (menu != null && index % columns == 0) left = menu
-					if (index < columns) up = tab
-				}, caption = if (calendar) item.releaseDate?.format(calendarDate) ?: item.metadata else item.metadata,
+					if (index < columns && spotlights.isEmpty()) up = tab
+				}, caption = if (calendar) item.releaseDate?.format(calendarDate) ?: item.metadata else caption(item),
 			) { onSelect(item) }
 		}
 	}

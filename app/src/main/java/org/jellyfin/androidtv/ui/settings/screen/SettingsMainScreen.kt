@@ -37,6 +37,7 @@ private fun DestinationChevron() {
 @Composable
 fun SettingsMainScreen() {
 	val router = LocalRouter.current
+	val guard = org.jellyfin.androidtv.ui.settings.rememberAdminGuard()
 	val user = koinInject<UserPreferences>()
 	val login = koinInject<AuthenticationPreferences>()
 	val telemetry = koinInject<TelemetryPreferences>()
@@ -50,6 +51,17 @@ fun SettingsMainScreen() {
 					Text(stringResource(R.string.settings), fontSize = 23.sp, lineHeight = 28.sp,
 						letterSpacing = (-.6).sp, fontWeight = FontWeight.Bold)
 				},
+			)
+		}
+
+		item {
+			ListButton(
+				leadingContent = { Icon(painterResource(R.drawable.btr_nav_mark), null) },
+				headingContent = { Text("Silkfin") },
+				captionContent = { Text("Home layout, motion, spoilers & family controls") },
+				trailingContent = { DestinationChevron() },
+				onClick = { router.push(Routes.SILKFIN) },
+				modifier = Modifier.focusKey(Routes.SILKFIN),
 			)
 		}
 
@@ -91,7 +103,7 @@ fun SettingsMainScreen() {
 					})
 				},
 				trailingContent = { DestinationChevron() },
-				onClick = { router.push(Routes.AUTHENTICATION) },
+				onClick = { guard { router.push(Routes.AUTHENTICATION) } },
 				modifier = Modifier.focusKey(Routes.AUTHENTICATION),
 			)
 		}

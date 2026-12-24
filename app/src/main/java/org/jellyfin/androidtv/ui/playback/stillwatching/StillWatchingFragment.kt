@@ -1,3 +1,4 @@
+// Modified for Silkfin on 2026-12-24. See CHANGES.md.
 package org.jellyfin.androidtv.ui.playback.stillwatching
 
 import android.os.Bundle
@@ -6,6 +7,7 @@ import android.view.ViewGroup
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,6 +15,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
@@ -30,6 +33,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -52,6 +56,9 @@ import org.jellyfin.androidtv.ui.composable.FixedMotionDurationScale
 import org.jellyfin.androidtv.ui.composable.modifier.overscan
 import org.jellyfin.androidtv.ui.navigation.Destinations
 import org.jellyfin.androidtv.ui.navigation.NavigationRepository
+import org.jellyfin.androidtv.ui.playback.VideoQueueManager
+import org.jellyfin.androidtv.ui.playback.nextup.concealEpisode
+import org.jellyfin.androidtv.ui.settings.SilkfinPrefs
 import org.jellyfin.androidtv.util.apiclient.getUrl
 import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.model.serializer.toUUIDOrNull
@@ -77,17 +84,20 @@ fun StillWatchingScreen(
 		viewModel.setItemId(itemId)
 	}
 
-	val item by viewModel.item.collectAsState()
-	if (item == null) return
-
-	LaunchedEffect(item?.baseItem) {
-		backgroundService.setBackground(item?.baseItem)
+	val queue = koinInject<VideoQueueManager>()
+	LaunchedEffect(queue) { queue.sleepTimer.watch { viewModel.close() } }
+	val loaded by viewModel.item.collectAsState()
+	val item = loaded ?: return
+	val hidden = concealEpisode(item.baseItem, SilkfinPrefs.spoilers(LocalContext.current))
+	LaunchedEffect(item.baseItem, hidden) {
+		backgroundService.setBackground(item.baseItem.takeUnless { hidden })
 	}
 
 	LaunchedEffect(state) {
 		when (state) {
 			// Open next item
-			StillWatchingState.STILL_WATCHING -> navigationRepository.navigate(Destinations.videoPlayer(0), true)
+			StillWatchingState.STILL_WATCHING -> if (queue.sleepTimer.stopAfterItem()) navigationRepository.goBack()
+			else navigationRepository.navigate(Destinations.videoPlayer(0), true)
 			// Close activity
 			StillWatchingState.CLOSE -> navigationRepository.goBack()
 			// Unknown state
@@ -97,11 +107,11 @@ fun StillWatchingScreen(
 
 	val focusRequester = remember { FocusRequester() }
 
-	Box {
-		AppBackground()
+	Box(Modifier.fillMaxSize().background(Color(0xff090a0d))) {
+		if (!hidden) AppBackground()
 
 		// Logo
-		item?.logo?.let { logo ->
+		item.logo?.takeUnless { hidden }?.let { logo ->
 			AsyncImage(
 				modifier = Modifier
 					.align(Alignment.TopStart)
@@ -118,7 +128,7 @@ fun StillWatchingScreen(
 			modifier = Modifier
 				.align(Alignment.BottomCenter)
 				.focusRequester(focusRequester),
-			item = requireNotNull(item),
+			item = if (hidden) item.copy(title = item.baseItem.seriesName ?: "Next episode", thumbnail = null, logo = null) else item,
 			onConfirm = { viewModel.stillWatching() },
 			onCancel = { viewModel.close() },
 		)

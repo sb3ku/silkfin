@@ -16,6 +16,14 @@ private val commentary = Regex("""\b(commentar(?:y|ies)|komentarz|commentaire)\b
 internal fun MediaStream.isCommentary() =
 	listOfNotNull(title, displayTitle, comment).any { commentary.containsMatchIn(it) }
 
+private val description = Regex(
+	"""\b(?:audio[ -]?descrip(?:tion|tive)|descriptive audio|described video|visually impaired|audiodeskrypcja|hörfilm|audiodescripción)\b""",
+	RegexOption.IGNORE_CASE,
+)
+
+internal fun MediaStream.isDescribedAudio() = type == MediaStreamType.AUDIO &&
+	listOfNotNull(title, displayTitle, comment).any { description.containsMatchIn(it) }
+
 private fun MediaStream.languageName(): String {
 	val code = language?.trim()?.takeUnless { it.isBlank() || it.equals("und", true) }
 		?: return "Track $index"
@@ -30,7 +38,7 @@ internal fun MediaStream.playbackChoice(active: Int, select: () -> Unit): Playba
 		isCommentary() -> "Commentary"
 		isHearingImpaired -> if (isAudio) "Hearing impaired" else "SDH"
 		isForced -> "Forced"
-		displayTitle?.contains("audio description", ignoreCase = true) == true -> "Audio description"
+		isDescribedAudio() -> "Audio description"
 		else -> null
 	}
 	val layout = if (isAudio) {

@@ -42,7 +42,7 @@ import org.jellyfin.sdk.model.api.BaseItemDto
 @Composable
 internal fun DiscoverRows(
 	client: RequestsClient, tab: FocusRequester, menu: FocusRequester,
-	onSearch: () -> Unit, onRequests: () -> Unit, onSelect: (RequestTitle) -> Unit,
+	onSearch: () -> Unit, onRequests: () -> Unit, onActivity: () -> Unit, onSelect: (RequestTitle) -> Unit,
 ) {
 	val saved = rememberSavedTitles(client)
 	var history by remember(client) { mutableStateOf(emptyList<BaseItemDto>()) }
@@ -90,11 +90,15 @@ internal fun DiscoverRows(
 		onSection = {
 			if (it == section) retry++ else section = it
 		},
-		onSearch = onSearch, onRequests = onRequests,
+		onSearch = onSearch, onRequests = onRequests, onActivity = onActivity,
 	)
-	if (section == DiscoverySection.Calendar || section == DiscoverySection.Filters) {
+	if (section == DiscoverySection.Seasons) {
+		key(retry) { LibrarySeasons(client, tab, menu, onSelect) }
+		return
+	}
+	if (section == DiscoverySection.Calendar || section == DiscoverySection.Filters || section == DiscoverySection.Streaming) {
 		key(section, retry) { BrowseCatalog(client, section == DiscoverySection.Calendar,
-			shelves?.firstOrNull { it.key == "upcoming" }, tab, menu, ::select) }
+			shelves?.firstOrNull { it.key == "upcoming" }, tab, menu, ::select, streaming = section == DiscoverySection.Streaming) }
 		return
 	}
 	if (section == DiscoverySection.Saved) {
@@ -269,7 +273,7 @@ private fun DiscoverRow(
 			Spacer(Modifier.width(18.dp))
 			if (focused) poster?.let { item ->
 				val badge = LocalRequestProgress.current.resolve(item)
-				val caption = listOf(item.title, item.metadata, releaseLabel(item.releaseDate).orEmpty(), badge.status).filter(String::isNotBlank).joinToString("  ·  ")
+				val caption = listOf(item.title, item.metadata, releaseLabel(item.releaseDate).orEmpty(), badge.status, etaLabel(badge.etaSeconds).orEmpty()).filter(String::isNotBlank).joinToString("  ·  ")
 				Text(
 					caption, Modifier.weight(1f), color = CinemaMuted,
 					fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,

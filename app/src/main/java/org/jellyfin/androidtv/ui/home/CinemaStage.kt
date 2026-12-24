@@ -1,6 +1,8 @@
 package org.jellyfin.androidtv.ui.home
 
 import android.graphics.Bitmap
+import androidx.compose.ui.platform.LocalContext
+import org.jellyfin.androidtv.ui.settings.SilkfinPrefs
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
@@ -97,39 +99,50 @@ internal fun artworkTint(pixels: IntArray): Color {
 	)
 }
 
+internal val LocalHomeTint = compositionLocalOf { mutableStateOf(CinemaNight) }
+
 @Composable
-internal fun CinemaBackdrop(item: BaseItemDto?, drawer: CinemaDrawer, feature: Boolean, allowPreview: Boolean) {
+internal fun CinemaBackdrop(item: BaseItemDto?, drawer: CinemaDrawer, feature: Boolean, allowPreview: Boolean, column: Int = 0) {
+	val context = LocalContext.current
+	val reduced = SilkfinPrefs.reduceMotion(context)
+	val adaptive = SilkfinPrefs.adaptive(context)
+	val hide = item?.let { SilkfinPrefs.hideEpisode(context, it) } == true
 	val service = koinInject<BackgroundService>()
 	val owner = LocalLifecycleOwner.current
-	LaunchedEffect(item?.id, owner) {
+	LaunchedEffect(item?.id, owner, hide) {
 		owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-			service.setBackground(item)
+			service.setBackground(if (hide) item?.copy(backdropImageTags = emptyList(), imageTags = emptyMap()) else item)
 		}
 	}
 	val background by service.currentBackground.collectAsState()
 	val blur by service.blurBackground.collectAsState()
-	val tint by produceState(CinemaNight, background) {
+	val tint by produceState(CinemaNight, background, adaptive) {
 		val image = background
-		value = if (image == null) CinemaNight else withContext(Dispatchers.Default) {
+		value = if (!adaptive || image == null) CinemaNight else withContext(Dispatchers.Default) {
 			try { ambientColor(image) } catch (_: RuntimeException) { CinemaNight }
 		}
 	}
-	val ambient by animateColorAsState(tint, tween(640), label = "Ambient color")
+	val ambient by animateColorAsState(tint, tween(if (reduced) 0 else 640), label = "Ambient color")
+	val shared = LocalHomeTint.current
+	SideEffect { shared.value = ambient }
+	val motion = if (reduced) 0 else 300
 	val wide = drawer == CinemaDrawer.Closed
 	val sub = drawer == CinemaDrawer.Genres
 	val featured = wide && feature
 	val artWidth = if (featured) 736 else if (wide) 738 else 690
 	val left = if (featured) 271 else if (wide) 237 else if (sub) 379 else 329
-	val artLeft = animateDpAsState(left.dp, tween(300), label = "Artwork position")
-	val artTop = animateDpAsState(if (featured) (-6.5).dp else (-12).dp, tween(300), label = "Artwork top")
-	val frameWidth by animateDpAsState(artWidth.dp, tween(300), label = "Artwork width")
+	val offset = if (wide && !featured && !reduced) column.coerceIn(0, 6) * 1.65f else 0f
+	val artLeft = animateDpAsState((left - offset).dp, tween(motion), label = "Artwork position")
+	val artTop = animateDpAsState(if (featured) (-6.5).dp else (-12).dp, tween(motion), label = "Artwork top")
+	val frameWidth by animateDpAsState(artWidth.dp, tween(motion), label = "Artwork width")
 	val clear = CinemaNight.copy(alpha = 0f)
 	Box(Modifier.fillMaxSize().background(CinemaNight)) {
-		Crossfade(background, modifier = Modifier.fillMaxSize(), animationSpec = tween(if (featured) 620 else 380), label = "Feature artwork") { image ->
+		Crossfade(background, modifier = Modifier.fillMaxSize(), animationSpec = tween(if (reduced) 0 else if (featured) 620 else 380), label = "Feature artwork") { image ->
 			if (image != null) {
 				val zoom = remember(image) { Animatable(1f) }
-				LaunchedEffect(image, featured) {
-					if (featured) zoom.animateTo(1.052f, tween(23000, easing = LinearEasing))
+				LaunchedEffect(image, featured, reduced) {
+					if (reduced) zoom.snapTo(1f)
+					else if (featured) zoom.animateTo(1.052f, tween(23000, easing = LinearEasing))
 					else zoom.animateTo(1f, tween(320))
 				}
 				Image(

@@ -7,6 +7,9 @@ import org.jellyfin.sdk.model.api.MediaStream
 import org.jellyfin.sdk.model.api.MediaStreamType
 
 class VideoQueueManager {
+	val sleepTimer = SleepTimer()
+	var shuffled = false
+		private set
 	private var _currentVideoQueue: List<BaseItemDto> = emptyList()
 	private var _currentMediaPosition = -1
 	private var preferences: SharedPreferences? = null
@@ -30,7 +33,9 @@ class VideoQueueManager {
 		subtitles = store?.getString("$key/subtitles", null)
 	}
 
-	fun setCurrentVideoQueue(items: List<BaseItemDto>?) {
+	fun setCurrentVideoQueue(items: List<BaseItemDto>?, shuffled: Boolean = false) {
+		sleepTimer.clear()
+		this.shuffled = shuffled
 		if (items.isNullOrEmpty()) return clearVideoQueue()
 
 		_currentVideoQueue = items.toMutableList()
@@ -70,6 +75,8 @@ class VideoQueueManager {
 	}
 
 	fun clearVideoQueue() {
+		sleepTimer.clear()
+		shuffled = false
 		_currentVideoQueue = emptyList()
 		_currentMediaPosition = -1
 		bindTracks(null, null)

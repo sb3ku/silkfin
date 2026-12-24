@@ -1,3 +1,4 @@
+// Modified for Silkfin on 2026-12-24. See CHANGES.md.
 package org.jellyfin.androidtv.auth.repository
 
 import kotlinx.coroutines.Dispatchers
@@ -58,6 +59,7 @@ class AuthenticationRepositoryImpl(
 	private val userApiClient: ApiClient,
 	private val authenticationPreferences: AuthenticationPreferences,
 	private val defaultDeviceInfo: DeviceInfo,
+	private val context: android.content.Context,
 ) : AuthenticationRepository {
 	override fun authenticate(server: Server, method: AuthenticateMethod): Flow<LoginState> {
 		return when (method) {
@@ -119,6 +121,8 @@ class AuthenticationRepositoryImpl(
 	private fun authenticateAuthenticationResult(server: Server, result: AuthenticationResult) = flow {
 		val accessToken = result.accessToken ?: return@flow emit(RequireSignInState)
 		val userInfo = result.user ?: return@flow emit(RequireSignInState)
+		if (!org.jellyfin.androidtv.ui.settings.SilkfinPrefs.allowed(context, server.id, userInfo.id))
+			return@flow emit(RequireSignInState)
 		val user = PrivateUser(
 			id = userInfo.id,
 			serverId = server.id,

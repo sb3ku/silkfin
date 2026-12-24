@@ -2,7 +2,7 @@
     <string name="detail_more">More</string>
     <string name="detail_read_more">Read more</string>
     <string name="detail_library_seasons">Seasons in your library</string>
-    <string name="detail_check_seasons">Check seasons in Requests</string>
+    <string name="detail_check_seasons">Request missing seasons</string>
     <string name="detail_first_episode">First episode</string>
     <string name="detail_delete_series">Delete entire series</string>
     <string name="detail_delete_episode">Delete episode</string>
