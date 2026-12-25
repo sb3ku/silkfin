@@ -68,6 +68,7 @@ import org.jellyfin.androidtv.ui.playback.MediaManager
 import org.jellyfin.androidtv.ui.presentation.CardPresenter
 import org.jellyfin.androidtv.ui.presentation.MutableObjectAdapter
 import org.jellyfin.androidtv.ui.presentation.CinemaShelfPresenter
+import org.jellyfin.androidtv.ui.presentation.SHELF_GAP_DP
 import org.jellyfin.androidtv.ui.presentation.SHELF_HEADER_DP
 import org.jellyfin.androidtv.ui.requests.RequestAccess
 import kotlin.math.roundToInt
@@ -119,6 +120,8 @@ class HomeRowsFragment : RowsSupportFragment(), AudioEventListener, View.OnKeyLi
 	internal var versions by mutableStateOf<List<BaseItemDto>>(emptyList())
 	private var currentRow: ListRow? = null
 	internal var libraries by mutableStateOf<Collection<BaseItemDto>>(emptyList())
+		private set
+	internal var landscapeRow by mutableStateOf(true)
 		private set
 	internal var atStartOfRow = true
 		private set
@@ -312,7 +315,7 @@ class HomeRowsFragment : RowsSupportFragment(), AudioEventListener, View.OnKeyLi
 			itemAlignmentOffset = 0
 			setItemAlignmentOffsetWithPadding(false)
 			// Keep the next heading clear of captions without taking height from the cards.
-			setVerticalSpacing(50.dp(context))
+			setVerticalSpacing(SHELF_GAP_DP.dp(context))
 			setPadding(0, 0, 0, 0)
 		}
 		backgroundService.homeVisible.value = true
@@ -494,12 +497,12 @@ class HomeRowsFragment : RowsSupportFragment(), AudioEventListener, View.OnKeyLi
 				currentRow = row as ListRow
 
 				val itemRowAdapter = row.adapter as? ItemRowAdapter
+				landscapeRow = itemRowAdapter is HomeResumeAdapter || itemRowAdapter?.queryType == QueryType.NextUp ||
+					row.headerItem?.name == NEW_EPISODES
 				if (itemRowAdapter != null) {
 					column = itemRowAdapter.indexOf(item)
 					itemRowAdapter.loadMoreItemsIfNeeded(column)
-					val landscape = itemRowAdapter is HomeResumeAdapter || itemRowAdapter.queryType == QueryType.NextUp ||
-						row.headerItem?.name == NEW_EPISODES
-					if (landscape || itemRowAdapter is CinemaLibraryAdapter) preloadNext(itemRowAdapter, column, landscape)
+					if (landscapeRow || itemRowAdapter is CinemaLibraryAdapter) preloadNext(itemRowAdapter, column, landscapeRow)
 				}
 			}
 		}

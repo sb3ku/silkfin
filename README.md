@@ -16,7 +16,11 @@ Built on [Jellyfin for Android TV 0.20.2](https://github.com/jellyfin/jellyfin-a
 
 [Explore the gallery and installation guide](https://sb3ku.github.io/silkfin/) · [Release history](CHANGES.md)
 
-## New in 2.4 · Spotlight Mode
+## New in 2.4.1 · Sidebar navigation
+
+Use **Up** and **Down** in the sidebar to preview a section. Press **Right** or **OK** to enter it. **Back** closes the sidebar and keeps you on your original page. Posters, captions and the focus outline now stay together as you browse.
+
+## Spotlight Mode
 
 Leave Home idle for 20 seconds to see the selected title fill the screen. **OK** uses the action shown. Press **Back** or an arrow to return to the same selection. You can turn Spotlight Mode off in **Settings → Silkfin**.
 

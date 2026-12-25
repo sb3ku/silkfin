@@ -2,6 +2,9 @@ package org.jellyfin.androidtv.ui.home
 
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
+import org.jellyfin.androidtv.ui.presentation.SHELF_GAP_DP
+import org.jellyfin.androidtv.ui.presentation.SHELF_HEADER_DP
+import org.jellyfin.androidtv.ui.presentation.shelfTopDp
 import org.jellyfin.androidtv.ui.presentation.cinemaCardImage
 import org.jellyfin.androidtv.ui.presentation.cinemaShelfCaption
 import org.jellyfin.sdk.model.api.BaseItemDto
@@ -10,6 +13,18 @@ import org.jellyfin.sdk.model.api.ImageType
 import java.util.UUID
 
 class CinemaShelfCardTests : FunSpec({
+	test("A focused shelf fits the TV even when Home starts with posters or uses larger captions") {
+		for (factor in listOf(.88f, 1f, 1.07f)) for (scale in listOf(1f, 1.3f, 2f)) {
+			for (wide in listOf(true, false)) {
+				val top = shelfTopDp(wide, scale) + SHELF_HEADER_DP
+				val height = if (wide) 112.5f * factor + 16f + 32f * scale else 189f * factor
+				// Leanback grows the card by 4% about its center, even without the optional lift.
+				(top + height * 1.02f < 540f) shouldBe true
+				(top + height + SHELF_GAP_DP >= 540f) shouldBe true
+			}
+		}
+	}
+
 	val movie = BaseItemDto(
 		id = UUID.randomUUID(),
 		type = BaseItemKind.MOVIE,

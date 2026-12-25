@@ -1,3 +1,14 @@
+# Silkfin 2.4.1
+
+25 December 2026
+
+Use **Up** and **Down** in the sidebar to preview a section. Press **Right** or **OK** to enter it. **Back** closes the sidebar and keeps you on your original page.
+
+- Preview Home, Search, Discover, Movies, TV Shows and My Library without adding pages to your Back history. Discover appears when your account has access.
+- Keep the full focus border on Continue Watching cards and film posters. Home makes room for a poster row if it appears first.
+- Keep the artwork, title and metadata together while scrolling through Streaming, My List, collections and search results. Moving up or down between full rows keeps the same column.
+- Read the episode title, progress and date on a dark background when you select a card in My Library.
+
 # Silkfin 2.4.0
 
 25 December 2026

@@ -9,8 +9,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import org.jellyfin.androidtv.ui.base.CinemaIvory
@@ -167,16 +165,10 @@ internal fun DiscoverRows(
 				Modifier.padding(top = 8.dp), color = CinemaMuted, fontSize = 14.sp)
 		} else {
 			val titles = saved.titles
-			LazyVerticalGrid(
-				columns = GridCells.Fixed(5),
-				horizontalArrangement = Arrangement.spacedBy(11.dp),
-				verticalArrangement = Arrangement.spacedBy(12.dp),
-				contentPadding = PaddingValues(bottom = 26.dp),
-			) {
-				items(titles.size, key = { index -> "${titles[index].type}-${titles[index].tmdbId}" }) { index ->
-					val item = titles[index]
+			PosterGrid { cell ->
+				posterRows(titles, { "${it.type}-${it.tmdbId}" }) { index, item ->
 					val matches = library.orEmpty().matchingVersions(item)
-					val modifier = Modifier.focusProperties {
+					val modifier = cell.focusProperties {
 						if (index % 5 == 0) left = menu
 						if (index < 5) up = tab
 					}

@@ -3,22 +3,23 @@ package org.jellyfin.androidtv.ui.home
 import android.content.SharedPreferences
 import android.view.ViewGroup
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -30,15 +31,15 @@ import kotlinx.coroutines.withContext
 import org.jellyfin.androidtv.R
 import org.jellyfin.androidtv.data.repository.ItemRepository
 import org.jellyfin.androidtv.ui.base.*
-import org.jellyfin.androidtv.ui.base.button.ButtonBase
 import org.jellyfin.androidtv.ui.base.dialog.DialogBase
 import org.jellyfin.androidtv.ui.navigation.Destinations
 import org.jellyfin.androidtv.ui.navigation.NavigationRepository
 import org.jellyfin.androidtv.ui.presentation.CinemaShelfCard
+import org.jellyfin.androidtv.ui.requests.PosterGridScroll
+import org.jellyfin.androidtv.ui.requests.posterRows
 import org.jellyfin.androidtv.ui.requests.RequestButton
 import org.jellyfin.androidtv.ui.search.composable.SearchTextInput
 import org.jellyfin.androidtv.ui.settings.SilkfinPrefs
-import org.jellyfin.androidtv.ui.shared.toolbar.navigationColors
 import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.extensions.itemsApi
 import org.jellyfin.sdk.model.api.*
@@ -151,8 +152,9 @@ private fun EditTitle(media: BaseItemDto, close: () -> Unit) {
 	}
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-internal fun PersonalLibrary(shortcuts: @Composable () -> Unit, close: () -> Unit) {
+internal fun PersonalLibrary(shortcuts: @Composable () -> Unit, preview: Boolean = false, close: () -> Unit) {
 	val prefs = SilkfinPrefs.store(LocalContext.current)
 	val api = koinInject<ApiClient>()
 	val navigation = koinInject<NavigationRepository>()
@@ -200,8 +202,8 @@ internal fun PersonalLibrary(shortcuts: @Composable () -> Unit, close: () -> Uni
 			failed = true
 		}
 	}
-	DialogBase(true, close) {
-		Column(Modifier.fillMaxSize().background(CinemaNight).padding(horizontal = 42.dp, vertical = 28.dp)) {
+	val content: @Composable () -> Unit = {
+		Column(Modifier.fillMaxSize().background(CinemaNight).padding(horizontal = 42.dp, vertical = 20.dp)) {
 			Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
 				RequestButton("Back", onClick = close)
 				Text("My Library", color = CinemaIvory, fontWeight = FontWeight.SemiBold, fontSize = 26.sp)
@@ -210,9 +212,9 @@ internal fun PersonalLibrary(shortcuts: @Composable () -> Unit, close: () -> Uni
 				if (hasMore) RequestButton("Next") { page++ }
 			}
 			shortcuts()
-			Spacer(Modifier.height(20.dp))
+			Spacer(Modifier.height(8.dp))
 			Row(horizontalArrangement = Arrangement.spacedBy(22.dp)) {
-				LazyColumn(Modifier.width(180.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+				LazyColumn(Modifier.width(180.dp).padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
 					items(groups) { group ->
 						RequestButton(group, Modifier.fillMaxWidth(), active = section == group) { section = group }
 					}
@@ -224,21 +226,32 @@ internal fun PersonalLibrary(shortcuts: @Composable () -> Unit, close: () -> Uni
 					visible.isEmpty() -> Text(if (history) "No viewing history on this page."
 						else "Open a film or series, then choose More → Lists & rating.", color = CinemaMuted, fontSize = 16.sp)
 					else -> key(section, page) {
-						LazyVerticalGrid(columns = GridCells.Fixed(3), horizontalArrangement = Arrangement.spacedBy(12.dp),
-							verticalArrangement = Arrangement.spacedBy(17.dp)) {
-							items(visible, key = { it.id }) { item ->
-								var focused by remember { mutableStateOf(false) }
-								Column {
-									ButtonBase(onClick = {
-										close()
-										navigation.navigate(Destinations.itemDetails(item.id))
-									}, modifier = Modifier.onFocusChanged { focused = it.hasFocus },
-										shape = RoundedCornerShape(9.dp), colors = navigationColors(Color.Transparent, Color.Transparent)) {
-										CinemaShelfCard(item, focused, true)
+						BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
+							val rowHeight = maxHeight / 2
+							CompositionLocalProvider(LocalBringIntoViewSpec provides PosterGridScroll) {
+								LazyColumn {
+									posterRows(visible, { it.id }, columns = 3, gap = 12.dp) { _, item ->
+										var focused by remember { mutableStateOf(false) }
+										// Keep the glow and every caption in the scroll target. The artwork owns the focus border.
+										Column(
+											Modifier.fillMaxWidth().heightIn(min = rowHeight).onFocusChanged { focused = it.hasFocus }
+												.clickable(interactionSource = null, indication = null, role = Role.Button) {
+													close()
+													navigation.navigate(Destinations.itemDetails(item.id))
+												}
+												.padding(top = 10.dp, bottom = 2.dp),
+											verticalArrangement = Arrangement.Center,
+											horizontalAlignment = Alignment.CenterHorizontally,
+										) {
+											Column {
+												CinemaShelfCard(item, focused, true)
+												val date = if (history) item.userData?.lastPlayedDate?.format(DateTimeFormatter.ofPattern("d MMM yyyy", java.util.Locale.ENGLISH)) else null
+												val label = listOfNotNull(date, scores[item.id]?.let { "$it ★" }).joinToString("   ·   ")
+												Text(label, Modifier.padding(start = 1.5.dp, top = 2.dp),
+													color = CinemaMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+											}
+										}
 									}
-									val date = if (history) item.userData?.lastPlayedDate?.format(DateTimeFormatter.ofPattern("d MMM yyyy", java.util.Locale.ENGLISH)) else null
-									val label = listOfNotNull(date, scores[item.id]?.let { "$it ★" }).joinToString("   ·   ")
-									if (label.isNotBlank()) Text(label, color = CinemaMuted, fontSize = 12.sp)
 								}
 							}
 						}
@@ -247,4 +260,9 @@ internal fun PersonalLibrary(shortcuts: @Composable () -> Unit, close: () -> Uni
 			}
 		}
 	}
+	if (preview) {
+		Box(Modifier.focusProperties { onEnter = { cancelFocusChange() } }.focusGroup().clearAndSetSemantics { }) {
+			content()
+		}
+	} else DialogBase(true, close) { content() }
 }

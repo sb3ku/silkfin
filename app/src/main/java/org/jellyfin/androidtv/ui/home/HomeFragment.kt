@@ -27,6 +27,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.*
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -43,6 +44,7 @@ import org.jellyfin.androidtv.auth.repository.ServerRepository
 import org.jellyfin.androidtv.auth.repository.SessionRepository
 import org.jellyfin.androidtv.data.repository.NotificationsRepository
 import org.jellyfin.androidtv.ui.base.CinemaIvory
+import org.jellyfin.androidtv.ui.presentation.shelfTopDp
 import org.jellyfin.androidtv.ui.base.Text
 import org.jellyfin.androidtv.ui.base.LoadingShelf
 import org.jellyfin.androidtv.ui.base.button.ButtonBase
@@ -52,8 +54,6 @@ import org.jellyfin.androidtv.ui.shared.toolbar.CinemaDrawer
 import org.jellyfin.androidtv.ui.shared.toolbar.CinemaPage
 import org.jellyfin.androidtv.ui.shared.toolbar.CinemaShell
 import org.jellyfin.androidtv.ui.shared.toolbar.LocalCinemaDrawer
-import org.jellyfin.androidtv.ui.shared.toolbar.LocalCinemaDrawerGenre
-import org.jellyfin.androidtv.ui.shared.toolbar.LocalCinemaDrawerLibrary
 import org.jellyfin.androidtv.ui.shared.toolbar.libraryTitle
 import org.jellyfin.androidtv.ui.shared.toolbar.navigationColors
 import org.jellyfin.sdk.api.client.ApiClient
@@ -171,10 +171,6 @@ class HomeFragment : Fragment() {
 				}
 				val drawer = LocalCinemaDrawer.current
 				val open = drawer != CinemaDrawer.Closed
-				val library = LocalCinemaDrawerLibrary.current
-				val category = LocalCinemaDrawerGenre.current
-				val preview = drawerItems(library, category)
-				val visible = preview.isNotEmpty()
 				val current = rowsSupportFragment?.currentItem
 				val ambient = LocalCinemaAmbient.current
 				val view = androidx.compose.ui.platform.LocalView.current
@@ -217,14 +213,15 @@ class HomeFragment : Fragment() {
 				}
 				key(appearance) {
 					CinemaBackdrop(
-						preview.firstOrNull() ?: spotlight ?: current?.baseItem, drawer, spotlight != null,
-						allowPreview = !ambient && heroFocused && versions.isEmpty() && !visible,
+						spotlight ?: current?.baseItem, drawer, spotlight != null,
+						allowPreview = !ambient && heroFocused && versions.isEmpty() && !open,
 						column = rowsSupportFragment?.column ?: 0,
 					)
 				}
-				Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (visible) 0f else 1f }) {
+				Box(Modifier.fillMaxSize()) {
 					val featureMode = spotlight != null
-					val onHome = page == CinemaPage.Home && rowsSupportFragment?.selectedPosition.let { it == null || it <= 0 }
+					val wide = page == CinemaPage.Home && rowsSupportFragment?.landscapeRow != false
+					val shelfTop = shelfTopDp(wide, LocalDensity.current.fontScale).dp
 					val inset = if (open) 242.5.dp else 87.dp
 					val heading = section?.libraryTitle(libraries) ?: genre ?: "Favorites".takeIf { page == CinemaPage.Favorites }
 					if (page == CinemaPage.Home && features == null && current == null && !open) {
@@ -273,11 +270,11 @@ class HomeFragment : Fragment() {
 						}
 					}
 					if (spotlight != null) {
-						Box(Modifier.fillMaxSize().offset(x = inset - 87.dp)
+						Box(Modifier.fillMaxSize().padding(start = inset - 87.dp)
 							.onFocusChanged { heroFocused = it.hasFocus; if (!it.hasFocus) interacted = false }
 							.onPreviewKeyEvent { if (it.type == KeyEventType.KeyDown) interacted = true; false }
 							.focusGroup()) {
-							SpotlightControls(spotlight, selected, selections.size, heroFocus, rowsFocusRequester, menu,
+							SpotlightControls(spotlight, selected, selections.size, heroFocus, rowsFocusRequester, menu, shelfTop,
 								onStep = { index = it; featureId = selections[it].id.toString() }, onDown = { preferHero = false })
 						}
 					}
@@ -285,7 +282,7 @@ class HomeFragment : Fragment() {
 						AndroidFragment<HomeRowsFragment>(
 							arguments = arguments ?: Bundle.EMPTY,
 							modifier = Modifier
-								.padding(start = inset - 16.dp, top = if (featureMode || onHome) 326.dp else 289.dp, end = if (featureMode) 32.dp else 0.dp)
+								.padding(start = inset - 16.dp, top = shelfTop, end = if (featureMode) 32.dp else 0.dp)
 								.graphicsLayer { alpha = if (empty) 0f else 1f }
 								.focusProperties { canFocus = !empty }
 								.onFocusChanged { shelfFocused = it.hasFocus }
@@ -329,7 +326,6 @@ class HomeFragment : Fragment() {
 						)
 					}
 				}
-				if (visible) DrawerPreview(preview, library, category, libraries)
 			}
 		}
 	}

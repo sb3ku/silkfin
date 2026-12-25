@@ -22,6 +22,7 @@ import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
@@ -128,7 +129,7 @@ internal suspend fun ApiClient.featuredMovies(profile: android.content.SharedPre
 @Composable
 internal fun SpotlightControls(
 	item: BaseItemDto, index: Int, total: Int,
-	start: FocusRequester, rows: FocusRequester, menu: FocusRequester,
+	start: FocusRequester, rows: FocusRequester, menu: FocusRequester, shelfTop: Dp,
 	onStep: (Int) -> Unit, onDown: () -> Unit,
 ) {
 	val navigation = koinInject<NavigationRepository>()
@@ -205,7 +206,7 @@ internal fun SpotlightControls(
 	}
 	if (total > 1) {
 		Row(
-			Modifier.fillMaxWidth().padding(end = 37.5.dp, top = 325.dp).focusGroup(),
+			Modifier.fillMaxWidth().padding(end = 37.5.dp, top = shelfTop - 1.dp).focusGroup(),
 			horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
 			verticalAlignment = Alignment.CenterVertically,
 		) {

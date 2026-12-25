@@ -5,9 +5,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -217,12 +214,9 @@ private fun CollectionPage(collection: DiscoveryCollection, close: () -> Unit) {
 				Text(facts.joinToString("  ·  "), Modifier.padding(top = 5.dp), color = CinemaMuted, fontSize = 13.sp,
 					maxLines = 1, overflow = TextOverflow.Ellipsis)
 			}
-			LazyVerticalGrid(
-				columns = GridCells.Fixed(5), horizontalArrangement = Arrangement.spacedBy(11.dp),
-				verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(top = 5.dp, bottom = 26.dp),
-			) {
-				itemsIndexed(groups, key = { _, group -> group.first().id }) { index, group ->
-					LibraryTile(group, Modifier.focusProperties { if (index < 5) up = back }
+			PosterGrid { cell ->
+				posterRows(groups, { it.first().id }) { index, group ->
+					LibraryTile(group, cell.focusProperties { if (index < 5) up = back }
 						.onFocusChanged { if (it.isFocused) featured = group.first() }) { open(group) }
 				}
 			}
@@ -269,29 +263,14 @@ private fun DiscoverFranchise(collection: DiscoveryCollection, close: () -> Unit
 internal fun LibraryTile(items: List<BaseItemDto>, modifier: Modifier, onClick: () -> Unit) {
 	val item = items.first()
 	val title = item.name.orEmpty()
-	val shape = RoundedCornerShape(11.dp)
-	var focused by remember { mutableStateOf(false) }
-	Column {
-		ButtonBase(
-			onClick = onClick,
-			modifier = modifier.fillMaxWidth().discoveryFocus(focused, shape).onFocusChanged { focused = it.isFocused }
-				.border(2.dp, if (focused) CinemaText else Color.Transparent, shape),
-			shape = shape,
-			colors = ButtonDefaults.colors(containerColor = Color.Transparent, focusedContainerColor = Color.Transparent),
-		) {
-			Box(Modifier.padding(4.dp).fillMaxWidth().aspectRatio(2f / 3), contentAlignment = Alignment.Center) {
-				Text(title, Modifier.padding(12.dp), color = CinemaText, maxLines = 5, overflow = TextOverflow.Ellipsis)
-				AsyncImage(
-					model = item.cinemaCardImage(false)?.getUrl(koinInject<ApiClient>(), maxWidth = 450),
-					imageLoader = koinInject<ImageLoader>(), contentDescription = null,
-					modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop,
-				)
-			}
-		}
-		val kind = if (item.type == BaseItemKind.SERIES) "TV Show" else "Movie"
-		val metadata = listOfNotNull(kind, item.productionYear?.toString(), "${items.size} versions".takeIf { items.size > 1 })
-		Text(title, Modifier.padding(start = 5.dp, top = 8.dp), color = CinemaText, fontSize = 13.sp,
-			fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-		Text(metadata.joinToString("  ·  "), Modifier.padding(start = 5.dp, top = 6.dp), color = CinemaMuted, fontSize = 11.5.sp)
+	val kind = if (item.type == BaseItemKind.SERIES) "TV Show" else "Movie"
+	val metadata = listOfNotNull(kind, item.productionYear?.toString(), "${items.size} versions".takeIf { items.size > 1 })
+	PosterCell(title, metadata.joinToString("  ·  "), modifier, onClick) {
+		Text(title, Modifier.align(Alignment.Center).padding(12.dp), color = CinemaText, maxLines = 5, overflow = TextOverflow.Ellipsis)
+		AsyncImage(
+			model = item.cinemaCardImage(false)?.getUrl(koinInject<ApiClient>(), maxWidth = 450),
+			imageLoader = koinInject<ImageLoader>(), contentDescription = null,
+			modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop,
+		)
 	}
 }

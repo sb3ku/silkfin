@@ -76,12 +76,10 @@ import org.jellyfin.sdk.model.api.CollectionType
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinActivityViewModel
 
-internal enum class CinemaPage { Home, Search, Library, Genres, Requests, Favorites }
+internal enum class CinemaPage { Home, Search, Library, Genres, Requests, Favorites, Personal }
 internal enum class CinemaDrawer { Closed, Menu, Genres }
 
 internal val LocalCinemaDrawer = compositionLocalOf { CinemaDrawer.Closed }
-internal val LocalCinemaDrawerGenre = compositionLocalOf<String?> { null }
-internal val LocalCinemaDrawerLibrary = compositionLocalOf<BaseItemDto?> { null }
 
 internal fun BaseItemDto.libraryTitle(libraries: Collection<BaseItemDto>): String {
 	// Keep distinct names for multiple libraries of the same kind.
@@ -183,6 +181,7 @@ internal fun CinemaShell(
 		CinemaPage.Search -> "Search"
 		CinemaPage.Library -> currentLibrary?.menuSection.orEmpty()
 		CinemaPage.Favorites -> "Favorites"
+		CinemaPage.Personal -> "My library"
 		CinemaPage.Home -> ""
 	}
 	val activeMenu = if (activeEntry in shortcuts) "My library" else activeEntry
@@ -211,10 +210,17 @@ internal fun CinemaShell(
 	var railFocused by remember { mutableStateOf(false) }
 	var genres by remember { mutableStateOf(false) }
 	var previewGenre by remember { mutableStateOf<String?>(null) }
-	var previewLibrary by remember { mutableStateOf<BaseItemDto?>(null) }
-	LaunchedEffect(restoreTarget, receivedInput, railFocused, previewLibrary?.id) {
+	var highlighted by remember { mutableStateOf<RailTarget?>(null) }
+	fun highlight(section: CinemaPage, library: BaseItemDto? = null): (Boolean) -> Unit {
+		val target = RailTarget(section, library)
+		return { focused ->
+			if (focused) highlighted = target
+			else if (highlighted == target) highlighted = null
+		}
+	}
+	LaunchedEffect(restoreTarget, receivedInput, railFocused, highlighted?.library?.id) {
 		if (receivedInput || restoreTarget == null) return@LaunchedEffect
-		if (returning != null && previewLibrary?.id?.toString() == returning) return@LaunchedEffect
+		if (returning != null && highlighted?.library?.id?.toString() == returning) return@LaunchedEffect
 		withFrameNanos { }
 		if (!restoreTarget.requestFocus()) timber.log.Timber.w("Could not restore the library shortcut")
 	}
@@ -267,8 +273,6 @@ internal fun CinemaShell(
 			LocalCinemaNotice provides notify,
 			LocalCinemaAmbient provides (ambient?.visible == true),
 			LocalCinemaDrawer provides drawer,
-			LocalCinemaDrawerGenre provides previewGenre.takeIf { genres },
-			LocalCinemaDrawerLibrary provides previewLibrary.takeIf { drawer == CinemaDrawer.Menu },
 		) {
 			if (page == CinemaPage.Search || page == CinemaPage.Requests) {
 				// Keep the full page in view, including the heading and actions at both edges.
@@ -343,13 +347,13 @@ internal fun CinemaShell(
 				val active = if (nested) personalFocus.takeIf { activeEntry == entry } else menu.takeIf { activeMenu == entry }
 				when (entry) {
 					"Search" -> {
-						MenuEntry("Search", R.drawable.wave_search, reveal, active) {
+						MenuEntry("Search", R.drawable.wave_search, reveal, active, onHighlight = highlight(CinemaPage.Search)) {
 							if (page == CinemaPage.Search) contentFocus.requestFocus() else navigation.navigate(Destinations.search())
 						}
 					}
 					"Discover" -> {
 						if (access.client != null) {
-							MenuEntry("Discover", R.drawable.wave_discover, reveal, active) {
+							MenuEntry("Discover", R.drawable.wave_discover, reveal, active, onHighlight = highlight(CinemaPage.Requests)) {
 								if (page == CinemaPage.Requests) contentFocus.requestFocus() else navigation.navigate(Destinations.requests)
 							}
 						}
@@ -380,11 +384,8 @@ internal fun CinemaShell(
 							}
 							MenuEntry(
 								label, icon, reveal, active.takeIf { selected },
-								modifier = button.then(if (returning == item.id.toString()) Modifier.focusRequester(returnFocus) else Modifier).onFocusChanged {
-									if (nested) return@onFocusChanged
-									if (it.isFocused) previewLibrary = item
-									else if (previewLibrary?.id == item.id) previewLibrary = null
-								},
+								modifier = button.then(if (returning == item.id.toString()) Modifier.focusRequester(returnFocus) else Modifier),
+								onHighlight = if (nested) null else highlight(CinemaPage.Library, item),
 								onLongClick = if (cinematic) ::openGrid else null,
 							) {
 								personal = false
@@ -411,13 +412,15 @@ internal fun CinemaShell(
 						}
 					}
 					"Favorites" -> {
-						MenuEntry("Favorites", R.drawable.wave_heart, reveal, active, button) {
+						MenuEntry("Favorites", R.drawable.wave_heart, reveal, active, button,
+							onHighlight = if (nested) null else highlight(CinemaPage.Favorites)) {
 							personal = false
 							if (page == CinemaPage.Favorites) contentFocus.requestFocus() else navigation.navigate(Destinations.cinemaBrowse())
 						}
 					}
 					"My library" -> MenuEntry(
 						"My Library", R.drawable.wave_chapters, reveal, active,
+						onHighlight = highlight(CinemaPage.Personal),
 						modifier = if ("Genres" in shortcuts) Modifier.focusRequester(genreTrigger) else Modifier,
 						expanded = genres && "Genres" in shortcuts,
 					) {
@@ -447,6 +450,24 @@ internal fun CinemaShell(
 			}
 		}) { personal = false }
 
+		// Hover never changes fragment history, opens the keyboard or moves focus out of the rail.
+		val preview = when {
+			personal || settingsVisible || profile || surprise -> null
+			drawer == CinemaDrawer.Genres && previewGenre != null -> RailTarget(CinemaPage.Genres)
+			drawer == CinemaDrawer.Menu -> highlighted?.takeIf { it.needsPreview(page, libraryId) }
+			else -> null
+		}
+		if (preview != null) key(preview, previewGenre) {
+			CompositionLocalProvider(LocalRequestAccess provides access) {
+				RailPreview(preview, items, previewGenre.takeIf { genres }, reduceMotion) {
+					if (shortcuts.isNotEmpty()) Row(
+						Modifier.padding(top = 14.dp).horizontalScroll(rememberScrollState()),
+						horizontalArrangement = Arrangement.spacedBy(8.dp),
+					) { MenuEntries(shortcuts, 1f, nested = true) }
+				}
+			}
+		}
+
 		CinemaNavigation(
 			modifier = Modifier
 				.onFocusChanged { railFocused = it.hasFocus }
@@ -468,7 +489,7 @@ internal fun CinemaShell(
 			onSwitch = { profile = true },
 		) { reveal ->
 			val home = activeMenu.isEmpty() || activeMenu in order.hidden
-			MenuEntry("Home", R.drawable.wave_home, reveal, menu.takeIf { home }) {
+			MenuEntry("Home", R.drawable.wave_home, reveal, menu.takeIf { home }, onHighlight = highlight(CinemaPage.Home)) {
 				if (page == CinemaPage.Home) contentFocus.requestFocus() else navigation.reset(clearHistory = true)
 			}
 			MenuEntries(order.order - order.hidden, reveal)

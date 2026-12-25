@@ -14,6 +14,12 @@ import org.jellyfin.androidtv.util.dp
 import kotlin.math.roundToInt
 
 internal const val SHELF_HEADER_DP = 33.5f
+internal const val SHELF_GAP_DP = 60
+
+// The first Home shelf may contain posters if Continue Watching is empty or reordered.
+// Only the short, wide cards leave extra room for the feature above the shelf.
+internal fun shelfTopDp(wide: Boolean, fontScale: Float): Float =
+	if (wide) (326f - 32f * (fontScale - 1f)).coerceIn(289f, 326f) else 289f
 
 /** Keep the same shelf origin as focus moves between the spotlight and the rows. */
 internal class CinemaShelfPresenter @JvmOverloads constructor(
@@ -35,7 +41,11 @@ internal class CinemaShelfPresenter @JvmOverloads constructor(
 		super.initializeRowViewHolder(holder)
 		val header = holder.headerViewHolder.view
 		(header.parent as? View)?.setPadding(headerPadding.dp(header.context), 0, 0, 0)
-		(holder as ViewHolder).gridView.setHorizontalSpacing(gap.dp(header.context))
+		(holder as ViewHolder).gridView.apply {
+			// Leanback zooms the holder around its center. Allow the edges to extend into the gap.
+			clipChildren = false
+			setHorizontalSpacing(gap.dp(context))
+		}
 		alignCards(holder)
 	}
 

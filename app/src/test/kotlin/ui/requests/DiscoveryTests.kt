@@ -8,6 +8,24 @@ import org.jellyfin.sdk.model.api.BaseItemKind
 import java.util.UUID
 
 class DiscoveryTests : FunSpec({
+	test("Scrolling through two visible history rows moves one complete row in either direction") {
+		PosterGridScroll.calculateScrollDistance(400f, 200f, 400f) shouldBe 200f
+		PosterGridScroll.calculateScrollDistance(-200f, 200f, 400f) shouldBe -200f
+		PosterGridScroll.calculateScrollDistance(200f, 200f, 400f) shouldBe 0f
+	}
+	test("Streaming scrolls the focused row to the top without leaving captions from the preceding row") {
+		PosterGridScroll.calculateScrollDistance(60f, 280f, 289f) shouldBe 60f
+		PosterGridScroll.calculateScrollDistance(-263f, 280f, 289f) shouldBe -263f
+		PosterGridScroll.calculateScrollDistance(0f, 289f, 289f) shouldBe 0f
+		PosterGridScroll.calculateScrollDistance(210f, 180f, 409f) shouldBe 0f
+	}
+
+	test("The focused border grows inside its slot at both edges of the scroll viewport") {
+		discoveryScale(0f) shouldBe .982f
+		discoveryScale(1f) shouldBe 1f
+		discoveryScale(1.05f) shouldBe 1f
+	}
+
 	test("Streaming uses the regional Prime Video catalog and the current HBO Max ID") {
 		providerForRegion(9, "PL") shouldBe 119
 		providerForRegion(9, "US") shouldBe 9

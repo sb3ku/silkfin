@@ -5,7 +5,11 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
@@ -18,6 +22,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
@@ -26,6 +31,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.ImageLoader
@@ -157,13 +163,15 @@ internal fun RequestStatusBadge(badgeItem: DownloadBadge, modifier: Modifier = M
 	}
 }
 
+internal fun discoveryScale(lift: Float) = 1f - .018f * (1f - lift.coerceIn(0f, 1f))
+
 @Composable
 internal fun Modifier.discoveryFocus(focused: Boolean, shape: RoundedCornerShape): Modifier {
 	val lift = animateFloatAsState(if (focused) 1f else 0f, tween(motionDuration(if (focused) 175 else 130)), label = "Discover focus")
 	return graphicsLayer {
 		this.shape = shape
-		// Keep the focus rectangle aligned with its row on D-pad navigation.
-		scaleX = 1f + .018f * lift.value
+		// Grow into the slot. The viewport clips even a few pixels of overshoot.
+		scaleX = discoveryScale(lift.value)
 		scaleY = scaleX
 		shadowElevation = 7.dp.toPx() * lift.value
 		ambientShadowColor = CinemaIvory.copy(alpha = .46f)
@@ -178,29 +186,81 @@ internal fun ReleasePill(item: RequestTitle, modifier: Modifier) {
 		color = Color(0xFFFFE6B9), fontSize = 10.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
 }
 
+// Align tall rows at the top so the preceding row's labels scroll away with its artwork.
+internal object PosterGridScroll : BringIntoViewSpec {
+	override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float =
+		if (size * 2 > containerSize + 1f) offset
+		else offset - offset.coerceIn(0f, (containerSize - size).coerceAtLeast(0f))
+}
+
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-internal fun RequestTile(item: RequestTitle, modifier: Modifier, caption: String = item.metadata, onClick: () -> Unit) {
+internal fun PosterGrid(keepHeadings: Boolean = false, content: LazyListScope.(Modifier) -> Unit) {
+	BoxWithConstraints(Modifier.fillMaxWidth()) {
+		val cell = Modifier.heightIn(max = maxHeight)
+		val scroll = if (keepHeadings) LocalBringIntoViewSpec.current else PosterGridScroll
+		CompositionLocalProvider(LocalBringIntoViewSpec provides scroll) {
+			LazyColumn(
+				// Leave room for the final tall row to reach the same anchor as its predecessors.
+				contentPadding = PaddingValues(bottom = if (keepHeadings) 26.dp else maxHeight / 2),
+			) { content(cell) }
+		}
+	}
+}
+
+// Focus search beyond the viewport must see the whole row together. A lazy grid
+// can expose just one extra cell and send Down to the first or Up to the last column.
+internal fun <T> LazyListScope.posterRows(
+	entries: List<T>, id: (T) -> Any, columns: Int = 5, gap: Dp = 11.dp, tile: @Composable (Int, T) -> Unit,
+) {
+	items((entries.size + columns - 1) / columns, key = { id(entries[it * columns]) }) { row ->
+		Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+			repeat(columns) { column ->
+				val index = row * columns + column
+				Box(Modifier.weight(1f)) {
+					if (index < entries.size) {
+						val item = entries[index]
+						key(id(item)) { tile(index, item) }
+					}
+				}
+			}
+		}
+	}
+}
+
+// Include both captions in the focus bounds. Measure them first and fit the artwork
+// to the remaining height when provider filters or a larger font reduce the viewport.
+@Composable
+internal fun PosterCell(
+	title: String, caption: String, modifier: Modifier, onClick: () -> Unit, artwork: @Composable BoxScope.() -> Unit,
+) {
 	var focused by remember { mutableStateOf(false) }
 	val shape = RoundedCornerShape(11.dp)
-	Column {
-		ButtonBase(
-			onClick = onClick,
-			modifier = modifier.fillMaxWidth().discoveryFocus(focused, shape).onFocusChanged { focused = it.isFocused }
-				.border(2.dp, if (focused) CinemaIvory else Color.Transparent, shape),
-			shape = shape,
-			colors = ButtonDefaults.colors(containerColor = Color.Transparent, focusedContainerColor = Color.Transparent),
-		) {
-			RequestPoster(item, Modifier.padding(4.dp).fillMaxWidth())
-			ReleasePill(item, Modifier.align(Alignment.TopStart).padding(10.dp))
+	ButtonBase(
+		onClick = onClick, modifier = modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused },
+		shape = RectangleShape,
+		colors = ButtonDefaults.colors(containerColor = Color.Transparent, focusedContainerColor = Color.Transparent),
+	) {
+		Column(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 10.dp)) {
+			Box(
+				Modifier.align(Alignment.CenterHorizontally).weight(1f, fill = false)
+					.discoveryFocus(focused, shape).border(2.dp, if (focused) CinemaIvory else Color.Transparent, shape)
+					.padding(4.dp).aspectRatio(2f / 3).clip(RoundedCornerShape(8.dp)),
+				content = artwork,
+			)
+			Text(title, Modifier.padding(start = 5.dp, top = 8.dp), color = CinemaText, fontSize = 13.sp,
+				fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+			Text(caption, Modifier.padding(start = 5.dp, top = 6.dp), color = CinemaMuted, fontSize = 11.5.sp,
+				maxLines = 1, overflow = TextOverflow.Ellipsis)
 		}
-		Text(
-			item.title, Modifier.padding(start = 5.dp, top = 8.dp), color = CinemaText,
-			fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
-		)
-		Text(
-			caption, Modifier.padding(start = 5.dp, top = 6.dp), color = CinemaMuted,
-			fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-		)
+	}
+}
+
+@Composable
+internal fun RequestTile(item: RequestTitle, modifier: Modifier, caption: String = item.metadata, onClick: () -> Unit) {
+	PosterCell(item.title, caption, modifier, onClick) {
+		RequestPoster(item, Modifier.fillMaxSize())
+		ReleasePill(item, Modifier.align(Alignment.TopStart).padding(6.dp))
 	}
 }
 

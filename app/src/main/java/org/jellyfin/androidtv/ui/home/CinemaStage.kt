@@ -42,7 +42,6 @@ import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.jellyfin.androidtv.R
 import org.jellyfin.androidtv.data.repository.ItemRepository
@@ -53,6 +52,9 @@ import org.jellyfin.androidtv.ui.base.Icon
 import org.jellyfin.androidtv.ui.base.Text
 import org.jellyfin.androidtv.ui.presentation.cinemaCardImage
 import org.jellyfin.androidtv.ui.shared.toolbar.CinemaDrawer
+import org.jellyfin.androidtv.ui.shared.toolbar.CinemaPage
+import org.jellyfin.androidtv.ui.shared.toolbar.RailTarget
+import org.jellyfin.androidtv.util.apiclient.itemBackdropImages
 import org.jellyfin.androidtv.ui.shared.toolbar.libraryTitle
 import org.jellyfin.androidtv.util.apiclient.getUrl
 import org.jellyfin.androidtv.util.apiclient.itemImages
@@ -194,25 +196,30 @@ internal fun CinemaBackdrop(item: BaseItemDto?, drawer: CinemaDrawer, feature: B
 	}
 }
 
-// A short pause avoids fetching a row for every entry passed while holding Down.
 @Composable
-internal fun drawerItems(library: BaseItemDto?, genre: String?): List<BaseItemDto> {
+internal fun drawerItems(target: RailTarget, genre: String?): List<BaseItemDto>? {
 	val api = koinInject<ApiClient>()
+	val profile = SilkfinPrefs.store(LocalContext.current)
+	val library = target.library
+	val favorites = target.page == CinemaPage.Favorites
 	val type = when (library?.collectionType) {
 		CollectionType.MOVIES -> setOf(BaseItemKind.MOVIE)
 		CollectionType.TVSHOWS -> setOf(BaseItemKind.SERIES)
 		CollectionType.MUSIC -> setOf(BaseItemKind.AUDIO)
-		else -> if (genre != null) setOf(BaseItemKind.MOVIE, BaseItemKind.SERIES) else return emptyList()
+		else -> setOf(BaseItemKind.MOVIE, BaseItemKind.SERIES)
 	}
-	val items by produceState(emptyList<BaseItemDto>(), api, library?.id, genre) {
-		value = emptyList()
-		delay(130)
+	val items by produceState<List<BaseItemDto>?>(null, api, profile, target, genre) {
+		if (target.page == CinemaPage.Home) {
+			val featured = api.featuredMovies(profile)
+			if (featured.isNotEmpty()) { value = featured; return@produceState }
+		}
 		value = try {
 			withContext(Dispatchers.IO) {
 				val music = library?.collectionType == CollectionType.MUSIC
 				suspend fun load(sort: ItemSortBy, played: Boolean? = null) = api.itemsApi.getItems(
 					parentId = library?.id, includeItemTypes = type,
 					genres = genre?.let { setOf(it) }, recursive = true, limit = 40, isPlayed = played,
+					isFavorite = true.takeIf { favorites },
 					sortBy = setOf(sort), sortOrder = setOf(SortOrder.DESCENDING),
 					imageTypeLimit = 1, fields = ItemRepository.browseFields + ItemFields.PROVIDER_IDS, enableTotalRecordCount = false,
 				).content.items
@@ -232,18 +239,37 @@ internal fun drawerItems(library: BaseItemDto?, genre: String?): List<BaseItemDt
 
 @Composable
 internal fun DrawerPreview(
-	items: List<BaseItemDto>, library: BaseItemDto?, genre: String?, libraries: Collection<BaseItemDto>,
+	items: List<BaseItemDto>?, target: RailTarget, genre: String?, libraries: Collection<BaseItemDto>,
 ) {
 	val api = koinInject<ApiClient>()
 	val loader = koinInject<ImageLoader>()
 	val sub = genre != null
 	val offset = if (sub) 441.dp else 242.5.dp
-	val head = items.firstOrNull() ?: return
-	val heading = genre?.let { "$it  ·  Recently added" } ?: library?.let { "New in ${it.libraryTitle(libraries)}" } ?: "Featured"
-	Column(Modifier.padding(start = offset, top = if (sub) 107.dp else 129.dp)) {
-		CinemaTitle(head.name.orEmpty(), head, Modifier.size(if (sub) 280.dp else 252.dp, if (sub) 92.dp else 62.dp))
-		Spacer(Modifier.height(12.dp))
-		CinemaMetadata(head, compact = true)
+	val library = target.library
+	val home = target.page == CinemaPage.Home
+	val label = genre ?: library?.libraryTitle(libraries) ?: if (home) "Home" else "Favorites"
+	val head = items?.firstOrNull()
+	if (head != null) {
+		AsyncImage(
+			model = head.itemBackdropImages.firstOrNull()?.getUrl(api, maxWidth = 1600),
+			contentDescription = null, imageLoader = loader, contentScale = ContentScale.Crop,
+			modifier = Modifier.offset(x = 320.dp).size(640.dp, 360.dp),
+		)
+		Box(Modifier.fillMaxSize()
+			.background(Brush.horizontalGradient(0f to CinemaNight, .34f to CinemaNight,
+				.55f to CinemaNight.copy(alpha = .8f), .85f to CinemaNight.copy(alpha = 0f)))
+			.background(Brush.verticalGradient(.32f to CinemaNight.copy(alpha = 0f), .72f to CinemaNight)))
+	}
+	Text(label, Modifier.padding(start = offset, top = 25.dp, end = 58.dp), color = CinemaText,
+		fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+	if (items == null || head == null) {
+		Text(if (items == null) "Loading…" else "No titles to preview",
+			Modifier.padding(start = offset, top = 102.dp), color = CinemaText, fontSize = 16.sp)
+		return
+	}
+	val heading = if (home) "Featured" else if (library != null) "New in $label" else "Recently added"
+	Box(Modifier.padding(start = offset, top = 58.dp, end = 32.dp)) {
+		CinemaPreview(null, head, feature = home)
 	}
 	Column(Modifier.padding(start = offset, top = 289.dp)) {
 		Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -256,7 +282,7 @@ internal fun DrawerPreview(
 		Spacer(Modifier.height(11.5.dp))
 		// The row is a preview, with no second focus target while the drawer owns the remote.
 		Row(Modifier.wrapContentWidth(Alignment.Start, unbounded = true), horizontalArrangement = Arrangement.spacedBy(11.5.dp)) {
-			for (item in items) key(item.id) {
+			for (item in items.take(if (sub) 3 else 5)) key(item.id) {
 				Box(
 					Modifier.size(126.dp, if (library?.collectionType == CollectionType.MUSIC) 126.dp else 189.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFF1D1D21)),
 					contentAlignment = Alignment.Center,

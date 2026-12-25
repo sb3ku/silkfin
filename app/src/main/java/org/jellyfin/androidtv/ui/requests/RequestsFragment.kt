@@ -5,10 +5,6 @@ import android.view.LayoutInflater
 import android.view.ViewGroup
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -397,26 +393,21 @@ private fun CombinedSearchGrid(
 	} else Modifier
 	// A partial show belongs in both sections. Play the library copy above
 	// or open its current season choices in the Seerr section.
-	LazyVerticalGrid(
-		columns = GridCells.Fixed(5),
-		horizontalArrangement = Arrangement.spacedBy(11.dp),
-		verticalArrangement = Arrangement.spacedBy(10.dp),
-		contentPadding = PaddingValues(bottom = 26.dp),
-	) {
-		item("local", span = { GridItemSpan(maxLineSpan) }) {
+	PosterGrid(keepHeadings = true) { cell ->
+		item("local") {
 			SearchSection("Your library", libraryMessage)
 		}
-		itemsIndexed(groups, key = { _, versions -> versions.first().id }) { index, versions ->
-			LibraryTile(versions, target.focusProperties {
+		posterRows(groups, { it.first().id }) { index, versions ->
+			LibraryTile(versions, cell.then(target).focusProperties {
 				if (index % 5 == 0) left = menu
 				if (index < 5) up = tab
 			}) { open(versions) }
 		}
-		item("seerr", span = { GridItemSpan(maxLineSpan) }) {
+		item("seerr") {
 			SearchSection("Seerr", seerrMessage ?: "All matches are in your library.".takeIf { availableElsewhere.isEmpty() })
 		}
-		itemsIndexed(availableElsewhere, key = { _, item -> "${item.type}-${item.tmdbId}" }) { index, item ->
-			RequestTile(item, target.focusProperties {
+		posterRows(availableElsewhere, { item -> "${item.type}-${item.tmdbId}" }) { index, item ->
+			RequestTile(item, cell.then(target).focusProperties {
 				if (index % 5 == 0) left = menu
 				if (groups.isEmpty() && index < 5) up = tab
 			}) { onSelect(item) }
@@ -426,7 +417,7 @@ private fun CombinedSearchGrid(
 
 @Composable
 private fun SearchSection(title: String, message: String?) {
-	Row(Modifier.padding(top = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+	Row(Modifier.padding(top = 5.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
 		Text(title, color = CinemaText, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
 		message?.let { Text(it, Modifier.padding(start = 13.dp), color = CinemaMuted, fontSize = 14.sp) }
 	}
@@ -440,20 +431,15 @@ internal fun RequestPosterGrid(
 ) {
 	val columns = 5
 	val feature = remember { FocusRequester() }
-	LazyVerticalGrid(
-		columns = GridCells.Fixed(columns),
-		horizontalArrangement = Arrangement.spacedBy(11.dp),
-		verticalArrangement = Arrangement.spacedBy(12.dp),
-		contentPadding = PaddingValues(bottom = 26.dp),
-	) {
+	PosterGrid { cell ->
 		if (spotlights.isNotEmpty() && menu != null) {
-			item("spotlight", span = { GridItemSpan(maxLineSpan) }) {
+			item("spotlight") {
 				DiscoveryFeature(spotlights, tab, menu, feature, 164.dp, onSelect)
 			}
 		}
-		itemsIndexed(items, key = { _, item -> item.id?.toString() ?: "${item.type}-${item.tmdbId}" }) { index, item ->
+		posterRows(items, { item -> item.id?.toString() ?: "${item.type}-${item.tmdbId}" }) { index, item ->
 			RequestTile(
-				item, Modifier.onFocusChanged { if (it.isFocused) onFocus(index) }.focusProperties {
+				item, cell.onFocusChanged { if (it.isFocused) onFocus(index) }.focusProperties {
 					if (menu != null && index % columns == 0) left = menu
 					if (index < columns && spotlights.isEmpty()) up = tab
 				}, caption = if (calendar) item.releaseDate?.format(calendarDate) ?: item.metadata else caption(item),

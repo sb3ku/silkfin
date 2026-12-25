@@ -115,6 +115,7 @@ internal fun MenuEntry(
 	hasDrawer: Boolean = false,
 	expanded: Boolean = false,
 	onLongClick: (() -> Unit)? = null,
+	onHighlight: ((Boolean) -> Unit)? = null,
 	onClick: () -> Unit,
 ) {
 	var focused by remember { mutableStateOf(false) }
@@ -133,7 +134,14 @@ internal fun MenuEntry(
 		onClick = onClick,
 		onLongClick = onLongClick,
 		modifier = modifier.then(if (active != null) Modifier.focusRequester(active) else Modifier)
-			.onFocusChanged { focused = it.isFocused },
+			.onFocusChanged {
+				focused = it.isFocused
+				onHighlight?.invoke(focused)
+			}
+			.onPreviewKeyEvent {
+				// Nested shortcuts are horizontal. Only top-level destinations enter on Right.
+				onHighlight != null && railRight(it.key, it.type == KeyEventType.KeyDown, it.nativeKeyEvent.repeatCount, onClick)
+			},
 		shape = CircleShape,
 		colors = if (expanded) colors.copy(focusedContainerColor = colors.containerColor, focusedContentColor = colors.contentColor) else colors,
 	) {
