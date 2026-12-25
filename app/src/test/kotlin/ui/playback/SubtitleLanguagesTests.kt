@@ -5,6 +5,14 @@ import io.kotest.matchers.shouldBe
 import org.jellyfin.sdk.model.api.CultureDto
 
 class SubtitleLanguagesTests : FunSpec({
+	test("Quick search restores the profile language but never guesses when missing") {
+		val languages = listOf(SubtitleLanguage("eng", "English"), SubtitleLanguage("pol", "Polish", setOf("pol", "pl")))
+		languages.savedLanguage("pl")?.name shouldBe "Polish"
+		languages.savedLanguage("pol")?.name shouldBe "Polish"
+		languages.savedLanguage(null) shouldBe null
+		languages.savedLanguage("zzz") shouldBe null
+	}
+
 	fun culture(name: String, tag: String, vararg codes: String) =
 		CultureDto(name, name, tag, codes.firstOrNull(), codes.toList())
 

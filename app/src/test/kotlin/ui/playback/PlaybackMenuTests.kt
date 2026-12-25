@@ -18,6 +18,17 @@ import org.jellyfin.sdk.model.api.MediaStream
 import org.jellyfin.sdk.model.api.MediaStreamType
 
 class PlaybackMenuTests : FunSpec({
+	test("Quick focus on a search action never marks it as the playing track") {
+		val items = listOf(
+			org.jellyfin.androidtv.ui.playback.overlay.action.PlaybackChoice("Find Polish"),
+			org.jellyfin.androidtv.ui.playback.overlay.action.PlaybackChoice("Off", selected = true),
+		)
+		val page = PlaybackMenu("Subtitles", items, preferredFocus = 0)
+		page.initialFocus shouldBe 0
+		page.choices.single { it.selected }.title shouldBe "Off"
+		page.copy(preferredFocus = 42).initialFocus shouldBe 1
+	}
+
 	fun audio(id: Int, name: String) = mockk<MediaStream>(relaxed = true) {
 		every { index } returns id
 		every { title } returns name

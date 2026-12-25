@@ -26,6 +26,7 @@ import kotlinx.coroutines.launch
 import org.jellyfin.androidtv.R
 import org.jellyfin.androidtv.ui.base.CinemaMuted
 import org.jellyfin.androidtv.ui.base.CinemaText
+import org.jellyfin.androidtv.ui.base.freshOk
 import org.jellyfin.androidtv.ui.base.Text
 import org.jellyfin.androidtv.ui.base.dialog.DialogBase
 import org.jellyfin.androidtv.ui.search.composable.SearchTextInput
@@ -93,6 +94,22 @@ internal fun RequestSearchDialog(initial: String, onDismiss: () -> Unit, onSearc
 	}
 }
 
+internal fun RequestTitle.movieRequestProfile(profileId: Int?): QualityProfile? =
+	if (type == "movie" && !usesExistingProfile && permits(RequestAction.Create))
+		qualityProfiles.singleOrNull { it.id == profileId }
+	else null
+
+internal fun RequestTitle.requestMovie(profileId: Int?, guard: (() -> Unit) -> Unit, submit: (Int) -> Unit) {
+	val quality = movieRequestProfile(profileId) ?: return
+	guard { submit(quality.id) }
+}
+
+@Composable
+private fun MovieRequestButton(sending: Boolean, request: () -> Unit) {
+	val input = Modifier.freshOk(!sending, request)
+	RequestButton(if (sending) "Requesting…" else "Request", input, enabled = !sending, onClick = request)
+}
+
 @Composable
 internal fun RequestDetailsDialog(
 	item: RequestTitle,
@@ -153,9 +170,13 @@ internal fun RequestDetailsDialog(
 		}
 	}
 	val guard = org.jellyfin.androidtv.ui.settings.rememberAdminGuard()
-	fun send(action: RequestAction) {
+	fun send(action: RequestAction, movieProfileId: Int? = null) {
 		val info = details ?: return
-		if (sending || action != confirmation || failure != null) return
+		if (sending || failure != null) return
+		if (movieProfileId != null) {
+			if (action != RequestAction.Create || confirmation != null || choosingQuality || reading ||
+				info.movieRequestProfile(profileId ?: info.defaultProfileId)?.id != movieProfileId) return
+		} else if (action != confirmation) return
 		val quality = if (action == RequestAction.Create && !info.usesExistingProfile) {
 			profile?.id ?: return
 		} else null
@@ -184,6 +205,7 @@ internal fun RequestDetailsDialog(
 			var listNotice by remember { mutableStateOf<String?>(null) }
 			val inList = saved.titles.any { it.key == title.key }
 			val requestable = details != null && failure == null && title.permits(RequestAction.Create)
+			val movieProfile = if (requestable) title.movieRequestProfile(profile?.id) else null
 			val ready = requestable && (title.usesExistingProfile || profile != null) &&
 				(!title.isSeries || selection.isNotEmpty())
 			Box(Modifier.fillMaxSize()) {
@@ -232,22 +254,31 @@ internal fun RequestDetailsDialog(
 									color = CinemaText, fontSize = 14.sp)
 								title.qualityProfiles.isEmpty() -> Text("Quality profiles are unavailable. Reopen this title to try again.",
 									color = CinemaText, fontSize = 14.sp)
-								else -> RequestButton("Quality   ·   ${profile?.label ?: "Choose a profile"}   ›") { choosingQuality = true }
+								else -> RequestButton("Quality   ·   ${profile?.label ?: "Choose a profile"}   ›", enabled = !sending) { choosingQuality = true }
+							}
+							if (movieProfile != null) {
+								Text("The download may start immediately.", color = CinemaText, fontSize = 14.sp)
 							}
 							if (title.isSeries) SeasonChoices(title, selection) { selection = it }
 						}
 					}
 					Row(Modifier.padding(top = 5.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
 						RequestButton("Close", Modifier.focusRequester(safe), onClick = ::dismiss)
-						if (requestable) RequestButton("Request", enabled = ready) { confirmation = RequestAction.Create }
+						if (movieProfile != null) {
+							MovieRequestButton(sending) {
+								title.requestMovie(movieProfile.id, guard) { send(RequestAction.Create, it) }
+							}
+						} else if (requestable) {
+							RequestButton("Request", enabled = ready && title.isSeries) { confirmation = RequestAction.Create }
+						}
 						if (inList || details != null) RequestButton(
-							if (inList) "Remove from My List" else "Add to My List", active = inList,
+							if (inList) "Remove from My List" else "Add to My List", active = inList, enabled = !sending,
 							icon = if (inList) R.drawable.wave_check else R.drawable.wave_plus,
 						) {
 							saved.toggle(title)
 							listNotice = if (inList) "Removed from My List" else "Added to My List"
 						}
-						if (truncated && details != null) RequestButton("Full synopsis") { reading = true }
+						if (truncated && details != null) RequestButton("Full synopsis", enabled = !sending) { reading = true }
 					}
 					LaunchedEffect(details, failure) { safe.requestFocus() }
 				}

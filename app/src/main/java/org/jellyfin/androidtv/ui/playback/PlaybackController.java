@@ -1,4 +1,4 @@
-// Modified for Silkfin on 2026-12-24. See CHANGES.md.
+// Modified for Silkfin on 2026-12-25. See CHANGES.md.
 package org.jellyfin.androidtv.ui.playback;
 
 import static org.koin.java.KoinJavaComponent.get;
@@ -118,6 +118,9 @@ public class PlaybackController implements PlaybackControllerNotifiable {
     long replayUntil = -1;
     private boolean finishedInitialSeek = false;
     private boolean preparingDownloadedCaption;
+    @Nullable CaptionActivation pendingCaption;
+    long trackRevision;
+    SubtitleReceipts subtitleReceipts = new SubtitleReceipts();
 
     private LocalDateTime mCurrentProgramEnd = null;
     private LocalDateTime mCurrentProgramStart = null;
@@ -624,7 +627,7 @@ public class PlaybackController implements PlaybackControllerNotifiable {
     void reloadCaption(VideoOptions options, StreamInfo response) {
         boolean paused = isPaused();
         long position = Math.max(0, mVideoManager.mExoPlayer.getCurrentPosition());
-        stop();
+        stopCurrentStream();
         mCurrentOptions = options;
         mCurrentPosition = position;
         finishedInitialSeek = true;
@@ -641,6 +644,7 @@ public class PlaybackController implements PlaybackControllerNotifiable {
         }
 
         final boolean captionReload = preparingDownloadedCaption;
+        if (!captionReload) subtitleReceipts = new SubtitleReceipts();
         mStartPosition = captionReload ? 0 : position;
         mCurrentStreamInfo = response;
         mCurrentOptions.setMediaSourceId(response.getMediaSource().getId());
@@ -771,6 +775,8 @@ public class PlaybackController implements PlaybackControllerNotifiable {
     }
 
     public void switchAudioStream(int index) {
+        trackRevision++;
+        DownloadedCaptionKt.cancelDownloadedCaption(this);
         switchAudioStream(index, true);
     }
 
@@ -848,6 +854,11 @@ public class PlaybackController implements PlaybackControllerNotifiable {
     }
 
     public void stop() {
+        DownloadedCaptionKt.cancelDownloadedCaption(this, true);
+        stopCurrentStream();
+    }
+
+    private void stopCurrentStream() {
         PlayerToolsKt.clearReplay(this);
         refreshCurrentPosition();
         Timber.i("stop called at %s", mCurrentPosition);
@@ -1237,7 +1248,11 @@ public class PlaybackController implements PlaybackControllerNotifiable {
 
     private void applyPreparedTracks() {
         preparingDownloadedCaption = false;
-        if (!burningSubs) {
+        CaptionActivation caption = pendingCaption;
+        if (caption != null && caption.getReplacement() == mCurrentStreamInfo) {
+            caption.setReady(true);
+            DownloadedCaptionKt.onCaptionTracksChanged(this);
+        } else if (!burningSubs) {
             // Make sure the requested subtitles are enabled when external/embedded
             Integer currentSubtitleIndex = mCurrentOptions.getSubtitleStreamIndex();
             if (currentSubtitleIndex == null) currentSubtitleIndex = -1;

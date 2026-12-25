@@ -151,6 +151,45 @@ class RequestsTests : FunSpec({
 		shouldThrow<IllegalArgumentException> { tv.copy(type = "movie", status = "Available").cleanupBody(true, "Preview", null) }
 	}
 
+	test("Only an eligible new movie can use the single-panel request") {
+		movie.movieRequestProfile(movie.defaultProfileId)?.label shouldBe "Full HD 1080p"
+		movie.movieRequestProfile(5)?.label shouldBe "4K with upgrades"
+		movie.movieRequestProfile(null) shouldBe null
+		movie.movieRequestProfile(999) shouldBe null
+		for (title in listOf(series, pending, movie.copy(id = 7), movie.copy(canRequest = false))) {
+			title.movieRequestProfile(4) shouldBe null
+		}
+	}
+
+	test("Opening, changing quality, holding OK, backing out or cancelling the PIN sends no request") {
+		val calls = mutableListOf<Int>()
+		val press = org.jellyfin.androidtv.ui.base.FreshOk()
+		fun release(time: Long, unlock: Boolean, cancelled: Boolean = false) {
+			if (press.release(23, 1, time, cancelled)) {
+				movie.requestMovie(5, { confirm -> if (unlock) confirm() }) { calls.add(it) }
+			}
+		}
+		movie.movieRequestProfile(4)
+		movie.movieRequestProfile(5)
+		release(1, true) // The poster consumed the down event.
+		press.down(23, 1, 2, repeat = false)
+		press.down(23, 1, 2, repeat = true)
+		release(2, true)
+		press.down(23, 1, 3, repeat = false)
+		press.reset() // Back or loss of focus.
+		release(3, true)
+		press.down(23, 1, 4, repeat = false)
+		release(4, true, cancelled = true)
+		press.down(23, 1, 5, repeat = false)
+		release(5, false)
+		calls shouldBe emptyList()
+
+		press.down(23, 1, 6, repeat = false)
+		release(6, true)
+		release(6, true)
+		calls shouldBe listOf(5)
+	}
+
 	test("Movies omit season parameters") {
 		movie.requestParameters(emptySet()) shouldBe mapOf("type" to "movie", "tmdbId" to "9", "profileId" to "4")
 		movie.metadata shouldBe "Movie"

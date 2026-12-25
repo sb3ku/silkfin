@@ -1,4 +1,4 @@
-// Modified for Silkfin on 2026-12-24. See CHANGES.md.
+// Modified for Silkfin on 2026-12-25. See CHANGES.md.
 package org.jellyfin.androidtv.ui.playback;
 
 import android.app.Activity;
@@ -217,6 +217,9 @@ public class VideoManager {
             @Override
             public void onTracksChanged(Tracks tracks) {
                 Timber.d("Tracks changed");
+                if (mPlaybackControllerNotifiable instanceof PlaybackController) {
+                    DownloadedCaptionKt.onCaptionTracksChanged((PlaybackController) mPlaybackControllerNotifiable);
+                }
             }
         });
     }

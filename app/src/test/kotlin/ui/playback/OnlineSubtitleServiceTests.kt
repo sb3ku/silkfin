@@ -74,11 +74,11 @@ class OnlineSubtitleServiceTests : FunSpec({
 			every { mediaStreams } returns streams
 		}
 		val movie = BaseItemDto(id = id, type = BaseItemKind.MOVIE, mediaSources = listOf(source))
-		externalSubtitleTracks(movie, id, id.toString()) shouldBe listOf(external)
-		externalSubtitleTracks(movie, id, compact) shouldBe listOf(external)
-		externalSubtitleTracks(movie, other, compact) shouldBe emptyList()
-		externalSubtitleTracks(movie, id, other.toString()) shouldBe emptyList()
-		externalSubtitleTracks(movie, id, null) shouldBe emptyList()
-		externalSubtitleTracks(movie.copy(mediaSources = listOf(source, source)), id, compact) shouldBe emptyList()
+		verifiedStreams(movie, id, id.toString()).externalSubtitles() shouldBe listOf(external)
+		verifiedStreams(movie, id, compact).externalSubtitles() shouldBe listOf(external)
+		verifiedStreams(movie, other, compact).externalSubtitles() shouldBe emptyList()
+		verifiedStreams(movie, id, other.toString()).externalSubtitles() shouldBe emptyList()
+		verifiedStreams(movie, id, null).externalSubtitles() shouldBe emptyList()
+		verifiedStreams(movie.copy(mediaSources = listOf(source, source)), id, compact).externalSubtitles() shouldBe emptyList()
 	}
 })

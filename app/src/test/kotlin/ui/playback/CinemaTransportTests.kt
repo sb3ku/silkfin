@@ -6,6 +6,14 @@ import org.jellyfin.androidtv.ui.playback.overlay.*
 import java.util.UUID
 
 class CinemaTransportTests : FunSpec({
+	test("Down opens captions directly, audio when alone, or the timeline with no track menus") {
+		val both = listOf(TransportButton.CC, TransportButton.AUDIO)
+		hiddenVerticalTarget(true, both) shouldBe TransportButton.CC
+		hiddenVerticalTarget(false, both) shouldBe TransportButton.TIMELINE
+		hiddenVerticalTarget(true, listOf(TransportButton.AUDIO)) shouldBe TransportButton.AUDIO
+		hiddenVerticalTarget(true, emptyList()) shouldBe TransportButton.TIMELINE
+	}
+
 	test("Paused runtime uses real time at the chosen speed without showing zero minutes") {
 		remainingLabel(0L) shouldBe null
 		remainingLabel(59_999L) shouldBe "Under a minute left"

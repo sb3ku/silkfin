@@ -16,13 +16,22 @@ Built on [Jellyfin for Android TV 0.20.2](https://github.com/jellyfin/jellyfin-a
 
 [Explore the gallery and installation guide](https://sb3ku.github.io/silkfin/) · [Release history](CHANGES.md)
 
+## New in 2.3 · Remote shortcuts
+
+- **Continue Watching** — Press **OK** to resume a movie or episode with a single playable version. Hold **OK** for **Details**, **Play from start**, **Mark watched** or **Remove from row**.
+- **Player** — With controls hidden, press **Up** for the timeline or **Down** for **Subtitles**. If only audio is available, **Down** opens **Audio**. When both tabs appear, press **Left** for subtitles and **Right** for audio.
+- **Discover** — Move straight between posters with **Up** and **Down**. Each row remembers your place and includes **View all**. When only one title matches across Jellyfin and Seerr, search highlights it.
+- **Movie requests** — Check **Quality**, then press **OK** on **Request**. The download may start immediately. Series still have a confirmation step. Your TV PIN still applies.
+
 ## New in 2.2 · Find subtitles during playback
 
-1. Open **Subtitles → Search online** during a movie or episode, even if it has no subtitle tracks.
-2. Choose a language. Your last choice moves to the front of the shortcuts. Look for **File match** first. Results can also show frame rate, SDH, forced subtitles and translation details.
-3. Review the track and select **Download & use**. Jellyfin saves it for everyone who can watch that video. Silkfin tries to switch to it immediately. If needed, reopen the video and select it under **Subtitles**.
+1. Choose **Subtitles → Search online** and pick a language, even if the video has no subtitle tracks. In 2.3, repeat your search with a shortcut such as **Find English** or choose **Other languages**.
+2. Use a saved track or look for **File match**. Results can also show frame rate, SDH, forced subtitles and translation details.
+3. Press **OK** on **Download & use** to save the track for everyone who can watch the video. In 2.3, use **Check again** to verify the save or **Retry applying** to switch tracks without another download.
 
 **Server setup.** Configure a subtitle provider in Jellyfin. For [Open Subtitles](https://jellyfin.org/docs/general/server/plugins/open-subtitles/), sign in once in the server plugin with your OpenSubtitles.com username and password. Use the username even if you normally sign in with email. There’s no provider login on the TV. Available languages and download limits depend on your provider.
+
+For read-only media, turn off **Save subtitles into media folders** in the Jellyfin library settings. Make sure Jellyfin can write to its metadata directory.
 
 **Who can search?** Jellyfin administrators and users with subtitle management permission can search on the primary version of a movie or episode. Kids mode hides online search. If you set a TV PIN, Silkfin asks for it before downloading.
 
@@ -96,7 +105,7 @@ adb install -r silkfin.apk
 ## What’s included
 
 - **Standard Jellyfin** handles sign-in, library access, playback and watched state. For seek thumbnails, enable Trickplay or chapter image extraction on the server.
-- **Optional Seerr integration** requires the [server companion](companion/) and one paired Jellyfin administrator. The provided DLL targets Jellyfin Server 12.4.0. Its API key stays on your server. The companion can create requests and manage pending approvals and cancellations. It has no movie removal or download cleanup endpoints.
+- **Optional Seerr integration** requires the [server companion](companion/) and one paired Jellyfin administrator. The [2.1.0 archive](https://github.com/sb3ku/silkfin/releases/download/v2.1.0/Silkfin.Seerr.zip) is unchanged and targets Jellyfin Server 12.4.0. Its API key stays on your server. The companion can create requests and manage pending approvals and cancellations. It has no movie removal or download cleanup endpoints.
 - **Metadata** comes from your server. IMDb and Rotten Tomatoes badges need explicitly attributed ratings. Unattributed values use a star or Critics label. The paired companion can supply TMDB ratings. Trailer links may require another TV app.
 - **Crash reporting** and log inclusion are on by default. Reports go to the configured Jellyfin server. Logs can contain playback details and filenames. Change both options under **Settings → Crash reporting**. See [data and privacy](docs/privacy.md).
 

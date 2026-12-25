@@ -11,18 +11,17 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -32,12 +31,22 @@ import org.jellyfin.androidtv.R
 import org.jellyfin.androidtv.ui.base.CinemaMuted
 import org.jellyfin.androidtv.ui.base.CinemaNight
 import org.jellyfin.androidtv.ui.base.CinemaText
-import org.jellyfin.androidtv.ui.base.Icon
 import org.jellyfin.androidtv.ui.base.Text
-import org.jellyfin.androidtv.ui.base.button.ButtonBase
-import org.jellyfin.androidtv.ui.base.button.ButtonDefaults
 import org.jellyfin.androidtv.ui.base.dialog.DialogBase
 import org.jellyfin.sdk.model.api.BaseItemDto
+
+internal fun adjacentShelf(sizes: List<Int>, index: Int, direction: Int): Int? {
+	require(direction == -1 || direction == 1)
+	var next = index + direction
+	while (next in sizes.indices) {
+		if (sizes[next] > 0) return next
+		next += direction
+	}
+	return null
+}
+
+internal fun shelfPosterIndex(saved: Int?, size: Int) =
+	if (size <= 0) null else saved?.takeIf { it in 0 until size } ?: 0
 
 @Composable
 internal fun DiscoverRows(
@@ -140,7 +149,16 @@ internal fun DiscoverRows(
 	val feature = remember { FocusRequester() }
 	val above = if (picks.isNotEmpty()) feature else tab
 	var expanded by remember { mutableStateOf<DiscoveryShelf?>(null) }
-	// Keep each shelf's place when moving between rows and visiting the full category grid.
+	// The vertical column keeps every row attached, even below the viewport.
+	val sizes = remember(previews) { previews.map { it.items.size } }
+	val posters = remember(previews) { List(previews.size) { FocusRequester() } }
+	var returnTo by remember(previews) { mutableStateOf<Int?>(null) }
+	LaunchedEffect(expanded) {
+		if (expanded == null) {
+			returnTo?.let { posters[it].requestFocus() }
+			returnTo = null
+		}
+	}
 	key(section, retry) {
 		Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
 			val hasCollections = section == DiscoverySection.ForYou && (library == null || collections.isNotEmpty())
@@ -161,16 +179,15 @@ internal fun DiscoverRows(
 					retry++
 				}
 			}
-			// A focused card must move to the next shelf even when adjacent posters
-			// have different sizes or the next row is below the visible viewport.
-			val headings = remember(previews.size) { List(previews.size) { FocusRequester() } }
 			previews.forEachIndexed { index, shelf ->
 				key(shelf.key) {
 					PagedShelf(client, shelf) { page, status, onFocus ->
-						val top = above.takeIf { index == 0 && (section != DiscoverySection.ForYou || collections.isEmpty()) }
+						val previous = adjacentShelf(sizes, index, -1)?.let { posters[it] }
+							?: above.takeIf { section != DiscoverySection.ForYou || collections.isEmpty() }
+						val next = adjacentShelf(sizes, index, 1)?.let { posters[it] }
 						DiscoverRow(
-							page, status, top, menu, headings[index], headings.getOrNull(index + 1),
-							onExpand = { expanded = rows[index] }, onFocus = onFocus, onSelect = ::select,
+							page, status, previous, menu, posters[index], next,
+							onExpand = { returnTo = index; expanded = rows[index] }, onFocus = onFocus, onSelect = ::select,
 						)
 					}
 				}
@@ -233,12 +250,18 @@ private fun PagedShelf(
 @Composable
 private fun DiscoverRow(
 	shelf: DiscoveryShelf, status: String?, top: FocusRequester?, menu: FocusRequester,
-	heading: FocusRequester, nextHeading: FocusRequester?,
+	landing: FocusRequester, below: FocusRequester?,
 	onExpand: () -> Unit, onFocus: (Int) -> Unit, onSelect: (RequestTitle) -> Unit,
 ) {
 	val reveal = remember { BringIntoViewRequester() }
 	var focused by remember { mutableStateOf(false) }
 	var poster by remember { mutableStateOf<RequestTitle?>(null) }
+	var lastPoster by remember { mutableIntStateOf(-1) }
+	val target = shelfPosterIndex(lastPoster, shelf.items.size)
+	val vertical = Modifier.focusProperties {
+		if (top != null) up = top
+		down = below ?: FocusRequester.Cancel
+	}
 	LaunchedEffect(focused) {
 		// Scroll the heading and captions into view, not only the focusable poster.
 		if (focused) reveal.bringIntoView()
@@ -246,30 +269,24 @@ private fun DiscoverRow(
 
 	Column(
 		Modifier.fillMaxWidth().bringIntoViewRequester(reveal)
-			.onFocusChanged { focused = it.hasFocus }.focusGroup().padding(bottom = 43.dp),
+			.onFocusChanged { focused = it.hasFocus }
+			.focusProperties {
+				// Enter from the hero or collections on a poster, even over the View all tile.
+				onEnter = {
+					if (target != null && requestedFocusDirection == FocusDirection.Down) landing.requestFocus()
+				}
+			}
+			.focusGroup().padding(bottom = 43.dp),
 	) {
 		Row(
 			Modifier.fillMaxWidth().height(22.5.dp),
 			verticalAlignment = Alignment.CenterVertically,
 		) {
-			ButtonBase(
-				onClick = onExpand,
-				modifier = Modifier.focusRequester(heading).focusProperties {
-					left = menu
-					if (top != null) up = top
-				},
-				shape = RoundedCornerShape(4.dp),
-				colors = ButtonDefaults.colors(containerColor = Color.Transparent, contentColor = CinemaText),
-			) {
-				Row(Modifier.fillMaxHeight().padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-					Text(
-						shelf.title.split(' ').joinToString(" ") { it.replaceFirstChar(Char::uppercaseChar) },
-						fontSize = 17.5.sp, fontWeight = FontWeight.SemiBold, lineHeight = 22.sp,
-						letterSpacing = (-0.65).sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-					)
-					Icon(painterResource(R.drawable.wave_right), "View all", Modifier.padding(start = 5.dp).size(14.dp))
-				}
-			}
+			Text(
+				shelf.title.split(' ').joinToString(" ") { it.replaceFirstChar(Char::uppercaseChar) },
+				color = CinemaText, fontSize = 17.5.sp, fontWeight = FontWeight.SemiBold, lineHeight = 22.sp,
+				letterSpacing = (-0.65).sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+			)
 			Spacer(Modifier.width(18.dp))
 			if (focused) poster?.let { item ->
 				val badge = LocalRequestProgress.current.resolve(item)
@@ -284,6 +301,8 @@ private fun DiscoverRow(
 		Spacer(Modifier.height(12.dp))
 		BoxWithConstraints(Modifier.fillMaxWidth()) {
 			val posterWidth = (maxWidth - 72.dp) / 7f
+			// Paging can make the shelf virtually endless. Keep View all in the first screenful.
+			val expandAfter = minOf(if (shelf.key == "trending") 3 else 4, shelf.items.lastIndex)
 			LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
 				itemsIndexed(shelf.items, key = { _, item -> "${item.type}-${item.tmdbId}" }) { position, item ->
 					Row(verticalAlignment = Alignment.Bottom) {
@@ -292,17 +311,22 @@ private fun DiscoverRow(
 							fontSize = 66.sp, fontWeight = FontWeight.Bold, letterSpacing = (-4).sp, lineHeight = 72.sp,
 						)
 						DiscoveryTile(
-							item, Modifier.width(posterWidth).onFocusChanged {
-								if (it.isFocused) {
-									poster = item
-									onFocus(position)
-								} else if (poster == item) poster = null
-							}.focusProperties {
-								if (position == 0) left = menu
-								up = heading
-								down = nextHeading ?: FocusRequester.Cancel
-							},
+							item, vertical.width(posterWidth)
+								.then(if (position == target) Modifier.focusRequester(landing) else Modifier)
+								.onFocusChanged {
+									if (it.isFocused) {
+										lastPoster = position
+										poster = item
+										onFocus(position)
+									} else if (poster == item) poster = null
+								}.focusProperties {
+									if (position == 0) left = menu
+								},
 						) { onSelect(item) }
+						if (position == expandAfter) {
+							Spacer(Modifier.width(12.dp))
+							RequestButton("View all", vertical.align(Alignment.CenterVertically), icon = R.drawable.wave_right, onClick = onExpand)
+						}
 					}
 				}
 			}

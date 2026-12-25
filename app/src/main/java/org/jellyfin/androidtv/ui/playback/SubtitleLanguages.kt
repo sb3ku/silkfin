@@ -34,6 +34,9 @@ import java.util.MissingResourceException
 
 internal data class SubtitleLanguage(val code: String, val name: String, val aliases: Set<String> = setOf(code))
 
+internal fun List<SubtitleLanguage>.savedLanguage(code: String?): SubtitleLanguage? =
+	code?.lowercase()?.let { key -> find { it.code == key } ?: find { key in it.aliases } }
+
 private val cultureCode = Regex("[a-z]{2,3}(-[a-z0-9]{2,4})?")
 
 internal fun subtitleLanguages(cultures: List<CultureDto>): List<SubtitleLanguage> {
@@ -90,7 +93,7 @@ internal fun SubtitleLanguagePicker(
 		return
 	}
 	val selected = remember(languages, current) {
-		languages.find { it.code == current } ?: languages.find { current?.lowercase() in it.aliases }
+		languages.savedLanguage(current)
 	}
 	val shortcuts = remember(languages, selected) {
 		listOfNotNull(selected, languages.find { it.code == "eng" }, languages.find { it.code == "pol" })

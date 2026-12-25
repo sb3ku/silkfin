@@ -7,6 +7,41 @@ import org.jellyfin.sdk.model.api.BaseItemKind
 import java.util.UUID
 
 class DiscoveryTests : FunSpec({
+	test("Discover moves directly between posters, skipping empty or loading rows in both directions") {
+		val sizes = listOf(10, 0, 0, 1, 21)
+		adjacentShelf(sizes, 0, 1) shouldBe 3
+		adjacentShelf(sizes, 3, -1) shouldBe 0
+		adjacentShelf(sizes, 3, 1) shouldBe 4
+		adjacentShelf(sizes, 0, -1) shouldBe null
+		adjacentShelf(sizes, 4, 1) shouldBe null
+	}
+
+	test("A shelf keeps its last poster beyond the initial viewport, falling back to the first after a shorter refresh") {
+		shelfPosterIndex(null, 10) shouldBe 0
+		shelfPosterIndex(14, 21) shouldBe 14
+		shelfPosterIndex(14, 1) shouldBe 0
+		shelfPosterIndex(0, 0) shouldBe null
+	}
+
+	test("Combined search waits for both sources and focuses a sole visible result only once") {
+		val focus = SearchResultFocus()
+		focus.take(1, null) shouldBe false
+		focus.take(1, 0) shouldBe true
+		focus.take(1, 0) shouldBe false
+		SearchResultFocus().take(null, 1) shouldBe false
+		SearchResultFocus().take(0, 1) shouldBe true
+		SearchResultFocus().take(0, 0) shouldBe false
+		SearchResultFocus().take(1, 1) shouldBe false
+		SearchResultFocus().take(0, 2) shouldBe false
+	}
+
+	test("Late combined results never take focus after the user moves away") {
+		val focus = SearchResultFocus()
+		focus.take(null, 1) shouldBe false
+		focus.cancel()
+		focus.take(0, 1) shouldBe false
+	}
+
 	test("Upcoming highlights exclude past, undated and duplicate titles and put today first") {
 		val today = java.time.LocalDate.of(2026, 12, 24)
 		val title = requireNotNull(requestShortcut("Title", "movie", 40))

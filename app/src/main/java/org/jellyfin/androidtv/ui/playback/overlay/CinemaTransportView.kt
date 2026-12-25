@@ -17,6 +17,13 @@ import org.jellyfin.androidtv.util.apiclient.StreamHelper
 import org.jellyfin.sdk.model.api.BaseItemDto
 import org.koin.java.KoinJavaComponent
 
+internal fun hiddenVerticalTarget(down: Boolean, buttons: List<TransportButton>): TransportButton = when {
+	!down -> TIMELINE
+	CC in buttons -> CC
+	AUDIO in buttons -> AUDIO
+	else -> TIMELINE
+}
+
 internal fun stepPreview(position: Long, duration: Long, direction: Int, repeat: Int): Long {
 	val multiplier = when {
 		repeat >= 30 -> 6
@@ -210,7 +217,10 @@ class CinemaTransportView @JvmOverloads constructor(
 		if (!ok && !arrow && pending != null) cancelPreview()
 		when {
 			ok -> choose(focus)
-			arrow && (!wasVisible && (code == KEYCODE_DPAD_UP || code == KEYCODE_DPAD_DOWN)) -> setButton(TIMELINE)
+			!wasVisible && (code == KEYCODE_DPAD_UP || code == KEYCODE_DPAD_DOWN) -> {
+				val target = hiddenVerticalTarget(code == KEYCODE_DPAD_DOWN, media?.buttons.orEmpty())
+				if (target == TIMELINE || !first) setButton(TIMELINE) else choose(target)
+			}
 			arrow -> move(code, event.repeatCount)
 			rewind -> controller.rewind()
 			forward -> controller.fastForward()

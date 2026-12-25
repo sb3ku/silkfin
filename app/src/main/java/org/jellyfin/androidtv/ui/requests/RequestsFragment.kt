@@ -24,6 +24,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -125,6 +129,19 @@ private fun RequestHeading(title: String) {
 	Spacer(Modifier.height(17.dp))
 }
 
+// A result may take focus only once per submitted query. Never move it under a remote press.
+internal class SearchResultFocus {
+	private var pending = true
+
+	fun cancel() { pending = false }
+
+	fun take(library: Int?, seerr: Int?): Boolean {
+		if (!pending || library == null || seerr == null) return false
+		pending = false
+		return library + seerr == 1
+	}
+}
+
 @Composable
 private fun RequestBrowser(
 	client: RequestsClient, start: FocusRequester, menu: FocusRequester, drawerOpen: Boolean,
@@ -164,10 +181,16 @@ private fun RequestBrowser(
 		if (!drawerOpen && !searching && selected == null) start.requestFocus()
 	}
 
+	val searchFocus = remember(query, revision) { SearchResultFocus() }
+	if (drawerOpen || searching || selected != null) SideEffect { searchFocus.cancel() }
 	if (view == RequestView.Search && !direct) {
 		Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
 			Text("Search", Modifier.weight(1f), color = CinemaText, fontSize = 34.sp, letterSpacing = (-1.6).sp, fontWeight = FontWeight.SemiBold)
-			RequestButton("Edit search", Modifier.focusRequester(start).focusProperties { left = menu }, icon = R.drawable.wave_search) {
+			RequestButton("Edit search", Modifier.focusRequester(start).focusProperties { left = menu }
+				.onPreviewKeyEvent {
+					if (it.type == KeyEventType.KeyDown) searchFocus.cancel()
+					false
+				}, icon = R.drawable.wave_search) {
 				searching = true
 			}
 			RequestButton("Refresh") { revision++ }
@@ -206,7 +229,7 @@ private fun RequestBrowser(
 					show(RequestView.Recent)
 				}, onActivity = { show(RequestView.Activity) }, onSelect = ::select)
 			} else {
-				RequestGrid(client, start, menu, query, origin, activity = view == RequestView.Activity,
+				RequestGrid(client, start, menu, query, origin, searchFocus, activity = view == RequestView.Activity,
 					category = activityFilter, onCategory = {
 						if (page > 1) start.requestFocus()
 						activityFilter = it
@@ -243,7 +266,7 @@ private fun RequestBrowser(
 @Composable
 private fun RequestGrid(
 	client: RequestsClient, tab: FocusRequester, menu: FocusRequester,
-	query: String?, origin: RequestPage, activity: Boolean,
+	query: String?, origin: RequestPage, searchFocus: SearchResultFocus, activity: Boolean,
 	category: ActivityFilter, onCategory: (ActivityFilter) -> Unit, onPage: (Int) -> Unit, onSelect: (RequestTitle) -> Unit,
 ) {
 	var local by remember { mutableStateOf<List<BaseItemDto>?>(null) }
@@ -340,7 +363,7 @@ private fun RequestGrid(
 		else -> "No requests yet. Search for a movie or TV show to get started."
 	}
 	if (query != null) {
-		CombinedSearchGrid(local, libraryError, visible, message, tab, menu, onSelect)
+		CombinedSearchGrid(local, libraryError, visible, message, tab, menu, searchFocus, listing != null, onSelect)
 	} else if (message != null) Text(message, Modifier.padding(top = 8.dp), color = CinemaMuted, fontSize = 15.sp)
 	else key(category) {
 		RequestPosterGrid(visible, if (activity) filterFocus else tab, menu, caption = { item ->
@@ -353,7 +376,8 @@ private fun RequestGrid(
 @Composable
 private fun CombinedSearchGrid(
 	local: List<BaseItemDto>?, libraryError: Boolean, seerr: List<RequestTitle>, seerrMessage: String?,
-	tab: FocusRequester, menu: FocusRequester, onSelect: (RequestTitle) -> Unit,
+	tab: FocusRequester, menu: FocusRequester, focus: SearchResultFocus, loaded: Boolean,
+	onSelect: (RequestTitle) -> Unit,
 ) {
 	val groups = remember(local) { cinemaGroups(local.orEmpty()).toList() }
 	val open = rememberLibraryOpener()
@@ -364,6 +388,13 @@ private fun CombinedSearchGrid(
 		groups.isEmpty() -> "No matching movies or TV shows."
 		else -> null
 	}
+	val soleResult = remember { FocusRequester() }
+	// Lazy grid items attach during layout. Only move focus when the single visible tile is ready.
+	val target = if (loaded && local != null && groups.size + availableElsewhere.size == 1) {
+		Modifier.focusRequester(soleResult).onGloballyPositioned {
+			if (focus.take(groups.size, availableElsewhere.size)) soleResult.requestFocus()
+		}
+	} else Modifier
 	// A partial show belongs in both sections. Play the library copy above
 	// or open its current season choices in the Seerr section.
 	LazyVerticalGrid(
@@ -376,7 +407,7 @@ private fun CombinedSearchGrid(
 			SearchSection("Your library", libraryMessage)
 		}
 		itemsIndexed(groups, key = { _, versions -> versions.first().id }) { index, versions ->
-			LibraryTile(versions, Modifier.focusProperties {
+			LibraryTile(versions, target.focusProperties {
 				if (index % 5 == 0) left = menu
 				if (index < 5) up = tab
 			}) { open(versions) }
@@ -385,7 +416,7 @@ private fun CombinedSearchGrid(
 			SearchSection("Seerr", seerrMessage ?: "All matches are in your library.".takeIf { availableElsewhere.isEmpty() })
 		}
 		itemsIndexed(availableElsewhere, key = { _, item -> "${item.type}-${item.tmdbId}" }) { index, item ->
-			RequestTile(item, Modifier.focusProperties {
+			RequestTile(item, target.focusProperties {
 				if (index % 5 == 0) left = menu
 				if (groups.isEmpty() && index < 5) up = tab
 			}) { onSelect(item) }

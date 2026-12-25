@@ -41,8 +41,9 @@ internal data class PlaybackMenu(
 	val choices: List<PlaybackChoice>,
 	val subtitle: String? = null,
 	val refresh: (() -> List<PlaybackChoice>)? = null,
+	val preferredFocus: Int? = null,
 ) {
-	val initialFocus get() = choices.indexOfFirst { it.selected }.coerceAtLeast(0)
+	val initialFocus get() = preferredFocus?.takeIf { it in choices.indices } ?: choices.indexOfFirst { it.selected }.coerceAtLeast(0)
 }
 
 internal abstract class PlaybackMenuAction(
@@ -72,7 +73,12 @@ internal abstract class PlaybackMenuAction(
 		val overlay = videoPlayerAdapter.leanbackOverlayFragment
 		overlay.setFading(false)
 		val video = playbackController.fragment?.view?.findViewById<PlayerView>(R.id.exoPlayerView)
-		popup = PlaybackPicker(context, menu, video?.videoSurfaceView as? SurfaceView).apply {
+		val peer = when (this) {
+			is ClosedCaptionsAction -> audioMenu(playbackController)
+			is SelectAudioAction -> captionMenu(playbackController, context)
+			else -> null
+		}?.takeIf { it.choices.isNotEmpty() }
+		popup = PlaybackPicker(context, menu, video?.videoSurfaceView as? SurfaceView, peer).apply {
 			setOnDismissListener {
 				if (popup === this) {
 					popup = null
@@ -89,12 +95,14 @@ internal abstract class PlaybackMenuAction(
 }
 
 /** Keep the player under the menu. A single dialog owns focus and Back for its subpages. */
-private class PlaybackPicker(context: Context, root: PlaybackMenu, video: SurfaceView?) : Dialog(context) {
+private class PlaybackPicker(context: Context, private val root: PlaybackMenu, video: SurfaceView?, peer: PlaybackMenu?) : Dialog(context) {
 	private val ivory = 0xfff9f8f3.toInt()
 	private val muted = 0xffc7c7cf.toInt()
 	private val charcoal = 0xff222220.toInt()
 	private val padding = 12.dp(context)
 	private val reduceMotion = SilkfinPrefs.reduceMotion(context)
+	private val tabs = if (peer == null) emptyList() else if (root.title == "Audio") listOf(peer, root) else listOf(root, peer)
+	private var page = root
 	private val history = ArrayDeque<Pair<PlaybackMenu, Int>>()
 	private val panel = LinearLayout(context).apply {
 		orientation = LinearLayout.VERTICAL
@@ -114,6 +122,11 @@ private class PlaybackPicker(context: Context, root: PlaybackMenu, video: Surfac
 		panel.setPadding(padding)
 		setCanceledOnTouchOutside(true)
 		setOnKeyListener { _, key, event ->
+			if (tabs.isNotEmpty() && history.isEmpty() && (key == KeyEvent.KEYCODE_DPAD_LEFT || key == KeyEvent.KEYCODE_DPAD_RIGHT)) {
+				val next = if (key == KeyEvent.KEYCODE_DPAD_LEFT) tabs.first() else tabs.last()
+				if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 && page !== next) render(next)
+				return@setOnKeyListener true
+			}
 			if (key != KeyEvent.KEYCODE_BACK || history.isEmpty()) return@setOnKeyListener false
 			if (event.action == KeyEvent.ACTION_UP) {
 				val (parent, index) = history.removeLast()
@@ -139,6 +152,7 @@ private class PlaybackPicker(context: Context, root: PlaybackMenu, video: Surfac
 	}
 
 	private fun render(menu: PlaybackMenu, focused: Int = menu.initialFocus, animate: Boolean = true) {
+		page = menu
 		panel.removeAllViews()
 		setTitle(menu.title)
 		val glyph = when (menu.title) {
@@ -151,14 +165,34 @@ private class PlaybackPicker(context: Context, root: PlaybackMenu, video: Surfac
 		panel.addView(LinearLayout(context).apply {
 			gravity = Gravity.CENTER_VERTICAL
 			setPadding(padding, padding, padding, padding)
-			addView(ImageView(context).apply {
-				setImageResource(glyph)
-				setColorFilter(ivory)
-			}, 21.dp(context), 21.dp(context))
-			addView(label(menu.title, 20f).apply {
-				letterSpacing = -.025f
-				setPadding(10.dp(context), 0, 0, 0)
-			})
+			if (tabs.isNotEmpty() && history.isEmpty()) {
+				for (tab in tabs) {
+					val active = tab === menu
+					addView(label(tab.title, 16f, if (active) ivory else muted).apply {
+						val icon = if (tab === tabs.first()) R.drawable.wave_cc else R.drawable.wave_audio
+						val drawable = androidx.core.content.ContextCompat.getDrawable(context, icon)?.mutate()
+						drawable?.setBounds(0, 0, 18.dp(context), 18.dp(context))
+						drawable?.setTint(if (active) ivory else muted)
+						setCompoundDrawables(drawable, null, null, null)
+						compoundDrawablePadding = 7.dp(context)
+						gravity = Gravity.CENTER
+						setPadding(padding, 8.dp(context), padding, 8.dp(context))
+						if (active) background = surface(0x24ffffff, 12)
+						isSelected = active
+						setOnClickListener { if (!active) render(tab) }
+						isFocusable = false
+					}, LinearLayout.LayoutParams(0, WRAP_CONTENT, if (tab === tabs.first()) 1.24f else 1f))
+				}
+			} else {
+				addView(ImageView(context).apply {
+					setImageResource(glyph)
+					setColorFilter(ivory)
+				}, 21.dp(context), 21.dp(context))
+				addView(label(menu.title, 20f).apply {
+					letterSpacing = -.025f
+					setPadding(10.dp(context), 0, 0, 0)
+				})
+			}
 		})
 		menu.subtitle?.let {
 			panel.addView(label(it, 13f, muted, false).apply { setPadding(padding, 0, padding, padding) })

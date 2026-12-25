@@ -1,4 +1,4 @@
-// Modified for Reelshade on 2026-12-24. See CHANGES.md.
+// Modified for Silkfin on 2026-12-25. See CHANGES.md.
 package org.jellyfin.androidtv.ui.home
 
 import android.os.Bundle
@@ -73,6 +73,7 @@ import org.jellyfin.androidtv.ui.requests.RequestAccess
 import kotlin.math.roundToInt
 import org.jellyfin.androidtv.ui.shared.toolbar.libraryTitle
 import org.jellyfin.androidtv.util.KeyProcessor
+import org.jellyfin.androidtv.util.PlaybackHelper
 import org.jellyfin.playback.core.PlaybackManager
 import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.sockets.subscribe
@@ -98,6 +99,7 @@ class HomeRowsFragment : RowsSupportFragment(), AudioEventListener, View.OnKeyLi
 	private val navigationRepository by inject<NavigationRepository>()
 	private val itemLauncher by inject<ItemLauncher>()
 	private val keyProcessor by inject<KeyProcessor>()
+	private val player by inject<PlaybackHelper>()
 
 	private val images by inject<ImageLoader>()
 	private var prefetch: Job? = null
@@ -228,7 +230,10 @@ class HomeRowsFragment : RowsSupportFragment(), AudioEventListener, View.OnKeyLi
 					nowPlaying.addToRowsAdapter(requireContext(), cardPresenter, adapter as MutableObjectAdapter<Row>)
 				}
 				for (row in rows) {
-					if (row is HomeFragmentBrowseRowDefRow) row.onContinueHold = { continuing = it.baseItem }
+					if (row is HomeFragmentBrowseRowDefRow) row.onContinueHold = { card ->
+						card.baseItem?.let { rememberCard(it, currentRow) }
+						continuing = card.baseItem
+					}
 					row.addToRowsAdapter(requireContext(), cardPresenter, adapter as MutableObjectAdapter<Row>)
 				}
 
@@ -369,6 +374,12 @@ class HomeRowsFragment : RowsSupportFragment(), AudioEventListener, View.OnKeyLi
 		resume.dismiss(item, hide)
 	}
 
+	private fun rememberCard(media: BaseItemDto, row: ListRow?) {
+		(parentFragment as? HomeFragment)?.returnCard = HomeFragment.ReturnCard(
+			SilkfinPrefs.current(), row?.headerItem?.name, media.id, column,
+		)
+	}
+
 	private fun restoreCard() {
 		val parent = parentFragment as? HomeFragment ?: return
 		val target = parent.returnCard ?: return
@@ -448,9 +459,11 @@ class HomeRowsFragment : RowsSupportFragment(), AudioEventListener, View.OnKeyLi
 			if (item !is BaseRowItem) return
 			if (row !is ListRow) return
 			item.baseItem?.let { media ->
-				(parentFragment as? HomeFragment)?.returnCard = HomeFragment.ReturnCard(
-					SilkfinPrefs.current(), row.headerItem?.name, media.id, column,
-				)
+				rememberCard(media, row)
+				if (row.adapter is HomeResumeAdapter && item !is CinemaVersions && media.canResumeDirectly()) {
+					player.retrieveAndPlay(media.id, false, requireContext())
+					return
+				}
 				if (item !is CinemaVersions && media.type in setOf(BaseItemKind.MOVIE, BaseItemKind.SERIES, BaseItemKind.EPISODE))
 					itemViewHolder?.view?.let { CinemaTransition.capture(it, media.id) }
 			}

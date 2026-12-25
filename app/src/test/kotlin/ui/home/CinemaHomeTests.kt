@@ -7,6 +7,7 @@ import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.LocationType
 import org.jellyfin.sdk.model.api.PlayAccess
+import org.jellyfin.sdk.model.api.UserItemDataDto
 import java.time.LocalDate
 import java.util.UUID
 
@@ -16,6 +17,25 @@ class CinemaHomeTests : FunSpec({
 		id = UUID.randomUUID(), name = name, type = BaseItemKind.MOVIE,
 		runTimeTicks = minutes?.times(600_000_000L),
 	)
+
+	test("Continue Watching resumes one playable movie or episode and leaves ambiguous editions to the picker") {
+		val film = movie("Film", 100)
+		val progress = UserItemDataDto(
+			playbackPositionTicks = 120_000_000L, playCount = 1, isFavorite = false, played = false,
+			key = film.id.toString(), itemId = film.id,
+		)
+		val started = film.copy(userData = progress)
+		started.canResumeDirectly() shouldBe true
+		started.copy(type = BaseItemKind.EPISODE).canResumeDirectly() shouldBe true
+		started.copy(mediaSourceCount = 2).canResumeDirectly() shouldBe false
+		started.copy(type = BaseItemKind.SERIES).canResumeDirectly() shouldBe false
+		started.copy(playAccess = PlayAccess.NONE).canResumeDirectly() shouldBe false
+		started.copy(isPlaceHolder = true).canResumeDirectly() shouldBe false
+		started.copy(locationType = LocationType.OFFLINE).canResumeDirectly() shouldBe false
+		started.copy(locationType = LocationType.VIRTUAL).canResumeDirectly() shouldBe false
+		started.copy(userData = progress.copy(playbackPositionTicks = 0L)).canResumeDirectly() shouldBe false
+		film.canResumeDirectly() shouldBe false
+	}
 
 	test("Short films and weekend features respect runtime boundaries and exclude unavailable or unfinished films") {
 		val short = listOf(movie("Short", 76), movie("At limit", 90))

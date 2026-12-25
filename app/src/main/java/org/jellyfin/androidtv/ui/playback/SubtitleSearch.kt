@@ -1,10 +1,12 @@
 package org.jellyfin.androidtv.ui.playback
 
+import android.content.Context
 import android.view.ViewGroup
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -12,6 +14,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
@@ -45,6 +50,15 @@ import org.koin.compose.koinInject
 import java.util.UUID
 
 private const val LANGUAGE = "lastSubtitleSearch"
+private const val LANGUAGE_NAME = "lastSubtitleName"
+
+internal fun lastSubtitleLanguage(context: Context): SubtitleLanguage? {
+	val profile = SilkfinPrefs.store(context)
+	val code = profile.getString(LANGUAGE, null) ?: return null
+	val name = profile.getString(LANGUAGE_NAME, null)
+	return if (name.isNullOrBlank()) subtitleLanguages().savedLanguage(code)
+	else SubtitleLanguage(code, name)
+}
 
 internal fun sameSubtitleSource(id: UUID, source: String?) =
 	source.equals(id.toString(), true) || source.equals(id.toString().replace("-", ""), true)
@@ -65,13 +79,14 @@ internal fun PlaybackController.canSearchSubtitles(): Boolean {
 }
 
 // Use the fragment view's lifetime. Never let a queued episode or profile switch inherit a search.
-internal fun PlaybackController.showSubtitleSearch() {
+internal fun PlaybackController.showSubtitleSearch(quickCode: String? = null) {
 	if (!canSearchSubtitles()) return
 	val owner = fragment ?: return
 	val container = owner.view as? ViewGroup ?: return
 	val item = currentlyPlayingItem ?: return
-	val stream = currentStreamInfo ?: return
+	var stream = currentStreamInfo ?: return
 	val profile = SilkfinPrefs.current() ?: return
+	val revision = trackRevision
 	val lifecycle = owner.viewLifecycleOwner.lifecycle
 	if (container.findViewWithTag<ComposeView>("silkfin.subtitles") != null) return
 	val overlay = ComposeView(container.context).apply {
@@ -79,12 +94,13 @@ internal fun PlaybackController.showSubtitleSearch() {
 		setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
 	}
 	fun current() = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
-		fragment === owner && currentStreamInfo === stream && currentlyPlayingItem?.id == item.id &&
+		trackRevision == revision && fragment === owner && isCaptionStream(stream) && currentlyPlayingItem?.id == item.id &&
 		SilkfinPrefs.current() == profile && canSearchSubtitles()
 	lateinit var observer: LifecycleEventObserver
 	fun close() {
 		if (overlay.parent !== container) return
 		lifecycle.removeObserver(observer)
+		cancelDownloadedCaption()
 		overlay.disposeComposition()
 		container.removeView(overlay)
 	}
@@ -99,13 +115,16 @@ internal fun PlaybackController.showSubtitleSearch() {
 				while (current()) delay(500)
 				close()
 			}
-			SubtitleSearch(item.id, stream.mediaSourceId, title, ::current, ::close) { index ->
-				if (current()) {
-					val started = index != null && activateDownloadedCaption(index)
-					Toast.makeText(container.context, if (started) "Subtitle saved. Applying track…"
-						else "Subtitle saved. Reopen this video to select it.", Toast.LENGTH_SHORT).show()
+			SubtitleSearch(item.id, stream.mediaSourceId, title, stream.mediaSource?.mediaStreams.orEmpty().externalSubtitles(), quickCode, subtitleReceipts, ::current, ::close) { track, done ->
+				if (current()) activateDownloadedCaption(track) { applied ->
+					if (overlay.parent === container && current()) {
+						currentStreamInfo?.let { stream = it }
+						if (applied) {
+							Toast.makeText(container.context, "Subtitles on", Toast.LENGTH_SHORT).show()
+							close()
+						} else done()
+					}
 				}
-				close()
 			}
 		}
 	}
@@ -135,45 +154,77 @@ internal fun subtitleError(status: Int?, saving: Boolean) = when (status) {
 }
 
 internal sealed interface SubtitleSave {
-	data class Saved(val index: Int?) : SubtitleSave
+	data class Saved(val track: MediaStream) : SubtitleSave
+	data class Unconfirmed(val before: List<MediaStream>, val matches: List<MediaStream> = emptyList()) : SubtitleSave
 	data class Failed(val message: String) : SubtitleSave
 }
 
+// Retain the pre-save snapshot through Back, timeouts and retries within this playback session.
+internal class SubtitleReceipts {
+	val submitted = mutableMapOf<Pair<UUID, String>, List<MediaStream>>()
+}
+
+internal fun OnlineSubtitle.canFocusDownload(hasSaved: Boolean) = perfect && !hasSaved
+
 internal suspend fun OnlineSubtitleService.saveSubtitle(
-	item: UUID, sourceId: String, track: OnlineSubtitle, choice: SubtitleLanguage, current: () -> Boolean,
+	item: UUID, sourceId: String, track: OnlineSubtitle, choice: SubtitleLanguage,
+	displayed: List<MediaStream> = emptyList(), receipts: SubtitleReceipts = SubtitleReceipts(), current: () -> Boolean,
 ): SubtitleSave {
 	val notStarted = SubtitleSave.Failed("Couldn’t verify existing tracks. No download started.")
 	if (!current() || !sameSubtitleSource(item, sourceId) || track.language !in choice.aliases) return notStarted
+	val key = item to track.id
+	receipts.submitted[key]?.let { return checkSubtitle(item, sourceId, it, choice, current) }
 	val before = try {
 		withTimeoutOrNull(10_000) { tracks(item, sourceId) } ?: return notStarted
 	} catch (cancelled: CancellationException) { throw cancelled }
 	catch (_: Exception) { return notStarted }
 	if (!current()) return notStarted
-	// A repeated OK or a slow library refresh must never issue a second POST.
+	// A late save can appear after the search panel closed. Offer it before writing again.
+	val saved = before.filter { it.language?.lowercase() in choice.aliases }
+	if (saved.size > displayed.count { it.language?.lowercase() in choice.aliases })
+		return SubtitleSave.Unconfirmed(displayed, saved)
+	receipts.submitted[key] = before
 	try {
 		if (withTimeoutOrNull(35_000) { download(item, track); true } != true)
-			return SubtitleSave.Failed(subtitleError(null, true))
+			return SubtitleSave.Unconfirmed(before)
 	} catch (cancelled: CancellationException) { throw cancelled }
-	catch (failure: Exception) { return SubtitleSave.Failed(subtitleError((failure as? InvalidStatusException)?.status, true)) }
-	val index = withTimeoutOrNull(12_000) {
+	catch (failure: Exception) {
+		val status = (failure as? InvalidStatusException)?.status
+		return if (status == null || status >= 500) SubtitleSave.Unconfirmed(before)
+			else {
+			receipts.submitted.remove(key)
+			SubtitleSave.Failed(subtitleError(status, true))
+		}
+	}
+	return checkSubtitle(item, sourceId, before, choice, current)
+}
+
+// Jellyfin can acknowledge a failed disk write. A subsequent read is the only evidence of a saved track.
+internal suspend fun OnlineSubtitleService.checkSubtitle(
+	item: UUID, sourceId: String, before: List<MediaStream>, choice: SubtitleLanguage, current: () -> Boolean,
+): SubtitleSave {
+	var matches = emptyList<MediaStream>()
+	val addedTrack = withTimeoutOrNull(12_000) {
 		for (wait in listOf(250L, 500L, 1000L, 1800L, 3000L, 4000L)) {
 			delay(wait)
 			if (!current()) break
 			val updated = try { tracks(item, sourceId) }
 			catch (cancelled: CancellationException) { throw cancelled }
 			catch (_: Exception) { continue }
+			matches = updated.filter { it.isExternal && it.language?.lowercase() in choice.aliases }
 			val added = downloadedIndex(before, updated, choice)
-			if (added != null) return@withTimeoutOrNull added
+			if (added != null) return@withTimeoutOrNull matches.singleOrNull { it.index == added }
 		}
 		null
 	}
-	return SubtitleSave.Saved(index)
+	return if (addedTrack != null) SubtitleSave.Saved(addedTrack) else SubtitleSave.Unconfirmed(before, matches)
 }
 
 @Composable
 private fun SubtitleSearch(
-	item: UUID, sourceId: String, title: String, current: () -> Boolean,
-	close: () -> Unit, saved: (Int?) -> Unit,
+	item: UUID, sourceId: String, title: String, available: List<MediaStream>, quickCode: String?,
+	receipts: SubtitleReceipts, current: () -> Boolean,
+	close: () -> Unit, applyTrack: (MediaStream, () -> Unit) -> Unit,
 ) {
 	val api = koinInject<ApiClient>()
 	val service = remember(api) { OnlineSubtitleService(api) }
@@ -182,13 +233,25 @@ private fun SubtitleSearch(
 	val scope = rememberCoroutineScope()
 	val languages by produceState<List<SubtitleLanguage>?>(null, api) { value = api.subtitleLanguages() }
 	var selected by remember { mutableStateOf<SubtitleLanguage?>(null) }
-	var review by remember { mutableStateOf<OnlineSubtitle?>(null) }
+	var jumpTo by remember { mutableStateOf(quickCode) }
+	LaunchedEffect(languages, jumpTo) {
+		val ready = languages ?: return@LaunchedEffect
+		if (jumpTo != null) {
+			selected = ready.savedLanguage(jumpTo)
+			jumpTo = null
+		}
+	}
 	var results by remember { mutableStateOf<List<OnlineSubtitle>?>(null) }
 	var error by remember { mutableStateOf<String?>(null) }
 	var attempt by remember { mutableIntStateOf(0) }
 	var saving by remember { mutableStateOf(false) }
+	var uncertain by remember { mutableStateOf<SubtitleSave.Unconfirmed?>(null) }
+	var applying by remember { mutableStateOf(false) }
+	var retryTrack by remember { mutableStateOf<MediaStream?>(null) }
 	val language = selected
-	val candidate = review
+	val firstResult = remember(language, attempt) { FocusRequester() }
+	val safe = remember { FocusRequester() }
+	var moveToResult by remember(language, attempt) { mutableStateOf(true) }
 	// An empty list has no layout yet. Waiting for scrollToItem here would block the first request.
 	val list = key(language, attempt) { rememberLazyListState() }
 	LaunchedEffect(language, attempt) {
@@ -203,60 +266,101 @@ private fun SubtitleSearch(
 	}
 	fun back() {
 		when {
-			saving -> return
-			candidate != null -> review = null
+			saving || applying || retryTrack != null || uncertain != null -> close()
+			quickCode != null && language != null -> close()
 			language != null -> { selected = null; results = null; error = null }
 			else -> close()
 		}
 	}
-	fun download(track: OnlineSubtitle, choice: SubtitleLanguage) {
-		if (saving || !current() || review !== track) return
-		saving = true
-		scope.launch {
-			when (val outcome = service.saveSubtitle(item, sourceId, track, choice, current)) {
-				is SubtitleSave.Saved -> saved(outcome.index)
-				is SubtitleSave.Failed -> {
-					saving = false
-					review = null
-					error = outcome.message
-				}
-			}
+	fun apply(track: MediaStream) {
+		if (applying || !current()) return
+		applying = true
+		uncertain = null
+		retryTrack = track
+		applyTrack(track) { applying = false }
+	}
+	fun finish(result: SubtitleSave) {
+		if (!current()) return
+		saving = false
+		when (result) {
+			is SubtitleSave.Saved -> apply(result.track)
+			is SubtitleSave.Unconfirmed -> uncertain = result
+			is SubtitleSave.Failed -> error = result.message
 		}
 	}
+	fun download(track: OnlineSubtitle, choice: SubtitleLanguage) {
+		if (saving || applying || uncertain != null || retryTrack != null || !current() || selected != choice || results?.any { it === track } != true) return
+		saving = true
+		scope.launch { finish(service.saveSubtitle(item, sourceId, track, choice, available, receipts, current)) }
+	}
+	val check = uncertain
+	val retry = retryTrack
 	DialogBase(true, ::back) {
-		Column(Modifier.width(598.dp).silkPanel().padding(24.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
+		Column(Modifier.width(630.dp).silkPanel().padding(24.dp).onPreviewKeyEvent {
+			if (it.nativeKeyEvent.action == android.view.KeyEvent.ACTION_DOWN && results == null && language != null)
+				moveToResult = false
+			false
+		}, verticalArrangement = Arrangement.spacedBy(13.dp)) {
 			Text(title.uppercase(), color = CinemaMuted, fontWeight = FontWeight.Medium, fontSize = 11.sp,
 				letterSpacing = 1.4.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
 			Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
 				Text(when {
 					language == null -> "Search online"
-					saving -> "Saving subtitle…"
-					candidate != null -> "Download subtitle?"
+					applying -> "Applying subtitle…"
+					retry != null -> "Couldn’t switch tracks"
+					saving -> if (check == null) "Saving subtitle…" else "Checking subtitle…"
+					check != null -> "Couldn’t verify this subtitle"
 					else -> language.name + " subtitles"
 				}, Modifier.weight(1f), color = CinemaIvory, fontWeight = FontWeight.SemiBold,
 					fontSize = 23.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-				if (language != null && candidate == null) RequestButton("Language", onClick = ::back)
+				if (language != null && !saving && retry == null && check == null) {
+					RequestButton("Language", Modifier.focusRequester(safe)) { selected = null; results = null; error = null }
+					LaunchedEffect(language, attempt) { safe.requestFocus() }
+				}
 			}
 			when {
+				applying -> Text("Waiting for the player to select the track.", color = CinemaMuted)
 				saving -> Text("Waiting for Jellyfin to update this video’s tracks.", color = CinemaMuted)
-				language == null -> {
-					val catalog = languages
-					if (catalog == null) Text("Loading languages…", color = CinemaMuted)
-					else Box(Modifier.fillMaxWidth().height(300.dp)) {
-						SubtitleLanguagePicker(catalog, profile.getString(LANGUAGE, null)) {
-							profile.edit().putString(LANGUAGE, it.code).apply()
-							selected = it
+				retry != null -> {
+					Text("This track is available in Jellyfin. Retry without downloading again.", color = CinemaMuted)
+					Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+						RequestButton("Retry applying", Modifier.focusRequester(safe)) { apply(retry) }
+						LaunchedEffect(retry) { safe.requestFocus() }
+						RequestButton("Close", onClick = close)
+					}
+				}
+				check != null && language != null -> {
+					Text("Check again without another download, or check Jellyfin’s subtitle storage settings.",
+						color = CinemaMuted, fontSize = 14.sp)
+					Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+						LaunchedEffect(check) { safe.requestFocus() }
+						RequestButton("Check again", Modifier.focusRequester(safe)) {
+							if (!saving && current()) {
+								saving = true
+								scope.launch { finish(service.checkSubtitle(item, sourceId, check.before, language, current)) }
+							}
+						}
+						RequestButton("Close", onClick = close)
+					}
+					if (check.matches.size > 1 && check.matches.any { it.path.isNullOrBlank() }) {
+						Text("Several tracks match. Reopen this video and choose one in Subtitles.", color = CinemaMuted, fontSize = 14.sp)
+					} else if (check.matches.isNotEmpty()) {
+						Text("Available tracks", color = CinemaMuted, fontSize = 13.sp)
+						LazyColumn(Modifier.heightIn(max = 170.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+							items(check.matches.trackChoices(-1) { id -> check.matches.singleOrNull { it.index == id }?.let(::apply) }) { entry ->
+								RequestButton(listOfNotNull(entry.title, entry.detail).joinToString("  ·  "), onClick = entry.select)
+							}
 						}
 					}
 				}
-				candidate != null -> {
-					Text(candidate.name, color = CinemaIvory, fontSize = 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-					Text(language.name + "   ·   " + subtitleDetails(candidate), color = CinemaMuted, fontSize = 13.sp)
-					Text("Jellyfin will save this track for everyone with access to this video. Silkfin will try to switch to it now.",
-						color = CinemaMuted, fontSize = 14.sp)
-					Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-						RequestButton("Cancel", onClick = ::back)
-						RequestButton("Download & use") { guard { download(candidate, language) } }
+				language == null -> {
+					val catalog = languages
+					if (catalog == null || jumpTo != null) Text("Loading languages…", color = CinemaMuted)
+					else Box(Modifier.fillMaxWidth().height(300.dp)) {
+						SubtitleLanguagePicker(catalog, profile.getString(LANGUAGE, null)) {
+							profile.edit().putString(LANGUAGE, it.code).putString(LANGUAGE_NAME, it.name).apply()
+							selected = it
+						}
 					}
 				}
 				error != null || results?.isEmpty() == true -> {
@@ -269,11 +373,31 @@ private fun SubtitleSearch(
 				}
 				results == null -> Text("Searching your server’s subtitle providers…", color = CinemaMuted, fontSize = 14.sp)
 				else -> {
-					Text("Exact file matches appear first. Choose a release to review.", color = CinemaMuted, fontSize = 13.sp)
+					val local = available.filter { it.language?.lowercase() in language.aliases }
+					val usable = if (local.size > 1 && local.any { it.path.isNullOrBlank() }) {
+						Text("Choose between saved tracks in Subtitles.", color = CinemaMuted, fontSize = 13.sp)
+						emptyList()
+					} else local
+					Text("Downloads are saved for everyone who can watch this video.", color = CinemaMuted, fontSize = 13.sp)
 					LazyColumn(Modifier.fillMaxWidth().heightIn(max = 265.dp), state = list,
 						verticalArrangement = Arrangement.spacedBy(7.dp)) {
-						items(results.orEmpty(), key = { it.id }) { result ->
-							SubtitleResult(result) { review = result }
+						itemsIndexed(usable.trackChoices(-1) { id -> local.singleOrNull { it.index == id }?.let(::apply) }) { i, entry ->
+							RequestButton("Use saved ${entry.title}" + (entry.detail?.let { "  ·  $it" } ?: ""),
+								if (i == 0) Modifier.focusRequester(firstResult) else Modifier, onClick = entry.select)
+							if (i == 0 && moveToResult) LaunchedEffect(firstResult) {
+								firstResult.requestFocus()
+								moveToResult = false
+							}
+						}
+						itemsIndexed(results.orEmpty(), key = { _, row -> row.id }) { index, result ->
+							val first = index == 0 && result.canFocusDownload(local.isNotEmpty())
+							SubtitleResult(result, if (first) Modifier.focusRequester(firstResult) else Modifier) {
+								guard { download(result, language) }
+							}
+							if (first && moveToResult) LaunchedEffect(firstResult) {
+								firstResult.requestFocus()
+								moveToResult = false
+							}
 						}
 					}
 				}
@@ -290,9 +414,9 @@ internal fun subtitleDetails(track: OnlineSubtitle) = listOfNotNull(
 ).joinToString("   ·   ")
 
 @Composable
-private fun SubtitleResult(track: OnlineSubtitle, onSelect: () -> Unit) {
+private fun SubtitleResult(track: OnlineSubtitle, modifier: Modifier, onSelect: () -> Unit) {
 	var focused by remember { mutableStateOf(false) }
-	ButtonBase(modifier = Modifier.fillMaxWidth().onFocusChanged { focused = it.hasFocus },
+	ButtonBase(modifier = modifier.fillMaxWidth().onFocusChanged { focused = it.hasFocus }.freshOk(onClick = onSelect),
 		shape = RoundedCornerShape(12.dp), onClick = onSelect,
 		colors = ButtonDefaults.colors(containerColor = Color(0x18FFFFFF))) {
 		Row(Modifier.padding(horizontal = 15.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically,
@@ -304,6 +428,7 @@ private fun SubtitleResult(track: OnlineSubtitle, onSelect: () -> Unit) {
 			}
 			if (track.perfect) Text("File match", Modifier.background(Color(0xFF305347), RoundedCornerShape(8.dp))
 				.padding(horizontal = 9.dp, vertical = 5.dp), color = CinemaIvory, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+			Text("Download & use", color = if (focused) Color(0xFF202022) else CinemaIvory, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
 		}
 	}
 }

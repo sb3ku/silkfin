@@ -77,13 +77,13 @@ internal fun rankOnlineSubtitles(
 		}.toList()
 }
 
-internal fun externalSubtitleTracks(item: BaseItemDto, itemId: UUID, sourceId: String?): List<MediaStream> {
-	if (item.id != itemId || sourceId.isNullOrBlank()) return emptyList()
-	if (!sameSubtitleSource(itemId, sourceId)) return emptyList()
-	val source = item.mediaSources?.singleOrNull { sameSubtitleSource(itemId, it.id) } ?: return emptyList()
-	return source.mediaStreams.orEmpty().filter {
-		it.type == MediaStreamType.SUBTITLE && it.isExternal && it.index >= 0
-	}
+internal fun verifiedStreams(item: BaseItemDto, itemId: UUID, sourceId: String?): List<MediaStream> {
+	if (item.id != itemId || !sameSubtitleSource(itemId, sourceId)) return emptyList()
+	return item.mediaSources?.singleOrNull { sameSubtitleSource(itemId, it.id) }?.mediaStreams.orEmpty()
+}
+
+internal fun List<MediaStream>.externalSubtitles() = filter {
+	it.type == MediaStreamType.SUBTITLE && it.isExternal && it.index >= 0
 }
 
 internal class OnlineSubtitleService(private val api: ApiClient) {
@@ -100,11 +100,12 @@ internal class OnlineSubtitleService(private val api: ApiClient) {
 		api.subtitleApi.downloadRemoteSubtitles(itemId, result.id)
 	}
 
-	suspend fun tracks(itemId: UUID, sourceId: String?): List<MediaStream> = withContext(Dispatchers.IO) {
-		val item = api.userLibraryApi.getItem(itemId).content
+	suspend fun tracks(itemId: UUID, sourceId: String?): List<MediaStream> =
+		refreshedStreams(itemId, sourceId).externalSubtitles()
+
+	suspend fun refreshedStreams(item: UUID, sourceId: String?): List<MediaStream> = withContext(Dispatchers.IO) {
+		val video = api.userLibraryApi.getItem(item).content
 		// An unavailable file isn't a verified empty track list. Never save against an unknown edition.
-		require(item.id == itemId && sameSubtitleSource(itemId, sourceId) &&
-			item.mediaSources?.singleOrNull { sameSubtitleSource(itemId, it.id) }?.mediaStreams?.isNotEmpty() == true)
-		externalSubtitleTracks(item, itemId, sourceId)
+		verifiedStreams(video, item, sourceId).also { require(it.isNotEmpty()) }
 	}
 }

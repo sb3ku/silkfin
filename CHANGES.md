@@ -1,3 +1,14 @@
+# Silkfin 2.3.0
+
+25 December 2026
+
+- Press **OK** in Continue Watching to resume a movie or episode with one playable version. Hold **OK** for **Details** and other actions.
+- With player controls hidden, press **Down** for **Subtitles** or **Up** for the timeline. Use **Left** and **Right** to switch between subtitles and audio.
+- Repeat your last language search with a shortcut such as **Find English**. Press **OK** on **Download & use** to save a track for everyone who can watch the video. Silkfin verifies the saved track and player selection. **Check again** and **Retry applying** work without another download.
+- Discover remembers your poster in each row, puts **View all** beside the posters and highlights a single search result. **Request** can start a movie download immediately with the displayed quality. Series still require confirmation. TV PIN checks still apply.
+
+For read-only media, turn off **Save subtitles into media folders** in Jellyfin and make sure its metadata directory is writable. The optional Seerr companion stays at 2.1.0.
+
 # Silkfin 2.2.0
 
 - Added **Subtitles → Search online** to movie and episode playback. Choose a language and compare exact file matches, frame rates, SDH, forced and translation labels.

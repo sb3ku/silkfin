@@ -1,11 +1,13 @@
-// Modified for Reelshade on 2026-12-24. See CHANGES.md.
+// Modified for Silkfin on 2026-12-25. See CHANGES.md.
 package org.jellyfin.androidtv.ui.playback
 
 import androidx.annotation.OptIn
 import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.C
 import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.hls.HlsManifest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
@@ -20,6 +22,7 @@ import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.extensions.liveTvApi
 import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.MediaSegmentDto
+import org.jellyfin.sdk.model.api.MediaStream
 import org.jellyfin.sdk.model.api.MediaStreamType
 import org.jellyfin.sdk.model.api.SubtitleDeliveryMethod
 import org.jellyfin.sdk.model.extensions.ticks
@@ -56,9 +59,53 @@ fun PlaybackController.disableDefaultSubtitles() {
 	}
 }
 
+// Media3 may prefix a merged sidecar's format ID with one or more source ordinals.
+private val externalCaptionId = Regex("""(?:[0-9]+:)*JF_EXTERNAL:([0-9]+)""")
+internal fun externalCaptionIndex(id: String?) = id?.let { externalCaptionId.matchEntire(it)?.groupValues?.get(1)?.toIntOrNull() }
+
+internal fun matchesHlsCaption(path: String?, source: String, index: Int) =
+	source.isNotBlank() && path?.endsWith("/$source/Subtitles/$index/subtitles.m3u8", ignoreCase = true) == true
+
+@OptIn(UnstableApi::class)
+internal fun PlaybackController.captionGroup(stream: MediaStream): Tracks.Group? {
+	val groups = mVideoManager.mExoPlayer.currentTracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }
+	if (stream.deliveryMethod == SubtitleDeliveryMethod.EXTERNAL) {
+		return groups.singleOrNull { it.length == 1 && externalCaptionIndex(it.getTrackFormat(0).id) == stream.index }
+	}
+	if (stream.deliveryMethod == SubtitleDeliveryMethod.HLS) {
+		// Track order can change as renditions arrive. Match the playlist URI and its unique format ID.
+		val manifest = mVideoManager.mExoPlayer.currentManifest as? HlsManifest ?: return null
+		val renditions = manifest.multivariantPlaylist.subtitles
+		val source = currentMediaSource.id ?: return null
+		val id = renditions.singleOrNull { matchesHlsCaption(it.url?.path, source, stream.index) }
+			?.format?.id?.takeIf { it.isNotBlank() } ?: return null
+		if (renditions.count { it.format.id == id } != 1) return null
+		return groups.singleOrNull { it.length == 1 && it.getTrackFormat(0).id == id }
+	}
+	// Jellyfin may burn in a container track that ExoPlayer still enumerates. Count it for embedded tracks.
+	val ordinal = currentMediaSource.mediaStreams.orEmpty()
+		.filter { it.type == MediaStreamType.SUBTITLE && !it.isExternal }.indexOf(stream)
+	return groups.filterNot { it.length == 1 && externalCaptionIndex(it.getTrackFormat(0).id) != null }.getOrNull(ordinal)
+}
+
+@OptIn(UnstableApi::class)
+internal fun PlaybackController.selectCaptionGroup(group: Tracks.Group) {
+	with(mVideoManager.mExoPlayer.trackSelector!!) {
+		parameters = parameters.buildUpon()
+			.clearOverridesOfType(C.TRACK_TYPE_TEXT)
+			.addOverride(TrackSelectionOverride(group.mediaTrackGroup, 0))
+			.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+			.build()
+	}
+}
+
 @OptIn(UnstableApi::class)
 @JvmOverloads
 fun PlaybackController.setSubtitleIndex(index: Int, force: Boolean = false) {
+	if (!force) {
+		trackRevision++
+		cancelDownloadedCaption()
+	}
 	clearReplay()
 	Timber.i("Switching subtitles from index ${mCurrentOptions.subtitleStreamIndex} to $index")
 
@@ -108,40 +155,7 @@ fun PlaybackController.setSubtitleIndex(index: Int, force: Boolean = false) {
 			stream.deliveryMethod == SubtitleDeliveryMethod.EXTERNAL ||
 				stream.deliveryMethod == SubtitleDeliveryMethod.EMBED ||
 				stream.deliveryMethod == SubtitleDeliveryMethod.HLS -> {
-				// External subtitles need to be resolved differently
-				val group = if (stream.deliveryMethod == SubtitleDeliveryMethod.EXTERNAL) {
-					mVideoManager.mExoPlayer.currentTracks.groups.firstOrNull { group ->
-						// Verify this is a group with a single format (the subtitles) that is added by us. Because ExoPlayer uses a
-						// MergingMediaSource, each external subtitle format id is prefixed with its source index (normally starting at 1,
-						// increasing for each external subttitle). So we only check the end of the id
-						group.length == 1 && group.getTrackFormat(0).id?.endsWith(":JF_EXTERNAL:$index") == true
-					}
-				} else {
-					// The server does not send a reliable index in all cases, so calculate it manually
-					val localIndex = mediaSource.mediaStreams.orEmpty()
-						.filter { it.type == MediaStreamType.SUBTITLE }
-						.filter {
-							if (stream.deliveryMethod == SubtitleDeliveryMethod.EMBED) {
-								// ExoPlayer exposes every subtitle track of the container, including the ones the server
-								// would burn in (ASS/SSA without libass), so they must be counted to match its track groups
-								!it.isExternal
-							} else {
-								it.deliveryMethod == SubtitleDeliveryMethod.EMBED || it.deliveryMethod == SubtitleDeliveryMethod.HLS
-							}
-						}
-						.indexOf(stream)
-						.takeIf { it != -1 }
-
-					if (localIndex == null) {
-						Timber.w("Failed to find local subtitle index")
-						return setSubtitleIndex(-1)
-					}
-
-					mVideoManager.mExoPlayer.currentTracks.groups
-						.filter { it.type == C.TRACK_TYPE_TEXT }
-						.filterNot { it.length == 1 && it.getTrackFormat(0).id?.endsWith(":JF_EXTERNAL:$index") == true }
-						.getOrNull(localIndex)
-				}?.mediaTrackGroup
+				val group = captionGroup(stream)
 
 				if (group == null) {
 					Timber.w("Failed to find correct subtitle group for method ${stream.deliveryMethod}")
@@ -150,13 +164,7 @@ fun PlaybackController.setSubtitleIndex(index: Int, force: Boolean = false) {
 
 				Timber.i("Enabling subtitle group $index via method ${stream.deliveryMethod}")
 				mCurrentOptions.subtitleStreamIndex = index
-				with(mVideoManager.mExoPlayer.trackSelector!!) {
-					parameters = parameters.buildUpon()
-						.clearOverridesOfType(C.TRACK_TYPE_TEXT)
-						.addOverride(TrackSelectionOverride(group, 0))
-						.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
-						.build()
-				}
+				selectCaptionGroup(group)
 			}
 
 			stream.deliveryMethod == SubtitleDeliveryMethod.DROP || stream.deliveryMethod == null -> {

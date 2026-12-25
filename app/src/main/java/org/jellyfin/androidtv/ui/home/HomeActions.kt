@@ -32,6 +32,7 @@ import org.jellyfin.androidtv.ui.shared.toolbar.LocalCinemaNotice
 import org.jellyfin.androidtv.ui.shared.toolbar.genreNames
 import org.jellyfin.androidtv.util.PlaybackHelper
 import org.jellyfin.androidtv.util.sdk.canPlay
+import org.jellyfin.androidtv.util.sdk.compat.canResume
 import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.extensions.genresApi
 import org.jellyfin.sdk.api.client.extensions.itemsApi
@@ -42,9 +43,17 @@ import org.koin.compose.koinInject
 // Keep Jellyfin's resume point. Playing this title again makes it eligible for the shelf.
 internal val BaseItemDto.resumeKey get() = "$id/${userData?.playbackPositionTicks}/${userData?.lastPlayedDate}"
 
+internal fun BaseItemDto.canResumeDirectly() =
+	(type == BaseItemKind.MOVIE || type == BaseItemKind.EPISODE) && canResume && canPlay() &&
+		locationType != LocationType.OFFLINE && locationType != LocationType.VIRTUAL &&
+		(mediaSourceCount ?: mediaSources?.size ?: 1) == 1
+
 internal class HomeResumeAdapter(
 	context: Context, def: BrowseRowDef, presenter: CardPresenter, rows: MutableObjectAdapter<Row>,
-) : ItemRowAdapter(context, def.resumeQuery, def.chunkSize, def.preferParentThumb, def.isStaticHeight, presenter, rows) {
+) : ItemRowAdapter(
+	context, def.resumeQuery.copy(fields = def.resumeQuery.fields.orEmpty() + ItemFields.MEDIA_SOURCE_COUNT),
+	def.chunkSize, def.preferParentThumb, def.isStaticHeight, presenter, rows,
+) {
 	private val prefs = SilkfinPrefs.store(context)
 	private val hidden get() = prefs.getStringSet("hiddenResume", emptySet()).orEmpty()
 
@@ -67,6 +76,7 @@ internal class HomeResumeAdapter(
 internal fun ContinueActions(item: BaseItemDto, onDismiss: () -> Unit, onRemove: (hide: Boolean) -> Unit) {
 	val context = LocalContext.current
 	val player = koinInject<PlaybackHelper>()
+	val navigation = koinInject<NavigationRepository>()
 	val mutations = koinInject<ItemMutationRepository>()
 	val scope = rememberCoroutineScope()
 	val notify = LocalCinemaNotice.current
@@ -79,10 +89,16 @@ internal fun ContinueActions(item: BaseItemDto, onDismiss: () -> Unit, onRemove:
 			fontSize = 14.sp, color = Color(0xFFCECED3))
 		Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
 			RequestButton("Cancel", onClick = onDismiss)
+			RequestButton("Details", enabled = !busy) {
+				onDismiss()
+				navigation.navigate(Destinations.itemDetails(item.id))
+			}
 			RequestButton("Play from start", icon = R.drawable.wave_play, enabled = !busy) {
 				onDismiss()
 				player.retrieveAndPlay(listOf(item.id), false, 0L, 0, context)
 			}
+		}
+		Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
 			RequestButton(if (busy) "Saving…" else "Mark watched", enabled = !busy) {
 				busy = true
 				scope.launch {
