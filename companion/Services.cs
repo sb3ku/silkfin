@@ -44,10 +44,10 @@ internal sealed class Services(Settings settings, HttpMessageHandler? handler = 
     internal static readonly Lazy<SeerrRequests> Requests = new(() => new(Live.Value));
     internal static readonly SemaphoreSlim Writes = new(1, 1);
 
-    internal Task<JsonNode> SeerrAsync(HttpMethod method, string path, JsonNode? body = null) =>
-        SendAsync(Config.SeerrUrl, Config.SeerrKey, method, path, body);
+    internal Task<JsonNode> SeerrAsync(HttpMethod method, string path, JsonNode? body = null, CancellationToken token = default) =>
+        SendAsync(Config.SeerrUrl, Config.SeerrKey, method, path, body, token);
 
-    private async Task<JsonNode> SendAsync(string root, string key, HttpMethod method, string path, JsonNode? body)
+    private async Task<JsonNode> SendAsync(string root, string key, HttpMethod method, string path, JsonNode? body, CancellationToken token = default)
     {
         var url = new Uri(root + path);
         if (!path.StartsWith('/') || path.StartsWith("//", StringComparison.Ordinal)
@@ -55,9 +55,9 @@ internal sealed class Services(Settings settings, HttpMessageHandler? handler = 
         using var request = new HttpRequestMessage(method, url);
         request.Headers.Add("X-Api-Key", key);
         if (body != null) request.Content = JsonContent.Create(body);
-        using var result = await _client.SendAsync(request);
+        using var result = await _client.SendAsync(request, token);
         result.EnsureSuccessStatusCode();
-        var data = await result.Content.ReadAsByteArrayAsync();
+        var data = await result.Content.ReadAsByteArrayAsync(token);
         return data.Length == 0 ? new JsonObject() : JsonNode.Parse(data) ?? new JsonObject();
     }
 }

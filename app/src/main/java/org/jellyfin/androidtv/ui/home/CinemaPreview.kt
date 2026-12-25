@@ -12,7 +12,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -33,6 +32,7 @@ import kotlinx.coroutines.CancellationException
 import org.jellyfin.androidtv.R
 import org.jellyfin.androidtv.auth.repository.SessionRepository
 import org.jellyfin.androidtv.auth.repository.UserRepository
+import org.jellyfin.androidtv.ui.requests.RequestTitle
 import org.jellyfin.androidtv.ui.requests.rememberRequestAccess
 import org.jellyfin.androidtv.ui.requests.requestShortcut
 import org.jellyfin.androidtv.ui.base.CinemaIvory
@@ -40,8 +40,12 @@ import org.jellyfin.androidtv.ui.base.CinemaNight
 import org.jellyfin.androidtv.ui.base.CinemaText
 import org.jellyfin.androidtv.ui.base.Icon
 import org.jellyfin.androidtv.ui.base.Text
+import org.jellyfin.androidtv.ui.requests.LocalRequestAccess
+import org.jellyfin.androidtv.ui.itemdetail.tmdbNumber
+import org.jellyfin.androidtv.ui.itemdetail.RatingBadges
 import org.jellyfin.androidtv.ui.itemdetail.audioBadge
 import org.jellyfin.androidtv.ui.itemdetail.detailScores
+import org.jellyfin.androidtv.ui.itemdetail.forDisplay
 import org.jellyfin.androidtv.ui.itemdetail.videoBadge
 import org.jellyfin.androidtv.ui.itemhandling.BaseRowItem
 import org.jellyfin.androidtv.util.apiclient.getUrl
@@ -113,7 +117,7 @@ private fun BaseItemDto.badges(details: Boolean, compact: Boolean) = buildList {
 
 // Only query the authenticated companion while a movie or series detail page is open.
 @Composable
-private fun companionRating(item: BaseItemDto): String? {
+private fun companionRating(item: BaseItemDto): RequestTitle? {
 	val kind = when (item.type) {
 		BaseItemKind.MOVIE -> "movie"
 		BaseItemKind.SERIES -> "tv"
@@ -123,62 +127,49 @@ private fun companionRating(item: BaseItemDto): String? {
 	val year = item.productionYear ?: return null
 	val user by koinInject<UserRepository>().currentUser.collectAsState()
 	val client = rememberRequestAccess(koinInject<ApiClient>(), koinInject<SessionRepository>(), user).client ?: return null
-	val score by produceState<String?>(null, client, item.id) {
-		val ref = requestShortcut(item.name, kind, id) ?: return@produceState
-		value = try {
-			client.details(ref).takeIf { it.year == year }?.rating?.let { String.format(java.util.Locale.ENGLISH, "%.1f", it) }
-		} catch (cancelled: CancellationException) {
-			throw cancelled
-		} catch (_: Exception) { null }
+	// produceState restarts its producer on key changes but otherwise retains the last title's value.
+	return key(client, item.id, kind, id, year) {
+		produceState<RequestTitle?>(null) {
+			val ref = requestShortcut(item.name, kind, id) ?: return@produceState
+			value = try {
+				client.details(ref).takeIf { it.year == year }
+			} catch (cancelled: CancellationException) {
+				throw cancelled
+			} catch (_: Exception) { null }
+		}.value
 	}
-	return score
 }
 
 @Composable
 internal fun CinemaMetadata(item: BaseItemDto, details: Boolean = false, compact: Boolean = false) {
 	val runtime = cinemaRuntime(item.runTimeTicks?.ticks?.inWholeSeconds?.let { (it + 30) / 60 })
 	val genres = item.genres.orEmpty().filter(String::isNotBlank).take(2).joinToString(", ").ifBlank { null }
-	val scores = remember(item, details) { if (details) item.detailScores() else null }
-	val tmdb = if (details) scores?.tmdb ?: companionRating(item) else null
-	val facts = listOfNotNull(item.productionYear?.toString(), genres, runtime)
-	val badges = item.badges(details, compact)
+	val local = remember(item, details) {
+		if (details || item.type == BaseItemKind.MOVIE || item.type == BaseItemKind.SERIES) item.detailScores() else null
+	}
+	val remote = if (details && local != null) companionRating(item) else null
+	val saved = if (item.type == BaseItemKind.MOVIE) item.tmdbNumber()?.let {
+		LocalRequestAccess.current.client?.ratings(it, item.productionYear)
+	} else null
+	val scores = local?.forDisplay(remote?.rating ?: saved?.tmdb, remote?.criticsScore ?: saved?.critics,
+		remote?.imdbRating ?: saved?.imdb, remote?.audienceScore ?: saved?.audience)
+	val dense = !details && scores?.tmdb != null && (scores.imdb || scores.popcorn != null)
+	val facts = listOfNotNull(item.productionYear?.toString(), runtime, genres.takeUnless { dense }).joinToString("  ·  ")
+	val badges = item.badges(details, compact).let { if (dense) it.filter { badge -> badge.filled } else it }
 	Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.5.dp)) {
-		scores?.audience?.takeIf { scores.imdb || tmdb == null }?.let { score ->
-			Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.5.dp)) {
-				if (scores.imdb) Text("IMDb", color = Color(0xFFF4D18C), fontSize = 11.sp, fontWeight = FontWeight.Bold)
-				else Icon(ImageVector.vectorResource(R.drawable.wave_star), "Community rating", Modifier.size(12.5.dp), Color(0xFFF4D18C))
-				Text(score, color = CinemaIvory, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
-			}
-		}
-		tmdb?.let { score ->
-			Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.5.dp)) {
-				Text("TMDB", color = Color(0xFFA9DDD5), fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
-				Text(score, color = CinemaIvory, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
-			}
-		}
-		scores?.critics?.let { score ->
-			Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.5.dp)) {
-				if (scores.tomatoes) {
-					val icon = if (score.removeSuffix("%").toInt() >= 60) R.drawable.ic_rt_fresh else R.drawable.ic_rt_rotten
-					Icon(ImageVector.vectorResource(icon), "Rotten Tomatoes", Modifier.size(13.dp), Color.Unspecified)
-				} else Text("Critics", color = Color(0xFFCCC8C6), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-				Text(score, color = CinemaIvory, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
-			}
-		}
-		facts.forEachIndexed { index, fact ->
-			if (index > 0 || tmdb != null || scores?.audience != null || scores?.critics != null) Box(Modifier.size(2.5.dp).background(Color(0xB8C9C8CE), CircleShape))
-			Text(
-				fact, Modifier.widthIn(max = if (details) 115.dp else 132.dp), color = Color(0xFFEEEFF1),
-				fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.25).sp,
-				maxLines = 1, overflow = TextOverflow.Ellipsis,
-			)
-		}
-		Row(horizontalArrangement = Arrangement.spacedBy(4.5.dp)) {
+		if (scores != null) RatingBadges(scores)
+		// Keep badges visible and truncate long genre names first.
+		if (facts.isNotEmpty()) Text(
+			facts, Modifier.weight(1f, fill = false).widthIn(max = 255.dp), color = Color(0xFFEEEFF1),
+			fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.25).sp,
+			maxLines = 1, overflow = TextOverflow.Ellipsis,
+		)
+		if (badges.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(4.5.dp)) {
 			badges.forEach { (label, filled, audio) ->
 				val shape = RoundedCornerShape(3.dp)
 				Row(
 					modifier = (if (filled) Modifier.background(Color(0xFFE8E8E6), shape)
-						else Modifier.border(0.75.dp, Color(0x80FFFFFF), shape))
+						else Modifier.background(Color(0xB2141518), shape).border(0.75.dp, Color(0x80FFFFFF), shape))
 						.padding(horizontal = 4.dp).height(15.dp),
 					verticalAlignment = Alignment.CenterVertically,
 					horizontalArrangement = Arrangement.spacedBy(2.dp),

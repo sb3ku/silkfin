@@ -22,6 +22,10 @@ internal fun encodeSavedTitles(items: List<RequestTitle>) = buildJsonArray {
 		put("tmdbId", item.tmdbId)
 		put("title", item.title)
 		item.year?.let { put("year", it) }
+		item.rating?.let { put("rating", it) }
+		item.criticsScore?.let { put("criticsScore", it) }
+		item.audienceScore?.let { put("audienceScore", it) }
+		item.imdbRating?.let { put("imdbRating", it) }
 		item.poster?.let { put("poster", "/" + it.substringAfterLast('/')) }
 		item.releaseDate?.let { put("releaseDate", it.toString()) }
 	}

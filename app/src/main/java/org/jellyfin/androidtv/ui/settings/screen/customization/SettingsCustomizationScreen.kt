@@ -1,4 +1,4 @@
-// Modified for Reelshade on 2026-12-24. See CHANGES.md.
+// Modified for Silkfin on 2026-12-25. See CHANGES.md.
 package org.jellyfin.androidtv.ui.settings.screen.customization
 
 import androidx.compose.runtime.Composable
@@ -147,8 +147,8 @@ fun SettingsCustomizationScreen() {
 		item {
 			var showMusic by rememberPreference(userPreferences, UserPreferences.showMusicInMenu)
 			ListButton(
-				headingContent = { Text("Show Music in the side menu") },
-				captionContent = { Text("Only the shortcut changes. Your library stays available.") },
+				headingContent = { Text("Show Music shortcut") },
+				captionContent = { Text("Show Music in My Library or on the sidebar.") },
 				trailingContent = { Checkbox(checked = showMusic) },
 				onClick = { showMusic = !showMusic },
 				modifier = Modifier.focusKey("btr_music_in_menu"),

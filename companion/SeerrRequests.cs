@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 
 namespace Silkfin.Seerr;
 
@@ -314,11 +315,12 @@ internal sealed class SeerrRequests(Services services)
         return new JsonObject { ["items"] = items };
     }
 
-    public async Task<JsonObject> TitleAsync(string type, int tmdbId, bool seasonsOnly = false)
+    public async Task<JsonObject> TitleAsync(string type, int tmdbId, bool seasonsOnly = false,
+        bool critics = false, bool ratings = false, CancellationToken token = default)
     {
         if (seasonsOnly && type != "tv") throw new ArgumentException();
         var key = ValidateKey(type, tmdbId);
-        var source = await ReadTitleAsync(key);
+        var source = await ReadTitleAsync(key, token);
         var title = Describe(key, source, true);
         if (seasonsOnly)
         {
@@ -328,13 +330,61 @@ internal sealed class SeerrRequests(Services services)
             summary["upcomingSeasons"] = title["upcomingSeasons"]?.DeepClone();
             return summary;
         }
-        if (title["canRequest"]?.GetValue<bool>() != true) return title;
-        if (LinkedSeries(key, source))
+        // The extra request is opt-in and overlaps the existing quality profile lookup.
+        var scores = (ratings || critics) && key.Type == "movie" ? RatingsAsync(key, ratings, token) : null;
+        if (title["canRequest"]?.GetValue<bool>() == true)
         {
-            title["usesExistingProfile"] = true;
-            return title;
+            if (LinkedSeries(key, source)) title["usesExistingProfile"] = true;
+            else await AddProfilesAsync(key, title);
+        }
+        if (scores != null && await scores is JsonObject result) AddScores(title, source, result, ratings);
+        return title;
+    }
+
+    private async Task<JsonObject?> RatingsAsync(Key key, bool combined, CancellationToken token)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        timeout.CancelAfter(TimeSpan.FromMilliseconds(1500));
+        try
+        {
+            var route = combined ? "ratingscombined" : "ratings";
+            return await services.SeerrAsync(HttpMethod.Get, $"/movie/{key.Id}/{route}", token: timeout.Token) as JsonObject;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or JsonException or InvalidOperationException)
+        {
+            // Missing or slow ratings must never block reading the movie or requesting it.
+            return null;
+        }
+    }
+
+    private static void AddScores(JsonObject title, JsonObject source, JsonObject response, bool combined)
+    {
+        // Seerr can return a fuzzy RT title match. Reject alternate titles and remakes.
+        var rt = combined ? response["rt"] as JsonObject : response;
+        var name = Text(source["title"]).Trim();
+        if (rt != null && name.Length > 0 && name.Equals(Text(rt["title"]).Trim(), StringComparison.OrdinalIgnoreCase) &&
+            CatalogDate(source["releaseDate"]) != null && Number(rt["year"]) == Number(title["year"]))
+        {
+            if (rt["criticsScore"] is JsonValue score && score.TryGetValue<int>(out var value) && value is >= 0 and <= 100)
+                title["criticsScore"] = value;
+            if (combined && rt["audienceScore"] is JsonValue audience &&
+                audience.TryGetValue<int>(out var percent) && percent is >= 0 and <= 100)
+                title["audienceScore"] = percent;
         }
 
+        // IMDb uses a ten-point scale. Its identity is independent of the RT match.
+        if (!combined || response["imdb"] is not JsonObject imdb) return;
+        var match = Regex.Match(Text(imdb["url"]), @"\Ahttps://www\.imdb\.com/title/(tt[0-9]{7,10})/?\z");
+        if (!match.Success) return;
+        var id = match.Groups[1].Value;
+        if (source["imdbId"] != null && Text(source["imdbId"]) != id) return;
+        if (source["externalIds"] is JsonObject ids && ids["imdbId"] != null && Text(ids["imdbId"]) != id) return;
+        if (imdb["criticsScore"] is JsonValue rating && rating.TryGetValue<double>(out var number) && number is > 0 and <= 10)
+            title["imdbRating"] = number;
+    }
+
+    private async Task AddProfilesAsync(Key key, JsonObject title)
+    {
         try
         {
             var options = await ProfilesAsync(key);
@@ -346,7 +396,6 @@ internal sealed class SeerrRequests(Services services)
             // Keep the title readable. The TV disables the action until it has valid choices.
             title["qualityProfiles"] = new JsonArray();
         }
-        return title;
     }
 
     // Seerr updates the season list of a linked Sonarr series without changing its quality.
@@ -452,9 +501,9 @@ internal sealed class SeerrRequests(Services services)
         finally { _mutation.Release(); }
     }
 
-    private async Task<JsonObject> ReadTitleAsync(Key key)
+    private async Task<JsonObject> ReadTitleAsync(Key key, CancellationToken token = default)
     {
-        var result = await services.SeerrAsync(HttpMethod.Get, $"/{key.Type}/{key.Id}?language=en-US");
+        var result = await services.SeerrAsync(HttpMethod.Get, $"/{key.Type}/{key.Id}?language=en-US", token: token);
         if (result is not JsonObject title || Number(title["id"]) != key.Id)
             throw new InvalidOperationException("Seerr returned an unexpected title.");
         return title;

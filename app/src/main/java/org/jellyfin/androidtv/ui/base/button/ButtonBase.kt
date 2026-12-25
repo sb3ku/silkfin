@@ -30,6 +30,9 @@ internal fun controlFocusAmount(active: Boolean) = animateFloatAsState(
 	label = "Control focus",
 )
 
+// Scrollable rows and the genre fade clip at their bounds. Grow into the slot, never beyond it.
+internal fun pillFocusScale(amount: Float) = 1f - .024f * (1f - amount.coerceIn(0f, 1f))
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ButtonBase(
@@ -52,7 +55,7 @@ fun ButtonBase(
 	val motion = if (shape == ButtonDefaults.Shape && colors.focusedContainerColor.alpha >= .95f) {
 		val amount = controlFocusAmount(enabled && focused && !pressed)
 		Modifier.graphicsLayer {
-			scaleX = 1f + .024f * amount.value
+			scaleX = pillFocusScale(amount.value)
 			scaleY = scaleX
 		}
 	} else Modifier

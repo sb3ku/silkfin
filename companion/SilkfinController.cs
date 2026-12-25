@@ -85,8 +85,9 @@ public sealed class SilkfinController(IUserManager users, ILogger<SilkfinControl
     public Task<IActionResult> Episodes(int tmdbId, int season) => Run(() => Services.Requests.Value.EpisodesAsync(tmdbId, season));
 
     [HttpGet("Title")]
-    public Task<IActionResult> Title(string type, int tmdbId, [FromQuery] bool seasonsOnly = false) =>
-        Run(() => Services.Requests.Value.TitleAsync(type, tmdbId, seasonsOnly));
+    public Task<IActionResult> Title(string type, int tmdbId, [FromQuery] bool seasonsOnly = false,
+        [FromQuery] bool critics = false, [FromQuery] bool ratings = false) =>
+        Run(() => Services.Requests.Value.TitleAsync(type, tmdbId, seasonsOnly, critics, ratings, HttpContext.RequestAborted));
 
     [HttpPost("Request")]
     public Task<IActionResult> RequestTitle(string type, int tmdbId, string? seasons = null, int? profileId = null) =>

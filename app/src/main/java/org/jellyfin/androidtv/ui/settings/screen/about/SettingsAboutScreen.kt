@@ -3,6 +3,9 @@ package org.jellyfin.androidtv.ui.settings.screen.about
 
 import android.content.ClipData
 import android.os.Build
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
@@ -46,6 +49,16 @@ fun SettingsAboutScreen(launchedFromLogin: Boolean = false) {
 				captionContent = { Text(caption) },
 				onClick = copyAction(ClipData.newPlainText(heading, caption)),
 				modifier = Modifier.focusKey("version")
+			)
+		}
+
+		item {
+			ListButton(
+				leadingContent = { Image(painterResource(R.drawable.silkfin_tmdb), "TMDB", Modifier.width(48.dp)) },
+				headingContent = { Text("Movie ratings") },
+				captionContent = { Text("This product uses the TMDB API but is not endorsed or certified by TMDB.") },
+				onClick = { router.push(Routes.LICENSES) },
+				modifier = Modifier.focusKey("movie_ratings"),
 			)
 		}
 

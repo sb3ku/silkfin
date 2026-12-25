@@ -38,6 +38,10 @@ import org.jellyfin.androidtv.ui.base.button.ButtonDefaults
 import org.jellyfin.androidtv.ui.home.cinemaRuntime
 import org.jellyfin.androidtv.ui.home.movieIntro
 import org.jellyfin.androidtv.ui.home.continueTitles
+import org.jellyfin.androidtv.ui.itemdetail.DetailScores
+import org.jellyfin.androidtv.ui.itemdetail.RatingBadges
+import org.jellyfin.androidtv.ui.itemdetail.detailScores
+import org.jellyfin.androidtv.ui.itemdetail.forDisplay
 import org.jellyfin.sdk.model.api.BaseItemDto
 import org.koin.compose.koinInject
 import java.time.LocalDate
@@ -63,10 +67,34 @@ internal fun releaseLabel(date: LocalDate?, today: LocalDate = LocalDate.now()):
 	}
 }
 
-internal val RequestTitle.facts: String get() = listOfNotNull(
-	rating?.let { String.format(Locale.ENGLISH, "TMDB %.1f", it) }, kind, year?.toString(),
-	genres.take(3).joinToString(", ").ifBlank { null }, cinemaRuntime(runtime?.toLong()), releaseLabel(releaseDate),
+internal val RequestTitle.tmdbScore get() = rating?.let { String.format(Locale.ENGLISH, "TMDB %.1f/10", it) }
+
+// Never query a provider while moving between posters. Match the movie ID, year and type locally.
+internal fun RequestTitle.previewScores(library: List<BaseItemDto>, saved: MovieRatings? = null): DetailScores {
+	val local = if (isSeries || library.isEmpty()) null else library.matchingVersions(this).firstOrNull()?.detailScores()
+	return (local ?: DetailScores()).forDisplay(rating ?: saved?.tmdb, criticsScore ?: saved?.critics,
+		imdbRating ?: saved?.imdb, audienceScore ?: saved?.audience)
+}
+
+@Composable
+internal fun RequestTitle.visibleScores(library: List<BaseItemDto>): DetailScores {
+	val saved = if (isSeries) null else LocalRequestAccess.current.client?.ratings(tmdbId, year)
+	return remember(this, library, saved) { previewScores(library, saved) }
+}
+
+internal val RequestTitle.facts get() = listOfNotNull(
+	kind, year?.toString(), genres.take(3).joinToString(", ").ifBlank { null },
+	cinemaRuntime(runtime?.toLong()), releaseLabel(releaseDate),
 ).joinToString("   ·   ")
+
+@Composable
+internal fun DiscoverFacts(title: RequestTitle, library: List<BaseItemDto> = emptyList(), details: Boolean = false) {
+	Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+		RatingBadges(title.visibleScores(library))
+		Text(title.facts, Modifier.weight(1f), color = CinemaText, fontSize = if (details) 14.sp else 12.sp,
+			maxLines = if (details) 2 else 1, overflow = TextOverflow.Ellipsis)
+	}
+}
 
 internal data class FeaturePick(val item: RequestTitle, val reason: String)
 
@@ -112,7 +140,7 @@ internal fun DiscoveryArt(item: RequestTitle, modifier: Modifier) {
 @Composable
 internal fun DiscoveryFeature(
 	picks: List<FeaturePick>, tab: FocusRequester, menu: FocusRequester, focus: FocusRequester, height: Dp,
-	onSelect: (RequestTitle) -> Unit,
+	onSelect: (RequestTitle) -> Unit, library: List<BaseItemDto> = emptyList(),
 ) {
 	var index by remember(picks) { mutableIntStateOf(0) }
 	var focused by remember { mutableStateOf(false) }
@@ -144,7 +172,7 @@ internal fun DiscoveryFeature(
 				Text(title.title, color = CinemaIvory, fontWeight = FontWeight.Bold, fontSize = 28.sp, lineHeight = 32.sp,
 					letterSpacing = (-1).sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
 				Spacer(Modifier.height(6.dp))
-				Text(title.facts, fontSize = 12.sp, color = CinemaText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+				DiscoverFacts(title, library)
 				if (title.overview.isNotBlank()) Text(movieIntro(null, null, title.overview), Modifier.padding(top = 8.dp), color = CinemaMuted,
 					fontSize = 13.sp, lineHeight = 17.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
 			}

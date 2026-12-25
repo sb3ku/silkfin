@@ -228,7 +228,7 @@ internal fun RequestDetailsDialog(
 					title.upcomingSeasons.firstOrNull()?.let { season ->
 						Text("Season ${season.number}  ·  ${season.airDate.format(calendarDate)}", color = CinemaText, fontSize = 14.sp)
 					}
-					Text(title.facts, color = CinemaText, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+					DiscoverFacts(title, details = true)
 					title.tagline?.let {
 						Text(it, color = CinemaText, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1,
 							overflow = TextOverflow.Ellipsis)

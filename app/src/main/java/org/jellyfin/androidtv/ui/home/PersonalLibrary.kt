@@ -152,7 +152,7 @@ private fun EditTitle(media: BaseItemDto, close: () -> Unit) {
 }
 
 @Composable
-internal fun PersonalLibrary(close: () -> Unit) {
+internal fun PersonalLibrary(shortcuts: @Composable () -> Unit, close: () -> Unit) {
 	val prefs = SilkfinPrefs.store(LocalContext.current)
 	val api = koinInject<ApiClient>()
 	val navigation = koinInject<NavigationRepository>()
@@ -204,11 +204,12 @@ internal fun PersonalLibrary(close: () -> Unit) {
 		Column(Modifier.fillMaxSize().background(CinemaNight).padding(horizontal = 42.dp, vertical = 28.dp)) {
 			Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
 				RequestButton("Back", onClick = close)
-				Text("My library", color = CinemaIvory, fontWeight = FontWeight.SemiBold, fontSize = 26.sp)
+				Text("My Library", color = CinemaIvory, fontWeight = FontWeight.SemiBold, fontSize = 26.sp)
 				Spacer(Modifier.weight(1f))
 				if (page > 0) RequestButton("Previous") { page-- }
 				if (hasMore) RequestButton("Next") { page++ }
 			}
+			shortcuts()
 			Spacer(Modifier.height(20.dp))
 			Row(horizontalArrangement = Arrangement.spacedBy(22.dp)) {
 				LazyColumn(Modifier.width(180.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {

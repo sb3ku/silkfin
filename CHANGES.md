@@ -1,3 +1,14 @@
+# Silkfin 2.3.1
+
+25 December 2026
+
+- Discover preview rows stay still as you move left or right. Use Up and Down to move between rows without stopping on a heading.
+- **View all** is the final tile in each short row. Open it for the complete category, including later pages.
+- The sidebar uses one rounded highlight without extra markers. Buttons keep their rounded ends in Genres and My Library. Collection titles use Inter Bold, with space for two lines on cards.
+- Home, movie details and Discover show audience and critic scores when available. Previews use existing metadata. Open movie details with the updated Seerr companion to see TMDB and IMDb ratings plus separate Rotten Tomatoes critic and audience percentages. Unavailable scores stay hidden.
+- The default sidebar keeps Home, Search, Discover, Movies, TV Shows and My Library where available. Open **My Library** for Favorites, Genres, Surprise Me and other libraries such as Music.
+- Existing custom sidebar layouts carry over. Choose **Settings → Silkfin → Sidebar → Reset → Save** to switch to the new defaults.
+
 # Silkfin 2.3.0
 
 25 December 2026

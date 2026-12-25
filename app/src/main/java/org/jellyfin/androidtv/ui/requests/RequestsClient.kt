@@ -100,11 +100,15 @@ internal data class RequestTitle(
 	val remainingBytes: Long? = null,
 	val transferState: String? = null,
 	val collectionName: String? = null,
+	val criticsScore: Int? = null,
+	val audienceScore: Int? = null,
+	val imdbRating: Double? = null,
 ) {
 	val key get() = type to tmdbId
 	val isSeries get() = type == "tv"
 	val kind get() = if (isSeries) "TV Show" else "Movie"
-	val metadata get() = listOfNotNull(kind, year?.toString()).joinToString("  ·  ")
+	val metadata get() = listOfNotNull(tmdbScore ?: kind, year?.toString()).joinToString("  ·  ")
+	fun detailParameters(ratings: Boolean) = if (ratings && !isSeries) parameters + mapOf("ratings" to "true", "critics" to "true") else parameters
 	val parameters get() = mapOf("type" to type, "tmdbId" to tmdbId.toString())
 
 	fun sameRequest(other: RequestTitle) =
@@ -167,6 +171,9 @@ internal fun JsonObject.requestTitle(): RequestTitle? {
 		backdrop = text("backdrop").takeIf(posterPath::matches)?.let { "https://image.tmdb.org/t/p/w1280$it" },
 		releaseDate = text("releaseDate").takeIf { it.length == 10 }?.let { runCatching { LocalDate.parse(it) }.getOrNull() },
 		rating = text("rating").toDoubleOrNull()?.takeIf { it > 0 && it <= 10 },
+		criticsScore = text("criticsScore").toIntOrNull()?.takeIf { text("type") == "movie" && it in 0..100 },
+		audienceScore = text("audienceScore").toIntOrNull()?.takeIf { text("type") == "movie" && it in 0..100 },
+		imdbRating = text("imdbRating").toDoubleOrNull()?.takeIf { text("type") == "movie" && it > 0 && it <= 10 },
 		genres = names("genres").ifEmpty { positiveNumbers("genreIds").mapNotNull(tmdbGenres::get) },
 		runtime = text("runtime").toIntOrNull()?.takeIf { it in 1..1440 },
 		director = text("director").ifBlank { null },
@@ -265,9 +272,12 @@ internal data class DiscoveryShelf(
 internal fun List<DiscoveryShelf>.previews(): List<DiscoveryShelf> {
 	var previous = emptySet<Pair<String, Int>>()
 	return map { shelf ->
-		val visible = shelf.items.filterNot { (it.type to it.tmdbId) in previous }.ifEmpty { shelf.items }
+		// One screenful. Only View all can fetch additional pages from the original shelf.
+		val ranked = shelf.key == "trending"
+		val candidates = if (ranked) shelf.items else shelf.items.filterNot { (it.type to it.tmdbId) in previous }.ifEmpty { shelf.items }
+		val visible = candidates.take(if (ranked) 4 else 6)
 		previous = visible.mapTo(mutableSetOf()) { it.type to it.tmdbId }
-		shelf.copy(items = visible)
+		shelf.copy(items = visible, hasMore = false)
 	}
 }
 
@@ -306,6 +316,30 @@ internal fun RequestTitle.cleanupBody(combined: Boolean, step: String, ticket: S
 	}
 }
 
+// Keep only public score values in memory. Never cache request rights or credentials.
+internal data class MovieRatings(val tmdb: Double?, val critics: Int?, val imdb: Double?, val audience: Int?)
+internal class RecentRatings {
+	private val cache = androidx.compose.runtime.mutableStateOf<Map<Triple<String, Int, Int>, MovieRatings>>(emptyMap())
+
+	@Synchronized
+	fun record(profile: String, title: RequestTitle) {
+		val year = title.year ?: return
+		if (title.isSeries || title.id != null) return
+		val key = Triple(profile, title.tmdbId, year)
+		val values = LinkedHashMap(cache.value)
+		val old = values.remove(key)
+		values[key] = MovieRatings(title.rating ?: old?.tmdb, title.criticsScore ?: old?.critics,
+			title.imdbRating ?: old?.imdb, title.audienceScore ?: old?.audience)
+		if (values.size > 64) values.remove(values.keys.first())
+		cache.value = values
+	}
+
+	@Synchronized
+	fun find(profile: String, tmdbId: Int, year: Int?) = year?.let { cache.value[Triple(profile, tmdbId, it)] }
+}
+
+private val recentRatings = RecentRatings()
+
 internal class RequestsClient(
 	private val api: ApiClient,
 	private val sessions: SessionRepository,
@@ -313,6 +347,7 @@ internal class RequestsClient(
 ) {
 	// The shared Jellyfin API client is rebound on sign-in. Discard work from a previous user or server.
 	val listKey get() = savedTitlesKey(session)
+	fun ratings(id: Int, year: Int?) = recentRatings.find(listKey, id, year)
 	private fun verifySession() {
 		check(sessions.state.value == SessionRepositoryState.READY && sessions.currentSession.value === session)
 	}
@@ -474,14 +509,15 @@ internal class RequestsClient(
 		return RequestList(titles, null)
 	}
 
-	suspend fun details(item: RequestTitle): RequestTitle {
+	suspend fun details(item: RequestTitle, ratings: Boolean = true): RequestTitle {
 		if (item.id != null) {
 			// A stale card cannot confer access or silently open another request for the same title.
 			return items(null, item.origin).items.singleOrNull(item::sameRequest)
 				?: throw RequestChanged()
 		}
-		val title = requireNotNull(call("Title", item.parameters).requestTitle())
+		val title = requireNotNull(call("Title", item.detailParameters(ratings)).requestTitle())
 		check(title.id == null && title.type == item.type && title.tmdbId == item.tmdbId)
+		if (ratings) recentRatings.record(listKey, title)
 		return title
 	}
 

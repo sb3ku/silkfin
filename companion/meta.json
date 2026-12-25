@@ -6,7 +6,7 @@
   "overview": "Optional Seerr companion for Silkfin",
   "owner": "Silkfin",
   "targetAbi": "12.4.0.0",
-  "version": "2.1.0.0",
+  "version": "2.3.1.0",
   "status": "Active",
   "autoUpdate": false,
   "assemblies": [

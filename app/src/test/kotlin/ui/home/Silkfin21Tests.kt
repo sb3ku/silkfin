@@ -46,4 +46,18 @@ class Silkfin21Tests : FunSpec({
 		layout.order.contains("My library") shouldBe true
 		sidebar(layout.encode()) shouldBe layout
 	}
+	test("The default sidebar keeps search, discovery, video libraries and personal lists one click away") {
+		val layout = sidebar(null)
+		layout.order - layout.hidden shouldBe listOf("Search", "Discover", "Libraries", "My library")
+		layout.hidden shouldBe setOf("Genres", "Favorites", "Surprise Me", "Other libraries")
+		sidebar(layout.encode()) shouldBe layout
+	}
+	test("Separating video libraries keeps older profiles' library order and visibility") {
+		val visible = sidebar("Favorites|Libraries|-Discover|Search|My library|Genres|Surprise Me")
+		visible.order.take(3) shouldBe listOf("Favorites", "Libraries", "Other libraries")
+		visible.hidden shouldBe setOf("Discover")
+		val hidden = sidebar("Favorites|-Libraries|Search|My library|Genres|Surprise Me|Discover")
+		hidden.hidden shouldBe setOf("Libraries", "Other libraries")
+		sidebar(hidden.encode()) shouldBe hidden
+	}
 })

@@ -114,8 +114,7 @@ internal fun CinemaGenres(
 			.width(200.dp)
 			.fillMaxHeight()
 			.background(Brush.linearGradient(listOf(Color(0xF6232326), Color(0xFA17171A))))
-			.drawerEdge()
-			.padding(start = 18.dp, top = 34.dp, end = 18.dp)
+			.padding(start = 18.dp, top = 34.dp, end = 18.dp, bottom = 18.dp)
 			.onPreviewKeyEvent {
 				when (it.key) {
 					Key.DirectionLeft -> {

@@ -5,7 +5,28 @@ import org.jellyfin.sdk.model.api.MediaStream
 import java.util.Locale
 import kotlin.math.roundToInt
 
-internal data class DetailScores(val audience: String?, val imdb: Boolean, val critics: String?, val tomatoes: Boolean, val tmdb: String? = null)
+internal data class DetailScores(
+	val audience: String? = null, val imdb: Boolean = false,
+	val critics: String? = null, val tomatoes: Boolean = false,
+	val tmdb: String? = null, val popcorn: Int? = null,
+)
+
+private fun Double?.tenPointScore() = this?.takeIf { it > 0 && it <= 10 }
+	?.let { String.format(Locale.ENGLISH, "%.1f", it) }
+
+// Only suppress the unlabelled community average. Each named service has its own scale.
+internal fun DetailScores.forDisplay(
+	tmdbRating: Double? = null, criticsScore: Int? = null, imdbRating: Double? = null, audienceScore: Int? = null,
+): DetailScores {
+	val catalog = tmdb ?: tmdbRating.tenPointScore()
+	val named = audience.takeIf { imdb } ?: imdbRating.tenPointScore()
+	val fallback = criticsScore?.takeIf { critics == null && it in 0..100 }
+	return copy(
+		audience = named ?: audience.takeIf { catalog == null }, imdb = named != null, tmdb = catalog,
+		critics = critics ?: fallback?.let { "$it%" }, tomatoes = tomatoes || fallback != null,
+		popcorn = audienceScore?.takeIf { it in 0..100 },
+	)
+}
 
 private val tmdbTag = Regex("""TMDB(?:\s*Rating)?\s*[:=]\s*(\d{1,2}(?:\.\d+)?)\s*(?:/10)?""", RegexOption.IGNORE_CASE)
 private val imdbTag = Regex("""IMDb(?:\s*Rating)?\s*[:=]\s*(\d{1,2}(?:\.\d+)?)\s*(?:/10)?""", RegexOption.IGNORE_CASE)

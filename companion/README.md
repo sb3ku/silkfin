@@ -4,6 +4,12 @@ An optional Jellyfin server plugin for the signed Silkfin TV client. It adds Dis
 
 **Who has access?** This version is for one trusted administrator using one TV. Both the Jellyfin admin permission and the configured user and device IDs must match. The client must identify itself as Silkfin. Device and client IDs add pairing checks. Authentication still relies on the Jellyfin session. Anyone using that signed-in TV can act as the configured Seerr account, see its request queue and approve, decline or cancel pending requests. Use a server and TV you control. The plugin has no library removal, download cleanup or direct Radarr controls.
 
+## Movie scores in 2.3.1
+
+When you open movie details, Silkfin can ask Seerr for the IMDb rating and the Rotten Tomatoes critic and audience percentages. Seerr may send the movie title, release year or identifier to its ratings providers. The companion checks the IMDb title link against the available IMDb ID and requires an exact title and year match for Rotten Tomatoes. It skips uncertain scores.
+
+The lookup is optional and has a 1.5-second timeout. Older clients skip it. The 2.1 companion still supports Discover without the extra ratings.
+
 ## Discover and Activity in 2.1
 
 - **Streaming** shows popular releases by provider and region. **Filters** adds release decade, original language and runtime. These use the catalog available to Seerr.
@@ -22,7 +28,7 @@ An optional Jellyfin server plugin for the signed Silkfin TV client. It adds Dis
 
 ## Configure the server
 
-1. Download [Silkfin.Seerr.zip](https://github.com/sb3ku/silkfin/releases/download/v2.1.0/Silkfin.Seerr.zip) and compare its SHA-256 with the release checksum. Extract only Silkfin.Seerr.dll and meta.json into a new Silkfin.Seerr_2.1.0.0 folder under Jellyfin's plugins directory. Ensure Jellyfin can read them.
+1. Download [Silkfin.Seerr.zip](https://github.com/sb3ku/silkfin/releases/download/v2.3.1/Silkfin.Seerr.zip) and compare its SHA-256 with the release checksum. Extract only Silkfin.Seerr.dll and meta.json into a new Silkfin.Seerr_2.3.1.0 folder under Jellyfin's plugins directory. Ensure Jellyfin can read them.
 2. Store a JSON file outside the plugin and web directories. Replace each placeholder privately. Use an HTTPS base URL for Seerr without the API suffix. Plain HTTP is accepted only for loopback. Redirects are disabled.
 
    ```json

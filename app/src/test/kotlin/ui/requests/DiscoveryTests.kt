@@ -1,5 +1,6 @@
 package org.jellyfin.androidtv.ui.requests
 
+import androidx.compose.ui.unit.dp
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 import org.jellyfin.sdk.model.api.BaseItemDto
@@ -7,6 +8,62 @@ import org.jellyfin.sdk.model.api.BaseItemKind
 import java.util.UUID
 
 class DiscoveryTests : FunSpec({
+	test("Up after Down keeps both complete shelves in place on a 960 by 540 TV canvas") {
+		val layout = DiscoverShelfLayout(835.5.dp, 409.dp)
+		val scroll = DiscoverScrollSpec(layout.top.value, layout.bottom.value)
+		val lower = 409f - layout.bottom.value - layout.tileHeight.value
+		val upper = lower - (layout.tileHeight + layout.rowSpace + layout.header + layout.gap).value
+		(upper >= (layout.header + layout.gap).value) shouldBe true
+		scroll.calculateScrollDistance(upper, layout.tileHeight.value, 409f) shouldBe 0f
+		scroll.calculateScrollDistance(lower, layout.tileHeight.value, 409f) shouldBe 0f
+	}
+
+	test("View all ends at the same right edge for regular and ranked shelves") {
+		for (width in listOf(835.5.dp, 840.dp, 1040.dp)) {
+			val layout = DiscoverShelfLayout(width, 409.dp)
+			val normal = layout.tileWidth * 7 + layout.spacing * 6
+			val ranked = layout.tileWidth * 5 + layout.spacing * 4 + layout.rankWidth * 4
+			(kotlin.math.abs((normal - width).value) < .01f) shouldBe true
+			(kotlin.math.abs((ranked - width).value) < .01f) shouldBe true
+		}
+	}
+
+	test("A focused poster or View all inside the safe area never scrolls when moving sideways") {
+		val scroll = DiscoverScrollSpec(heading = 40f, bottom = 24f)
+		scroll.calculateScrollDistance(82f, 160f, 400f) shouldBe 0f
+		scroll.calculateScrollDistance(216f, 160f, 400f) shouldBe 0f
+	}
+
+	test("Changing shelves scrolls once, just far enough for the heading or bottom margin") {
+		val scroll = DiscoverScrollSpec(heading = 40f, bottom = 24f)
+		scroll.calculateScrollDistance(300f, 160f, 400f) shouldBe 84f
+		scroll.calculateScrollDistance(-38f, 160f, 400f) shouldBe -78f
+		scroll.calculateScrollDistance(40f, 160f, 400f) shouldBe 0f
+		scroll.calculateScrollDistance(0f, 401f, 400f) shouldBe 0f
+	}
+
+	test("Small previews leave the final slot for View all and preserve the complete paged grid") {
+		val items = (1..20).map { requireNotNull(requestShortcut("Title $it", "movie", it)) }
+		val movies = DiscoveryShelf("movies", "Movies", 1, true, items)
+		val trending = movies.copy(key = "trending", items = items.reversed())
+		val (plain, ranked) = listOf(movies, trending).previews()
+		plain.items.map { it.tmdbId } shouldBe listOf(1, 2, 3, 4, 5, 6)
+		ranked.items.map { it.tmdbId } shouldBe listOf(20, 19, 18, 17)
+		plain.hasMore shouldBe false
+		ranked.hasMore shouldBe false
+		movies.items.size shouldBe 20
+		movies.hasMore shouldBe true
+		trending.items.size shouldBe 20
+	}
+
+	test("A preview only removes repeats the viewer could actually see in the preceding row") {
+		val items = (1..8).map { requireNotNull(requestShortcut("Title $it", "movie", it)) }
+		val first = DiscoveryShelf("movies", "Movies", 1, false, items)
+		val short = first.copy(key = "upcoming", items = listOf(items.first(), items.last()))
+		listOf(first, short).previews().last().items.map { it.tmdbId } shouldBe listOf(8)
+		listOf(short).previews().single().items.size shouldBe 2
+	}
+
 	test("Discover moves directly between posters, skipping empty or loading rows in both directions") {
 		val sizes = listOf(10, 0, 0, 1, 21)
 		adjacentShelf(sizes, 0, 1) shouldBe 3

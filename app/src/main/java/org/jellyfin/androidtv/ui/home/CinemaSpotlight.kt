@@ -82,7 +82,8 @@ internal suspend fun ApiClient.featuredMovies(profile: android.content.SharedPre
 			if (ids.isEmpty()) return emptyList()
 			val expanded = itemsApi.getItems(
 				ids = ids, imageTypeLimit = 1, includeItemTypes = setOf(BaseItemKind.MOVIE),
-				fields = ItemRepository.browseFields + ItemFields.MEDIA_STREAMS + ItemFields.LOCAL_TRAILER_COUNT,
+				fields = ItemRepository.browseFields + ItemFields.MEDIA_STREAMS + ItemFields.LOCAL_TRAILER_COUNT +
+					ItemFields.TAGS + ItemFields.PROVIDER_IDS,
 			).content.items.associateBy { it.id }
 			return ids.mapNotNull { expanded[it] }
 		}

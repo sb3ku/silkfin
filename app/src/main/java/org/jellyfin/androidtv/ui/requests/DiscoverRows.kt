@@ -1,15 +1,22 @@
 package org.jellyfin.androidtv.ui.requests
 
 import org.jellyfin.androidtv.ui.base.LoadingShelf
+import org.jellyfin.androidtv.ui.itemdetail.RatingBadges
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import org.jellyfin.androidtv.ui.base.CinemaIvory
+import org.jellyfin.androidtv.ui.base.Icon
+import org.jellyfin.androidtv.ui.base.button.ButtonBase
+import org.jellyfin.androidtv.ui.base.button.ButtonDefaults
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
@@ -24,6 +31,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
@@ -34,6 +42,45 @@ import org.jellyfin.androidtv.ui.base.CinemaText
 import org.jellyfin.androidtv.ui.base.Text
 import org.jellyfin.androidtv.ui.base.dialog.DialogBase
 import org.jellyfin.sdk.model.api.BaseItemDto
+
+internal class DiscoverShelfLayout(width: Dp, height: Dp) {
+	val header = 22.dp
+	val gap = 8.dp
+	val rowSpace = 18.dp
+	val top = header + gap + 5.dp
+	val bottom = 12.dp
+	// Fit two complete shelves when possible. Leave a small allowance for pixel rounding.
+	private val available = height - top - bottom - rowSpace - header - gap - 4.dp
+	val tileWidth = minOf((width - 12.dp * 6) / 7, maxOf(90.dp, available / 3))
+	val tileHeight = tileWidth * 1.5f
+	val spacing = (width - tileWidth * 7) / 6
+	val rankWidth = (width - tileWidth * 5 - spacing * 4) / 4
+}
+
+// Only the column scrolls. Leave the focused tile in place whenever its heading and shadow fit.
+internal class DiscoverScrollSpec(private val heading: Float, private val bottom: Float) : BringIntoViewSpec {
+	override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
+		val spare = containerSize - size
+		if (spare <= 0f) return 0f
+		val top = heading.coerceAtMost(spare)
+		return offset - offset.coerceIn(top, (spare - bottom).coerceAtLeast(top))
+	}
+}
+
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun DiscoverViewport(content: @Composable ColumnScope.(DiscoverShelfLayout) -> Unit) {
+	BoxWithConstraints(Modifier.fillMaxSize()) {
+		val layout = remember(maxWidth, maxHeight) { DiscoverShelfLayout(maxWidth, maxHeight) }
+		val density = LocalDensity.current
+		val scroll = remember(density, layout) {
+			with(density) { DiscoverScrollSpec(layout.top.toPx(), layout.bottom.toPx()) }
+		}
+		CompositionLocalProvider(LocalBringIntoViewSpec provides scroll) {
+			Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) { content(layout) }
+		}
+	}
+}
 
 internal fun adjacentShelf(sizes: List<Int>, index: Int, direction: Int): Int? {
 	require(direction == -1 || direction == 1)
@@ -139,12 +186,7 @@ internal fun DiscoverRows(
 		return
 	}
 	val rows = remember(section, shelves) { section.shelves(shelves.orEmpty()) }
-	val previews = remember(rows) {
-		rows.previews().mapIndexed { index, shelf ->
-			if (shelf.key == "trending") rows[index].copy(title = "Trending Top 10", items = rows[index].items.take(10), hasMore = false)
-			else shelf
-		}
-	}
+	val previews = remember(rows) { rows.previews() }
 	val picks = remember(rows, library, history) { featurePicks(rows, library.orEmpty(), history) }
 	val feature = remember { FocusRequester() }
 	val above = if (picks.isNotEmpty()) feature else tab
@@ -160,14 +202,16 @@ internal fun DiscoverRows(
 		}
 	}
 	key(section, retry) {
-		Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+		DiscoverViewport { layout ->
 			val hasCollections = section == DiscoverySection.ForYou && (library == null || collections.isNotEmpty())
 			val height = if (hasCollections) 221.dp else 164.dp
-			if (picks.isNotEmpty()) DiscoveryFeature(picks, tab, menu, feature, height, ::select)
+			if (picks.isNotEmpty()) DiscoveryFeature(picks, tab, menu, feature, height, ::select, library.orEmpty())
 			else if (shelves == null && error == null) LoadingShelf(height, 1)
 			if (section == DiscoverySection.ForYou) {
-				if (library == null) LoadingShelf(146.5.dp, 3)
-				else if (collections.isNotEmpty()) CollectionStrip(collections, menu, above)
+				if (library == null) {
+					LoadingShelf(146.5.dp, 3)
+					Spacer(Modifier.height(7.dp)) // Match the collection strip’s 25 dp bottom inset.
+				} else if (collections.isNotEmpty()) CollectionStrip(collections, menu, above)
 			}
 			if (rows.isEmpty() && (shelves != null || error != null)) {
 				Text(
@@ -181,15 +225,13 @@ internal fun DiscoverRows(
 			}
 			previews.forEachIndexed { index, shelf ->
 				key(shelf.key) {
-					PagedShelf(client, shelf) { page, status, onFocus ->
-						val previous = adjacentShelf(sizes, index, -1)?.let { posters[it] }
-							?: above.takeIf { section != DiscoverySection.ForYou || collections.isEmpty() }
-						val next = adjacentShelf(sizes, index, 1)?.let { posters[it] }
-						DiscoverRow(
-							page, status, previous, menu, posters[index], next,
-							onExpand = { returnTo = index; expanded = rows[index] }, onFocus = onFocus, onSelect = ::select,
-						)
-					}
+					val previous = adjacentShelf(sizes, index, -1)?.let { posters[it] }
+						?: above.takeIf { section != DiscoverySection.ForYou || collections.isEmpty() }
+					val next = adjacentShelf(sizes, index, 1)?.let { posters[it] }
+					DiscoverRow(
+						shelf, layout, previous, menu, posters[index], next, library.orEmpty(),
+						onExpand = { returnTo = index; expanded = rows[index] }, onSelect = ::select,
+					)
 				}
 			}
 		}
@@ -249,12 +291,10 @@ private fun PagedShelf(
 
 @Composable
 private fun DiscoverRow(
-	shelf: DiscoveryShelf, status: String?, top: FocusRequester?, menu: FocusRequester,
-	landing: FocusRequester, below: FocusRequester?,
-	onExpand: () -> Unit, onFocus: (Int) -> Unit, onSelect: (RequestTitle) -> Unit,
+	shelf: DiscoveryShelf, layout: DiscoverShelfLayout, top: FocusRequester?, menu: FocusRequester,
+	landing: FocusRequester, below: FocusRequester?, library: List<BaseItemDto>,
+	onExpand: () -> Unit, onSelect: (RequestTitle) -> Unit,
 ) {
-	val reveal = remember { BringIntoViewRequester() }
-	var focused by remember { mutableStateOf(false) }
 	var poster by remember { mutableStateOf<RequestTitle?>(null) }
 	var lastPoster by remember { mutableIntStateOf(-1) }
 	val target = shelfPosterIndex(lastPoster, shelf.items.size)
@@ -262,24 +302,18 @@ private fun DiscoverRow(
 		if (top != null) up = top
 		down = below ?: FocusRequester.Cancel
 	}
-	LaunchedEffect(focused) {
-		// Scroll the heading and captions into view, not only the focusable poster.
-		if (focused) reveal.bringIntoView()
-	}
-
 	Column(
-		Modifier.fillMaxWidth().bringIntoViewRequester(reveal)
-			.onFocusChanged { focused = it.hasFocus }
+		Modifier.fillMaxWidth()
 			.focusProperties {
 				// Enter from the hero or collections on a poster, even over the View all tile.
 				onEnter = {
 					if (target != null && requestedFocusDirection == FocusDirection.Down) landing.requestFocus()
 				}
 			}
-			.focusGroup().padding(bottom = 43.dp),
+			.focusGroup().padding(bottom = layout.rowSpace),
 	) {
 		Row(
-			Modifier.fillMaxWidth().height(22.5.dp),
+			Modifier.fillMaxWidth().height(layout.header),
 			verticalAlignment = Alignment.CenterVertically,
 		) {
 			Text(
@@ -288,48 +322,63 @@ private fun DiscoverRow(
 				letterSpacing = (-0.65).sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
 			)
 			Spacer(Modifier.width(18.dp))
-			if (focused) poster?.let { item ->
+			poster?.let { item ->
 				val badge = LocalRequestProgress.current.resolve(item)
-				val caption = listOf(item.title, item.metadata, releaseLabel(item.releaseDate).orEmpty(), badge.status, etaLabel(badge.etaSeconds).orEmpty()).filter(String::isNotBlank).joinToString("  ·  ")
+				val scores = item.visibleScores(library)
+				Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+					RatingBadges(scores)
+				}
+				val caption = listOfNotNull(
+					item.title, item.kind, item.year?.toString(), releaseLabel(item.releaseDate), badge.status, etaLabel(badge.etaSeconds),
+				).filter(String::isNotBlank).joinToString("  ·  ")
 				Text(
-					caption, Modifier.weight(1f), color = CinemaMuted,
+					caption, Modifier.weight(1f).padding(start = 9.dp), color = CinemaMuted,
 					fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
 				)
 			}
-			if (status != null) Text(status, color = CinemaMuted, fontSize = 13.sp)
 		}
-		Spacer(Modifier.height(12.dp))
-		BoxWithConstraints(Modifier.fillMaxWidth()) {
-			val posterWidth = (maxWidth - 72.dp) / 7f
-			// Paging can make the shelf virtually endless. Keep View all in the first screenful.
-			val expandAfter = minOf(if (shelf.key == "trending") 3 else 4, shelf.items.lastIndex)
-			LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-				itemsIndexed(shelf.items, key = { _, item -> "${item.type}-${item.tmdbId}" }) { position, item ->
-					Row(verticalAlignment = Alignment.Bottom) {
-						if (shelf.key == "trending") Text(
-							(position + 1).toString(), Modifier.padding(end = 4.dp), color = Color(0xFFB8B8BE),
-							fontSize = 66.sp, fontWeight = FontWeight.Bold, letterSpacing = (-4).sp, lineHeight = 72.sp,
-						)
-						DiscoveryTile(
-							item, vertical.width(posterWidth)
-								.then(if (position == target) Modifier.focusRequester(landing) else Modifier)
-								.onFocusChanged {
-									if (it.isFocused) {
-										lastPoster = position
-										poster = item
-										onFocus(position)
-									} else if (poster == item) poster = null
-								}.focusProperties {
-									if (position == 0) left = menu
-								},
-						) { onSelect(item) }
-						if (position == expandAfter) {
-							Spacer(Modifier.width(12.dp))
-							RequestButton("View all", vertical.align(Alignment.CenterVertically), icon = R.drawable.wave_right, onClick = onExpand)
-						}
-					}
+		Spacer(Modifier.height(layout.gap))
+		val tile = vertical.width(layout.tileWidth).height(layout.tileHeight)
+		Row(horizontalArrangement = Arrangement.spacedBy(layout.spacing)) {
+			shelf.items.forEachIndexed { position, item ->
+				Row(verticalAlignment = Alignment.Bottom) {
+					if (shelf.key == "trending") Text(
+						(position + 1).toString(), Modifier.width(layout.rankWidth), color = Color(0xFFB8B8BE),
+						fontSize = 66.sp, fontWeight = FontWeight.Bold, letterSpacing = (-4).sp, lineHeight = 72.sp,
+					)
+					DiscoveryTile(
+						item, tile.then(if (position == target) Modifier.focusRequester(landing) else Modifier)
+							.onFocusChanged {
+								if (it.isFocused) {
+									lastPoster = position
+									poster = item
+								} else if (poster == item) poster = null
+							}.focusProperties { if (position == 0) left = menu },
+					) { onSelect(item) }
 				}
 			}
+			ViewAllTile(tile.focusProperties { right = FocusRequester.Cancel }, onExpand)
+		}
+	}
+}
+
+@Composable
+private fun ViewAllTile(modifier: Modifier, onClick: () -> Unit) {
+	val shape = RoundedCornerShape(8.dp)
+	var focused by remember { mutableStateOf(false) }
+	val ink = if (focused) CinemaNight else CinemaIvory
+	ButtonBase(
+		onClick = onClick, shape = shape,
+		modifier = modifier.onFocusChanged { focused = it.isFocused }
+			.border(1.dp, if (focused) CinemaIvory else Color(0x24FFFFFF), shape),
+		colors = ButtonDefaults.colors(containerColor = Color(0xFF202126), focusedContainerColor = CinemaIvory),
+	) {
+		Column(
+			Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally,
+			verticalArrangement = Arrangement.spacedBy(8.dp),
+		) {
+			Icon(painterResource(R.drawable.wave_right), null, Modifier.size(23.dp), tint = ink)
+			Text("View all", color = ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
 		}
 	}
 }

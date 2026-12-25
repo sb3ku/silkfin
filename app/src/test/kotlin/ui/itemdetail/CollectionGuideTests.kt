@@ -26,6 +26,13 @@ class CollectionGuideTests : FunSpec({
 	fun remote(name: String, year: Int, number: Int) =
 		requireNotNull(requestShortcut(name, "movie", number)).copy(year = year)
 
+	test("A collection uses the shared franchise name only when all releases agree") {
+		val first = movie("Example and the Lost Key", 2010, 1)
+		val second = movie("Example and the New Door", 2012, 2)
+		discoveryCollections(listOf(first, second)).single().title shouldBe "Example"
+		discoveryCollections(listOf(first, second.copy(name = "The Return"))).single().title shouldBe first.name
+	}
+
 	test("Combined files cover their full range and a verified schedule can reveal a trailing gap") {
 		val episodes = listOf(episode(1, 3), episode(5), episode(6).copy(parentIndexNumber = 2))
 		episodeNotices(1, episodes, emptyList(), today, false) shouldBe listOf(EpisodeNotice(4))

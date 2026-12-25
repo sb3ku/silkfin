@@ -27,8 +27,6 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.Font
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -92,7 +90,6 @@ private val BaseItemDto.statusLabel get() = when {
 	else -> null
 }
 
-private val serif = FontFamily(Font(R.font.dm_serif_display))
 private val softGold = Color(0xFFE4C9A1)
 private val tileShape = RoundedCornerShape(9.dp)
 
@@ -137,7 +134,7 @@ internal class FranchisePresenter : DetailCardPresenter<Franchise>() {
 					Icon(painterResource(R.drawable.wave_right), null, Modifier.size(15.dp), CinemaIvory)
 				}
 				Spacer(Modifier.weight(1f))
-				Text(item.title, color = CinemaIvory, fontSize = 22.sp, fontFamily = serif, maxLines = 1, overflow = TextOverflow.Ellipsis)
+				Text(item.title, color = CinemaIvory, fontSize = 20.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold, letterSpacing = (-.65).sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
 				Text(item.summary, color = CinemaMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
 				Spacer(Modifier.height(9.dp))
 				ProgressLine(item.progress, Modifier.fillMaxWidth())
@@ -229,8 +226,10 @@ internal fun FranchiseScreen(franchise: Franchise, close: () -> Unit, open: (Bas
 			Column(Modifier.padding(horizontal = 47.dp).weight(1f), verticalArrangement = Arrangement.Center) {
 				Text(listOf("COLLECTION", franchise.years).filter { it.isNotBlank() }.joinToString("    ·    "),
 					color = softGold, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.6.sp)
-				Text(franchise.title, Modifier.width(530.dp), color = CinemaIvory, fontSize = 43.sp, lineHeight = 53.sp,
-					fontFamily = serif, maxLines = 1, letterSpacing = (-1).sp, overflow = TextOverflow.Ellipsis)
+				val longTitle = franchise.title.length > 23
+				Text(franchise.title, Modifier.width(530.dp), color = CinemaIvory,
+					fontSize = if (longTitle) 29.sp else 38.sp, lineHeight = if (longTitle) 32.sp else 48.sp,
+					fontWeight = FontWeight.Bold, maxLines = 2, letterSpacing = (-1.15).sp, overflow = TextOverflow.Ellipsis)
 				Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
 					ProgressLine(franchise.progress, Modifier.width(128.dp))
 					Text(franchise.summary, Modifier.padding(start = 11.dp),

@@ -30,8 +30,19 @@ internal const val ACCENT = "accent"
 internal const val AMBIENT = "ambient"
 internal const val CAROUSEL = "carousel"
 internal const val ROTATE = "rotate"
-internal val menuSections = listOf("Search", "Discover", "Surprise Me", "Libraries", "Genres", "Favorites", "My library")
-internal fun sidebar(saved: String?) = HomeLayout.decode(menuSections, saved)
+internal val libraryShortcuts = setOf("Favorites", "Genres", "Surprise Me", "Other libraries")
+private val menuSections = listOf("Search", "Discover", "Libraries", "My library") + libraryShortcuts
+
+internal fun sidebar(saved: String?): HomeLayout {
+	if (saved.isNullOrBlank()) return HomeLayout(menuSections, hidden = libraryShortcuts)
+	// Older profiles moved or hid all their libraries as one group.
+	val entries = saved.split('|')
+	val migrated = if (entries.any { it.trimStart('-', '+') == "Other libraries" }) saved else entries.joinToString("|") {
+		if (it.trimStart('-', '+') == "Libraries") "$it|${it.replace("Libraries", "Other libraries")}" else it
+	}
+	return HomeLayout.decode(menuSections, migrated)
+}
+
 internal val accents = listOf("Ivory", "Champagne", "Sage", "Mist", "Rose")
 internal fun accent(index: Int) = when (index) {
 	1 -> Color(0xFFEACD94)
@@ -63,18 +74,23 @@ internal fun SidebarEditor(close: () -> Unit) {
 	val prefs = SilkfinPrefs.store(LocalContext.current)
 	var layout by remember { mutableStateOf(sidebar(prefs.getString(SIDEBAR, null))) }
 	HomeDialog("Customize sidebar", close) {
-		Text("Home and Settings stay accessible. Libraries move together. Discover requires a paired account.",
+		Text("Hide Favorites, Genres, Surprise Me or other libraries here to move them to My Library. Discover needs a paired account.",
 			color = CinemaMuted, fontSize = 13.sp)
 		Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
 			RequestButton("Save") { prefs.edit().putString(SIDEBAR, layout.encode()).apply(); close() }
-			RequestButton("Reset") { layout = HomeLayout(menuSections) }
+			RequestButton("Reset") { layout = sidebar(null) }
 			RequestButton("Cancel", onClick = close)
 		}
 		LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
 			itemsIndexed(layout.order, key = { _, name -> name }) { index, name ->
 				val hidden = name in layout.hidden
+				val label = when (name) {
+					"Libraries" -> "Movies & TV Shows"
+					"My library" -> "My Library"
+					else -> name
+				}
 				Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-					Text(name, Modifier.weight(1f), color = if (hidden) CinemaMuted else CinemaIvory,
+					Text(label, Modifier.weight(1f), color = if (hidden) CinemaMuted else CinemaIvory,
 						fontWeight = FontWeight.Medium, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
 					RequestButton("Up", enabled = index > 0) { layout = layout.move(name, -1) }
 					RequestButton("Down", enabled = index < layout.order.lastIndex) { layout = layout.move(name, 1) }

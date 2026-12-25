@@ -34,6 +34,22 @@ class DetailFeatureTests : FunSpec({
 			DetailScores("7.4", true, "82%", true)
 	}
 
+	test("Named ratings keep their sources and displace the unattributed community average") {
+		val local = movie.copy(communityRating = 7.582f).detailScores()
+		local.forDisplay() shouldBe DetailScores("7.6", false, null, false)
+		local.forDisplay(7.7, 93) shouldBe DetailScores(null, false, "93%", true, "7.7")
+		val tagged = movie.copy(tags = listOf("TMDB: 8.2", "IMDb: 8.4", "Tomatometer: 75%"))
+		tagged.detailScores().forDisplay(8.1, 90) shouldBe DetailScores("8.4", true, "75%", true, "8.2")
+		local.forDisplay(7.7, 93, 7.1, 84) shouldBe DetailScores("7.1", true, "93%", true, "7.7", 84)
+	}
+
+	test("A companion cannot relabel a generic critic score or replace an explicit TMDB score") {
+		val local = movie.copy(criticRating = 80f, tags = listOf("TMDB: 8.2")).detailScores()
+		local.forDisplay(7.7, 93) shouldBe DetailScores(null, false, "80%", false, "8.2")
+		movie.detailScores().forDisplay(0.0, 0) shouldBe DetailScores(null, false, "0%", true)
+		movie.detailScores().forDisplay(Double.NaN, 110) shouldBe DetailScores(null, false, null, false)
+	}
+
 	test("Timeline uses premiere order, preserves the open cut and excludes unrelated collections") {
 		val alternative = movie.copy(id = UUID.randomUUID())
 		val early = movie.copy(id = UUID.randomUUID(), providerIds = null, premiereDate = LocalDateTime.of(2002, 1, 2, 0, 0))

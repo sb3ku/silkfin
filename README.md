@@ -10,11 +10,17 @@
 
 ![Drive movie page with title artwork, format badges, playback controls and the cast in focus](docs/images/film.png)
 
-Silkfin brings the film artwork forward and keeps the controls close. Pick a genre from the sidebar, browse the cast, check the audio mix or jump to a chapter with the same remote you use for playback.
+Silkfin brings the film artwork forward and keeps the controls close. Pick a genre in My Library, browse the cast, check the audio mix or jump to a chapter with the same remote you use for playback.
 
 Built on [Jellyfin for Android TV 0.20.2](https://github.com/jellyfin/jellyfin-androidtv/tree/v0.20.2). Silkfin is an independent fork. You bring your own Jellyfin server and media.
 
 [Explore the gallery and installation guide](https://sb3ku.github.io/silkfin/) · [Release history](CHANGES.md)
+
+## New in 2.3.1 · Simpler navigation and movie ratings
+
+- **Discover** — Move across a fixed row of up to six posters, or four ranked picks. **View all** comes last and opens the complete grid. Up and Down keep your place in each row.
+- **Ratings** — See separate audience and critic scores on Home, movie details and Discover where available. The optional companion adds IMDb and both Rotten Tomatoes scores alongside TMDB. Scroll through previews without a new lookup for every poster.
+- **Sidebar** — Home, Search, Discover, Movies, TV Shows and My Library are the defaults when available. Find Favorites, Genres, Surprise Me and other libraries in **My Library**. Existing custom layouts carry over. Choose **Settings → Silkfin → Sidebar → Reset → Save** to use the new defaults.
 
 ## New in 2.3 · Remote shortcuts
 
@@ -43,7 +49,7 @@ For read-only media, turn off **Save subtitles into media folders** in the Jelly
 2. **Follow a story.** See viewing dates, episode gaps and upcoming premieres. Browse available and missing films together with the companion. Story order appears for recognized Middle-earth and Star Wars films or collections with complete, unique `Story order: N` tags.
 3. **Pick up where you left off.** New profiles rewind five seconds on resume. Silkfin remembers audio mixes per series, updates playback info live and offers automatic night sound from 22:00 to 07:00. A credits prompt can preview the next consecutive episode.
 4. **Track requests.** The [optional Seerr companion](companion/) adds full-history filters, a library calendar, transfer details and a Ready to watch row. Speed is estimated from remaining bytes and time. Episode gaps open a whole-season review.
-5. **Make a profile yours.** Use My library for viewing history, custom lists, ratings and hidden suggestions. Choose an accent and spacing, then reorder or hide sidebar items.
+5. **Make a profile yours.** Use My Library for viewing history, custom lists, ratings and hidden suggestions. Choose an accent and spacing, then reorder or hide sidebar items.
 6. **Browse with fewer interruptions.** Home rechecks recent feature IDs and loads the first backdrop before other artwork. Charcoal panels, focus transitions and optional ambient artwork keep the controls readable.
 
 **Cinema Mode** is off by default. In **Settings → Silkfin → Cinema Mode & sound**, enable a short introduction with title artwork and format badges. Add a local trailer if you like. Press OK to skip or Back to cancel. Resumes go straight to playback. On fresh movie starts the introduction replaces server pre-rolls.
@@ -52,7 +58,7 @@ For read-only media, turn off **Save subtitles into media folders** in the Jelly
 
 | On the TV | In Silkfin |
 | --- | --- |
-| **Finding a film** | Libraries move into a collapsible sidebar. A second drawer opens genres beside it, keeping the artwork in view. |
+| **Finding a film** | Open Movies or TV Shows from the sidebar. Choose My Library → Genres to browse by genre. |
 | **Picking up a series** | Continue Watching keeps one unfinished episode per show. The most recently played episode gets the spot. Switch seasons right on the series page. |
 | **Deciding what to watch** | The TV uses your playback history, shared genres and community ratings to suggest titles from your own library. |
 | **Checking a movie** | Cast, chapters, similar films and file details share one screen. Check the codec, HDR format, bitrate or audio channels before pressing Play. |
@@ -105,8 +111,8 @@ adb install -r silkfin.apk
 ## What’s included
 
 - **Standard Jellyfin** handles sign-in, library access, playback and watched state. For seek thumbnails, enable Trickplay or chapter image extraction on the server.
-- **Optional Seerr integration** requires the [server companion](companion/) and one paired Jellyfin administrator. The [2.1.0 archive](https://github.com/sb3ku/silkfin/releases/download/v2.1.0/Silkfin.Seerr.zip) is unchanged and targets Jellyfin Server 12.4.0. Its API key stays on your server. The companion can create requests and manage pending approvals and cancellations. It has no movie removal or download cleanup endpoints.
-- **Metadata** comes from your server. IMDb and Rotten Tomatoes badges need explicitly attributed ratings. Unattributed values use a star or Critics label. The paired companion can supply TMDB ratings. Trailer links may require another TV app.
+- **Optional Seerr integration** requires the [server companion](companion/) and one paired Jellyfin administrator. The [2.3.1 archive](https://github.com/sb3ku/silkfin/releases/download/v2.3.1/Silkfin.Seerr.zip) targets Jellyfin Server 12.4.0. Its API key stays on your server. The companion can create requests and manage pending approvals and cancellations. It has no movie removal or download cleanup endpoints.
+- **Metadata** comes from your server. IMDb and Rotten Tomatoes labels need explicitly attributed ratings. Unattributed values use a star or Critics label. The paired companion can supply TMDB and IMDb scores along with Rotten Tomatoes critic and audience percentages. Opening movie details can make a lookup through Seerr. This product uses the TMDB API but is not endorsed or certified by TMDB. Trailer links may require another TV app.
 - **Crash reporting** and log inclusion are on by default. Reports go to the configured Jellyfin server. Logs can contain playback details and filenames. Change both options under **Settings → Crash reporting**. See [data and privacy](docs/privacy.md).
 
 ## Build from source

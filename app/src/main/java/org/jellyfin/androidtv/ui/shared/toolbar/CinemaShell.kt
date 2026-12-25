@@ -12,10 +12,14 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,6 +64,7 @@ import org.jellyfin.androidtv.ui.requests.LocalRequestAccess
 import org.jellyfin.androidtv.ui.requests.rememberRequestAccess
 import org.jellyfin.androidtv.ui.settings.AMBIENT
 import org.jellyfin.androidtv.ui.settings.compat.SettingsViewModel
+import org.jellyfin.androidtv.ui.settings.libraryShortcuts
 import org.jellyfin.androidtv.util.apiclient.getUrl
 import org.jellyfin.androidtv.util.apiclient.primaryImage
 import org.jellyfin.androidtv.util.sdk.toPublicUser
@@ -90,6 +95,11 @@ internal fun BaseItemDto.libraryTitle(libraries: Collection<BaseItemDto>): Strin
 		}
 	}
 	return name?.takeIf { it.isNotBlank() } ?: "Library"
+}
+
+private val BaseItemDto.menuSection: String get() = when (collectionType) {
+	CollectionType.MOVIES, CollectionType.TVSHOWS -> "Libraries"
+	else -> "Other libraries"
 }
 
 // Fragment navigation detaches the whole Compose view while the grid is open.
@@ -160,7 +170,21 @@ internal fun CinemaShell(
 		}
 	}
 	val currentLibrary = items.firstOrNull { it.id.toString() == libraryId }
+	val groups = remember(items) { items.groupBy { it.menuSection } }
+	val shortcuts = order.order.filter {
+		it in order.hidden && it in libraryShortcuts && (it != "Other libraries" || it in groups)
+	}
+	val activeEntry = when (page) {
+		CinemaPage.Requests -> if (access.client != null) "Discover" else ""
+		CinemaPage.Genres -> "Genres"
+		CinemaPage.Search -> "Search"
+		CinemaPage.Library -> currentLibrary?.menuSection.orEmpty()
+		CinemaPage.Favorites -> "Favorites"
+		CinemaPage.Home -> ""
+	}
+	val activeMenu = if (activeEntry in shortcuts) "My library" else activeEntry
 	val menu = remember { FocusRequester() }
+	val personalFocus = remember { FocusRequester() }
 	val opener = viewModel { LibraryOpener() }
 	var returning by remember { mutableStateOf<String?>(null) }
 	LifecycleResumeEffect(opener) {
@@ -170,7 +194,15 @@ internal fun CinemaShell(
 	val returnFocus = remember { FocusRequester() }
 	// Switching between the Android grid and Compose can put focus on Home when the
 	// outgoing view finally detaches. Restore the exact opener until the first remote input.
-	val restoreTarget = restoreShortcut ?: returnFocus.takeIf { returning != null && items.any { it.id.toString() == returning } }
+	val returnEntry = items.firstOrNull { it.id.toString() == returning }?.menuSection
+	val restoreTarget = restoreShortcut ?: returnFocus.takeIf { returnEntry != null && returnEntry !in order.hidden }
+	val restorePersonal = returnEntry in shortcuts && "My library" !in order.hidden
+	LaunchedEffect(restorePersonal) {
+		if (restorePersonal) {
+			opener.pending = null
+			personal = true
+		}
+	}
 	var receivedInput by remember(restoreTarget) { mutableStateOf(false) }
 	val genreTrigger = remember { FocusRequester() }
 	var railFocused by remember { mutableStateOf(false) }
@@ -262,7 +294,6 @@ internal fun CinemaShell(
 			activity?.startActivity(ActivityDestinations.startup(activity))
 			activity?.finishAfterTransition()
 		}
-		if (personal) org.jellyfin.androidtv.ui.home.PersonalLibrary { personal = false }
 		if (surprise) org.jellyfin.androidtv.ui.home.SurpriseMe { surprise = false }
 		if (profile) CinemaProfile(
 			name = user?.name.orEmpty(), server = server?.name,
@@ -291,6 +322,117 @@ internal fun CinemaShell(
 			},
 		)
 
+		@Composable
+		fun MenuEntries(entries: List<String>, reveal: Float, nested: Boolean = false) {
+			val button = if (nested) Modifier.background(Color(0x15FFFFFF), CircleShape) else Modifier
+			for (entry in entries) key(entry) {
+				val active = if (nested) personalFocus.takeIf { activeEntry == entry } else menu.takeIf { activeMenu == entry }
+				when (entry) {
+					"Search" -> {
+						MenuEntry("Search", R.drawable.wave_search, reveal, active) {
+							if (page == CinemaPage.Search) contentFocus.requestFocus() else navigation.navigate(Destinations.search())
+						}
+					}
+					"Discover" -> {
+						if (access.client != null) {
+							MenuEntry("Discover", R.drawable.wave_discover, reveal, active) {
+								if (page == CinemaPage.Requests) contentFocus.requestFocus() else navigation.navigate(Destinations.requests)
+							}
+						}
+					}
+					"Surprise Me" -> {
+						MenuEntry("Surprise Me", R.drawable.ic_shuffle, reveal, modifier = button) {
+							personal = false
+							surprise = true
+						}
+					}
+					"Libraries", "Other libraries" -> {
+						for (item in groups[entry].orEmpty()) key(item.id) {
+							val icon = when (item.collectionType) {
+								CollectionType.MOVIES -> R.drawable.wave_film
+								CollectionType.TVSHOWS -> R.drawable.btr_nav_series
+								CollectionType.MUSIC -> R.drawable.wave_music
+								else -> R.drawable.cinema_library
+							}
+							val label = item.libraryTitle(items)
+							val selected = item.id.toString() == libraryId
+							val cinematic = item.collectionType in setOf(CollectionType.MOVIES, CollectionType.TVSHOWS, CollectionType.MUSIC)
+							fun openGrid() {
+								personal = false
+								opener.pending = item.id.toString()
+								if (activity != null) ItemLauncherHelper.launchUserView(activity, item.copy(
+									name = label, displayPreferencesId = item.displayPreferencesId ?: item.id.toString(),
+								))
+							}
+							MenuEntry(
+								label, icon, reveal, active.takeIf { selected },
+								modifier = button.then(if (returning == item.id.toString()) Modifier.focusRequester(returnFocus) else Modifier).onFocusChanged {
+									if (nested) return@onFocusChanged
+									if (it.isFocused) previewLibrary = item
+									else if (previewLibrary?.id == item.id) previewLibrary = null
+								},
+								onLongClick = if (cinematic) ::openGrid else null,
+							) {
+								personal = false
+								when {
+									selected -> contentFocus.requestFocus()
+									cinematic -> navigation.navigate(Destinations.cinemaLibrary(item), replace = page == CinemaPage.Library)
+									else -> openGrid()
+								}
+							}
+						}
+					}
+					"Genres" -> {
+						MenuEntry(
+							"Genres", R.drawable.wave_grid, reveal, active,
+							modifier = if (nested) button else Modifier.focusRequester(genreTrigger).onPreviewKeyEvent {
+								if (it.key != Key.DirectionRight || it.type != KeyEventType.KeyDown) false
+								else { genres = true; true }
+							},
+							hasDrawer = !nested,
+							expanded = genres,
+						) {
+							personal = false
+							genres = true
+						}
+					}
+					"Favorites" -> {
+						MenuEntry("Favorites", R.drawable.wave_heart, reveal, active, button) {
+							personal = false
+							if (page == CinemaPage.Favorites) contentFocus.requestFocus() else navigation.navigate(Destinations.cinemaBrowse())
+						}
+					}
+					"My library" -> MenuEntry(
+						"My Library", R.drawable.wave_chapters, reveal, active,
+						modifier = if ("Genres" in shortcuts) Modifier.focusRequester(genreTrigger) else Modifier,
+						expanded = genres && "Genres" in shortcuts,
+					) {
+						returning = null
+						personal = true
+					}
+				}
+			}
+		}
+
+		if (personal) org.jellyfin.androidtv.ui.home.PersonalLibrary(shortcuts = {
+			if (shortcuts.isNotEmpty()) {
+				val first = remember { FocusRequester() }
+				Row(
+					Modifier.padding(top = 14.dp).horizontalScroll(rememberScrollState()).focusRequester(first).focusGroup(),
+					horizontalArrangement = Arrangement.spacedBy(8.dp),
+				) { MenuEntries(shortcuts, 1f, nested = true) }
+				val landing = when {
+					restorePersonal -> returnFocus
+					activeEntry in shortcuts -> personalFocus
+					else -> first
+				}
+				LaunchedEffect(landing) {
+					withFrameNanos { }
+					landing.requestFocus()
+				}
+			}
+		}) { personal = false }
+
 		CinemaNavigation(
 			modifier = Modifier
 				.onFocusChanged { railFocused = it.hasFocus }
@@ -311,88 +453,11 @@ internal fun CinemaShell(
 			onSettings = { settings.show() },
 			onSwitch = { profile = true },
 		) { reveal ->
-			val hiddenPage = when (page) {
-				CinemaPage.Requests -> "Discover"
-				CinemaPage.Genres -> "Genres"
-				CinemaPage.Search -> "Search"
-				CinemaPage.Library -> "Libraries"
-				CinemaPage.Favorites -> "Favorites"
-				CinemaPage.Home -> ""
-			} in order.hidden
-			val home = hiddenPage || page == CinemaPage.Home || (page == CinemaPage.Library && currentLibrary == null) ||
-				(page == CinemaPage.Requests && access.client == null)
+			val home = activeMenu.isEmpty() || activeMenu in order.hidden
 			MenuEntry("Home", R.drawable.wave_home, reveal, menu.takeIf { home }) {
 				if (page == CinemaPage.Home) contentFocus.requestFocus() else navigation.reset(clearHistory = true)
 			}
-			for (entry in order.order.filterNot { it in order.hidden }) key(entry) {
-				when (entry) {
-					"Search" -> {
-						MenuEntry("Search", R.drawable.wave_search, reveal, menu.takeIf { page == CinemaPage.Search }) {
-							if (page == CinemaPage.Search) contentFocus.requestFocus() else navigation.navigate(Destinations.search())
-						}
-					}
-					"Discover" -> {
-						if (access.client != null) {
-							MenuEntry("Discover", R.drawable.wave_discover, reveal, menu.takeIf { page == CinemaPage.Requests }) {
-								if (page == CinemaPage.Requests) contentFocus.requestFocus() else navigation.navigate(Destinations.requests)
-							}
-						}
-					}
-					"Surprise Me" -> {
-						MenuEntry("Surprise Me", R.drawable.ic_shuffle, reveal, null) { surprise = true }
-					}
-					"Libraries" -> {
-						for (item in items) key(item.id) {
-							val icon = when (item.collectionType) {
-								CollectionType.MOVIES -> R.drawable.wave_film
-								CollectionType.TVSHOWS -> R.drawable.btr_nav_series
-								CollectionType.MUSIC -> R.drawable.wave_music
-								else -> R.drawable.cinema_library
-							}
-							val label = item.libraryTitle(items)
-							val selected = item.id.toString() == libraryId
-							val cinematic = item.collectionType in setOf(CollectionType.MOVIES, CollectionType.TVSHOWS, CollectionType.MUSIC)
-							fun openGrid() {
-								opener.pending = item.id.toString()
-								if (activity != null) ItemLauncherHelper.launchUserView(activity, item.copy(
-									name = label, displayPreferencesId = item.displayPreferencesId ?: item.id.toString(),
-								))
-							}
-							MenuEntry(
-								label, icon, reveal, menu.takeIf { selected },
-								modifier = Modifier.then(if (returning == item.id.toString()) Modifier.focusRequester(returnFocus) else Modifier).onFocusChanged {
-									if (it.isFocused) previewLibrary = item
-									else if (previewLibrary?.id == item.id) previewLibrary = null
-								},
-								onLongClick = if (cinematic) ::openGrid else null,
-							) {
-								when {
-									selected -> contentFocus.requestFocus()
-									cinematic -> navigation.navigate(Destinations.cinemaLibrary(item), replace = page == CinemaPage.Library)
-									else -> openGrid()
-								}
-							}
-						}
-					}
-					"Genres" -> {
-						MenuEntry(
-							"Genres", R.drawable.wave_grid, reveal, menu.takeIf { page == CinemaPage.Genres },
-							modifier = Modifier.focusRequester(genreTrigger).onPreviewKeyEvent {
-								if (it.key != Key.DirectionRight || it.type != KeyEventType.KeyDown) false
-								else { genres = true; true }
-							},
-							hasDrawer = true,
-							expanded = genres,
-						) { genres = true }
-					}
-					"Favorites" -> {
-						MenuEntry("Favorites", R.drawable.wave_heart, reveal, menu.takeIf { page == CinemaPage.Favorites }) {
-							if (page == CinemaPage.Favorites) contentFocus.requestFocus() else navigation.navigate(Destinations.cinemaBrowse())
-						}
-					}
-					"My library" -> MenuEntry("My library", R.drawable.wave_chapters, reveal, null) { personal = true }
-				}
-			}
+			MenuEntries(order.order - order.hidden, reveal)
 		}
 
 		CinemaNotice(message) { message = null }

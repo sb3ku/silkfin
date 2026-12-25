@@ -103,6 +103,53 @@ fake.Reply("/tv/19/season/3?language=en-US", """
 var episodes = (await client.EpisodesAsync(19,3))["items"]!.AsArray();
 Check(episodes.Count == 2 && episodes[0]!["airDate"]!.GetValue<string>() == "2025-02-01" &&
     episodes[0]!["overview"] == null && episodes[1]!["airDate"] == null);
+const string ratedMovie = """{"id":27,"title":"Same Name","releaseDate":"2021-02-01","mediaInfo":{"status":5},"voteAverage":7.8}""";
+fake.Reply("/movie/27?language=en-US", ratedMovie);
+Check((await client.TitleAsync("movie", 27))["criticsScore"] == null);
+foreach (var (response, expected) in new (string, int?)[] {
+    ("""{"title":"Same Name","year":2021,"criticsScore":0,"audienceScore":88,"url":"ignore-me"}""", 0),
+    ("""{"title":"Same Name","year":2021,"criticsScore":100}""", 100),
+    ("""{"title":"Same Name","year":2020,"criticsScore":67}""", null),
+    ("""{"title":"Other Name","year":2021,"criticsScore":67}""", null),
+    ("""{"title":"Same Name","year":2021,"criticsScore":101}""", null),
+    ("""{"title":"Same Name","year":2021,"criticsScore":-1}""", null),
+    ("""{"title":"Same Name","year":2021,"criticsScore":54.2}""", null),
+    ("""{"title":"Same Name","year":2021,"audienceScore":79}""", null),
+    ("bad response", null)
+})
+{
+    fake.Reply("/movie/27?language=en-US", ratedMovie);
+    fake.Reply("/movie/27/ratings", response);
+    var rated = await client.TitleAsync("movie", 27, critics: true);
+    Check(rated["criticsScore"]?.GetValue<int>() == expected && rated["rating"]!.GetValue<double>() == 7.8 &&
+        !rated.ToJsonString().Contains("ignore-me") && !rated.ContainsKey("audienceScore"));
+}
+const string movieWithId = """{"id":27,"title":"Same Name","releaseDate":"2021-02-01","imdbId":"tt1234567","mediaInfo":{"status":5}}""";
+const string validScores = """
+    {"rt":{"title":"Same Name","year":2021,"criticsScore":0,"audienceScore":100},
+     "imdb":{"url":"https://www.imdb.com/title/tt1234567/","criticsScore":7.4,"criticsScoreCount":2200}}
+    """;
+foreach (var (movieData, body, imdb, critics, audience) in new (string, string, double?, int?, int?)[] {
+    (movieWithId, validScores, 7.4, 0, 100),
+    (ratedMovie, validScores, 7.4, 0, 100),
+    (movieWithId, validScores.Replace("tt1234567", "tt7654321"), null, 0, 100),
+    (movieWithId, validScores.Replace("Same Name", "Other Name"), 7.4, null, null),
+    (movieWithId, validScores.Replace("2021", "2020"), 7.4, null, null),
+    (ratedMovie, validScores.Replace("imdb.com", "imdb.com.example.org"), null, 0, 100),
+    (ratedMovie, validScores.Replace("tt1234567", "tt1234567/trailer"), null, 0, 100),
+    (movieWithId, validScores.Replace("7.4", "0").Replace("100", "101"), null, 0, null),
+    (movieWithId, validScores.Replace("7.4", "10.1").Replace("100", "0"), null, 0, 0),
+    (movieWithId, "{}", null, null, null)
+})
+{
+    fake.Reply("/movie/27?language=en-US", movieData);
+    fake.Reply("/movie/27/ratingscombined", body);
+    var scores = await client.TitleAsync("movie", 27, ratings: true, critics: true);
+    Check(scores["imdbRating"]?.GetValue<double>() == imdb && scores["criticsScore"]?.GetValue<int>() == critics &&
+        scores["audienceScore"]?.GetValue<int>() == audience && !scores.ToJsonString().Contains("imdb.com"));
+}
+fake.Reply("/tv/27?language=en-US", """{"id":27,"name":"Same Name","firstAirDate":"2021-02-01","mediaInfo":{"status":5}}""");
+Check((await client.TitleAsync("tv", 27, critics: true, ratings: true))["criticsScore"] == null);
 Check(fake.Empty);
 Console.WriteLine("Config validation, catalog, pagination, request permissions and action validation passed.");
 

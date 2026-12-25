@@ -5,6 +5,7 @@ import io.kotest.matchers.shouldBe
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import org.jellyfin.androidtv.auth.repository.Session
+import org.jellyfin.androidtv.ui.itemdetail.DetailScores
 import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.BaseItemKind
 import java.time.LocalDate
@@ -40,6 +41,68 @@ class DiscoveryFeatureTests : FunSpec({
 		invalid.rating shouldBe null
 		invalid.genres.toSet() shouldBe setOf("Action", "Drama")
 		basic.genres shouldBe emptyList()
+	}
+
+	test("Movie scores survive saving without fabricating missing scores or mixing sources") {
+		val rated = title("""{"type":"movie","title":"Night","tmdbId":9,"year":2024,"rating":8.4,"criticsScore":0}""")
+		rated.previewScores(emptyList()).tmdb shouldBe "8.4"
+		rated.previewScores(emptyList()).critics shouldBe "0%"
+		rated.metadata.contains("8.4/10") shouldBe true
+		rated.detailParameters(true)["ratings"] shouldBe "true"
+		rated.detailParameters(false) shouldBe rated.parameters
+		rated.copy(type = "tv").detailParameters(true).containsKey("ratings") shouldBe false
+		decodeSavedTitles(encodeSavedTitles(listOf(rated))).single().facts shouldBe rated.facts
+		basic.metadata shouldBe "Movie  ·  2024"
+		title("""{"type":"movie","title":"Night","tmdbId":9,"criticsScore":101}""").criticsScore shouldBe null
+		title("""{"type":"tv","title":"Night","tmdbId":9,"criticsScore":84}""").criticsScore shouldBe null
+	}
+
+	test("An already visible preview observes a score arriving from the details screen") {
+		val scores = RecentRatings()
+		var invalidations = 0
+		val observer = androidx.compose.runtime.snapshots.SnapshotStateObserver { it() }
+		observer.start()
+		try {
+			observer.observeReads("home", { invalidations++ }) { scores.find("a", basic.tmdbId, basic.year) }
+			scores.record("a", basic.copy(imdbRating = 7.5))
+			androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+			invalidations shouldBe 1
+		} finally {
+			observer.stop()
+		}
+	}
+
+	test("Recent scores stay with the same profile, movie and year, even when a show shares the ID") {
+		val scores = RecentRatings()
+		scores.record("a", basic.copy(imdbRating = 7.5, audienceScore = 74))
+		scores.record("a", basic.copy(type = "tv", rating = 9.0))
+		scores.record("a", basic.copy(rating = 8.0))
+		scores.find("a", basic.tmdbId, basic.year) shouldBe MovieRatings(8.0, null, 7.5, 74)
+		scores.find("b", basic.tmdbId, basic.year) shouldBe null
+		scores.find("a", basic.tmdbId, 2000) shouldBe null
+		scores.find("a", basic.tmdbId, null) shouldBe null
+	}
+
+	test("Separate IMDb, TMDB and Popcornmeter ratings survive the saved list and reject invalid responses") {
+		val source = title("""{"type":"movie","title":"Night","tmdbId":9,"year":2024,"rating":8.4,"imdbRating":7.1,"criticsScore":0,"audienceScore":87}""")
+		val saved = decodeSavedTitles(encodeSavedTitles(listOf(source))).single()
+		saved.imdbRating shouldBe 7.1
+		saved.rating shouldBe 8.4
+		saved.criticsScore shouldBe 0
+		saved.audienceScore shouldBe 87
+		val invalid = title("""{"type":"movie","title":"Night","tmdbId":9,"imdbRating":13,"audienceScore":-9}""")
+		invalid.audienceScore shouldBe null
+		invalid.imdbRating shouldBe null
+	}
+
+	test("Preview scores use only the correct Jellyfin movie and year, with no lookup for each poster") {
+		val movie = BaseItemDto(id = UUID.randomUUID(), type = BaseItemKind.MOVIE, productionYear = 2024,
+			providerIds = mapOf("Tmdb" to "9"), communityRating = 7.3f, criticRating = 85f)
+		basic.previewScores(listOf(movie)) shouldBe DetailScores("7.3", false, "85%")
+		basic.copy(rating = 8.2).previewScores(listOf(movie)) shouldBe DetailScores(critics = "85%", tmdb = "8.2")
+		basic.previewScores(listOf(movie.copy(productionYear = 2022))) shouldBe DetailScores()
+		basic.previewScores(listOf(movie.copy(type = BaseItemKind.SERIES))) shouldBe DetailScores()
+		basic.previewScores(listOf(movie.copy(providerIds = mapOf("Tmdb" to "10")))) shouldBe DetailScores()
 	}
 
 	test("Artwork picks match played series genres once and keep media types distinct") {

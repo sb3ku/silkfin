@@ -18,15 +18,12 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.Font
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
-import org.jellyfin.androidtv.R
 import org.jellyfin.androidtv.ui.base.CinemaMuted
 import org.jellyfin.androidtv.ui.base.CinemaNight
 import org.jellyfin.androidtv.ui.base.CinemaText
@@ -85,7 +82,10 @@ internal fun discoveryCollections(library: List<BaseItemDto>): List<DiscoveryCol
 				if (size >= 3 || cinemaGroups(group).size < 2) return@forEach
 				val first = group.minBy { it.productionYear ?: Int.MAX_VALUE }
 				val name = first.name?.substringBefore(':')?.trim()?.takeIf(String::isNotEmpty) ?: return@forEach
-				collection(name, "FILM COLLECTION", group, first.name, franchise = true)
+				val seriesName = name.substringBefore(" and the ").takeIf { prefix ->
+					prefix.isNotBlank() && group.all { it.name?.startsWith("$prefix and the ", ignoreCase = true) == true }
+				}
+				collection(seriesName ?: name, "FILM COLLECTION", group, first.name, franchise = true)
 			}
 		collection("Action Comedies", "GENRE SPOTLIGHT", movies.filter { it.hasGenre("Action") && it.hasGenre("Comedy") }, "Bullet Train")
 		collection("At the Office", "TV COLLECTION", series.filter { show ->
@@ -127,7 +127,6 @@ internal fun rememberLibraryOpener(): (List<BaseItemDto>) -> Unit {
 	}
 }
 
-private val collectionFont = FontFamily(Font(R.font.dm_serif_display))
 private val collectionShape = RoundedCornerShape(10.dp)
 
 @Composable
@@ -163,8 +162,8 @@ internal fun CollectionStrip(
 					)
 					Spacer(Modifier.height(3.dp))
 					Text(
-						collection.title, color = CinemaText, fontFamily = collectionFont, fontWeight = FontWeight.Normal,
-						fontSize = 26.5.sp, lineHeight = 29.sp, letterSpacing = (-.8).sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+						collection.title, color = CinemaText, fontWeight = FontWeight.Bold,
+						fontSize = 22.sp, lineHeight = 25.sp, letterSpacing = (-.85).sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
 					)
 				}
 			}
@@ -182,7 +181,7 @@ internal fun CollectionStrip(
 			Column(Modifier.fillMaxSize().background(CinemaNight).padding(start = 44.dp, end = 44.dp, top = 27.dp)) {
 				Row(Modifier.padding(bottom = 16.dp), verticalAlignment = Alignment.CenterVertically) {
 					RequestButton("Back", Modifier.focusRequester(back)) { expanded = null }
-					Text(collection.title, Modifier.padding(start = 17.dp), color = CinemaText, fontSize = 23.sp, fontWeight = FontWeight.SemiBold)
+					Text(collection.title, Modifier.padding(start = 17.dp), color = CinemaText, fontSize = 23.sp, letterSpacing = (-.7).sp, fontWeight = FontWeight.Bold)
 				}
 				LazyVerticalGrid(
 					columns = GridCells.Fixed(5), horizontalArrangement = Arrangement.spacedBy(11.dp),
