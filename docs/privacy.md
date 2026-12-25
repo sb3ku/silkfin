@@ -1,6 +1,6 @@
 # Silkfin data and privacy
 
-This page describes the Android TV app distributed at [sb3ku/silkfin](https://github.com/sb3ku/silkfin) in version 2.3.1. Updated 25 December 2026.
+This page describes the Android TV app distributed at [sb3ku/silkfin](https://github.com/sb3ku/silkfin) in version 2.3.2. Updated 25 December 2026.
 
 ## Connecting to Jellyfin
 
@@ -32,7 +32,9 @@ Under **Settings → Crash reporting**, switch off **Include logs** to limit the
 
 Voice search uses your device’s configured speech service. Opening a trailer, browser link or external video player shares the requested address or playback information with the selected app. Its own terms apply.
 
-When signed in as an administrator, Silkfin can check the selected server for the optional [Seerr companion](../companion/). Only the paired account and device can use the integration. The server sends Seerr the search terms, catalog filters, title identifiers for ratings, and request details needed for those actions. Opening a movie or series page can trigger a Seerr lookup for a TMDB score. For movie ratings, the 2.3.1 companion can ask Seerr to look up the title and release year through the Rotten Tomatoes search service and a movie identifier through the Radarr IMDb proxy. Scrolling through posters does not trigger these lookups. The app keeps scores for up to 64 movies in memory, keyed by server, profile, movie ID and year. Seerr can query its configured services. The TV can download artwork from image.tmdb.org, which receives the image path and connection information. Service keys stay on your server. Other viewers using your signed-in TV can see request history. Setting a TV PIN protects new requests and management actions. My seasons sends matching series identifiers through the companion to check availability. Activity can refresh request state, progress and remaining time while open.
+When signed in as an administrator, Silkfin can check the selected server for the optional [Seerr companion](../companion/). Only the paired account and device can use the integration. The server sends Seerr the search terms, catalog filters, title identifiers for ratings, and request details needed for those actions. Opening a movie or series page can trigger a Seerr lookup for a TMDB score. For movies and shows, the companion can ask Seerr to look up the title and release year through the Rotten Tomatoes search service. Movie ratings can send a movie identifier through the Radarr IMDb proxy. Scrolling through posters does not trigger these lookups. The app keeps scores for up to 64 movies and shows in memory, keyed by server, profile, media type, TMDB ID and year. It also keeps scores for up to 256 episodes per app process, keyed by server, profile and Jellyfin item ID. Seerr can query its configured services. The TV can download artwork from image.tmdb.org, which receives the image path and connection information. Service keys stay on your server. Other viewers using your signed-in TV can see request history. Setting a TV PIN protects new requests and management actions. My seasons sends matching series identifiers through the companion to check availability. Activity can refresh request state, progress and remaining time while open.
+
+Opening a season or episode can send episode IMDb IDs to your paired Jellyfin server. The companion checks an optional local file supplied by the administrator. It sends no episode IDs to IMDb. For TMDB episode ratings, the companion requests a season guide through Seerr using the series identifier and season number.
 
 For a new movie, **Request** sends the selected quality profile with the request and may start a download immediately. A configured TV PIN still applies. Series requests still require confirmation.
 

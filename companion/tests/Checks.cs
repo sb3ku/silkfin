@@ -148,8 +148,72 @@ foreach (var (movieData, body, imdb, critics, audience) in new (string, string, 
     Check(scores["imdbRating"]?.GetValue<double>() == imdb && scores["criticsScore"]?.GetValue<int>() == critics &&
         scores["audienceScore"]?.GetValue<int>() == audience && !scores.ToJsonString().Contains("imdb.com"));
 }
-fake.Reply("/tv/27?language=en-US", """{"id":27,"name":"Same Name","firstAirDate":"2021-02-01","mediaInfo":{"status":5}}""");
-Check((await client.TitleAsync("tv", 27, critics: true, ratings: true))["criticsScore"] == null);
+const string ratedShow = """{"id":27,"name":"Same Name","originalName":"Original","firstAirDate":"2021-02-01","mediaInfo":{"status":5},"externalIds":{"imdbId":"tt1234567"}}""";
+fake.Reply("/tv/27?language=en-US", ratedShow);
+Check((await client.TitleAsync("tv", 27, critics: true))["criticsScore"] == null);
+
+foreach (var (ratingName, certified) in new[] { ("Certified Fresh", true), ("Fresh", false), ("", false) })
+{
+    fake.Reply("/movie/27?language=en-US", ratedMovie);
+    fake.Reply("/movie/27/ratingscombined", $$"""{"rt":{"title":"Same Name","year":2021,"criticsScore":99,"criticsRating":"{{ratingName}}"} }""");
+    var movieScores = await client.TitleAsync("movie", 27, ratings: true);
+    Check((movieScores["certifiedFresh"]?.GetValue<bool>() == true) == certified);
+}
+fake.Reply("/tv/27/season/3?language=en-US", """
+    {"seasonNumber":3,"episodes":[
+      {"id":41,"showId":27,"seasonNumber":3,"episodeNumber":1,"airDate":"2025-01-01","voteAverage":7.65,"voteCount":12},
+      {"id":43,"showId":27,"seasonNumber":3,"episodeNumber":3,"airDate":"2025-01-03","voteAverage":1,"voteCount":1},
+      {"id":44,"showId":28,"seasonNumber":3,"episodeNumber":4,"voteAverage":8.4,"voteCount":24},
+      {"id":45,"showId":27,"seasonNumber":3,"episodeNumber":5,"voteAverage":0,"voteCount":0},
+      {"id":46,"showId":27,"seasonNumber":3,"episodeNumber":6,"voteAverage":10.2,"voteCount":12}]}
+    """);
+var episodeList = (await client.EpisodesAsync(27, 3))["items"]!.AsArray();
+Check(episodeList.Count == 5 && episodeList[0]!["tmdbId"]!.GetValue<int>() == 41 &&
+    episodeList[0]!["rating"]!.GetValue<double>() == 7.7 && episodeList[1]!["number"]!.GetValue<int>() == 3 &&
+    episodeList[1]!["airDate"]!.GetValue<string>() == "2025-01-03" && episodeList[1]!["tmdbId"] == null &&
+    episodeList[2]!["tmdbId"] == null && episodeList.Skip(1).All(ep => ep!["rating"] == null));
+
+const string ratingsVariable = "SILKFIN_IMDB_RATINGS";
+var originalFile = Environment.GetEnvironmentVariable(ratingsVariable);
+var ratingsFile = Path.GetTempFileName();
+try
+{
+    Environment.SetEnvironmentVariable(ratingsVariable, ratingsFile);
+    await File.WriteAllTextAsync(ratingsFile, "tt1234567\t7.6\ntt7654321\t6.8\ntt12345678\t10.1\ntt12345679\t8.7\textra\n");
+    foreach (var (rtTitle, year, matches) in new[] { ("Same Name", 2021, true), ("Original", 2021, true), ("Original", 2022, false), ("Other", 2021, false) })
+    {
+        fake.Reply("/tv/27?language=en-US", ratedShow);
+        fake.Reply("/tv/27/ratings", $$"""{"title":"{{rtTitle}}","year":{{year}},"criticsScore":88,"audienceScore":0,"criticsRating":"Certified Fresh"}""");
+        var tvScores = await client.TitleAsync("tv", 27, ratings: true);
+        Check(tvScores["imdbRating"]?.GetValue<double>() == 7.6 && !tvScores.ContainsKey("certifiedFresh") &&
+            tvScores["criticsScore"]?.GetValue<int>() == (matches ? 88 : null) &&
+            tvScores["audienceScore"]?.GetValue<int>() == (matches ? 0 : null));
+    }
+    fake.Reply("/tv/27?language=en-US", ratedShow);
+    fake.Reply("/tv/27/ratings", "bad response");
+    Check((await client.TitleAsync("tv", 27, ratings: true))["imdbRating"]?.GetValue<double>() == 7.6);
+
+    var batch = await ImdbRatings.QueryAsync("tt1234567,tt12345678,tt12345679,tt9999999");
+    Check(batch["scores"]!.AsObject().Count == 1 && batch["scores"]!["tt1234567"]!.GetValue<double>() == 7.6);
+    var maxBatch = string.Join(",", Enumerable.Range(1234567, 64).Select(id => "tt" + id));
+    Check((await ImdbRatings.QueryAsync(maxBatch))["scores"]!.AsObject().Count == 1);
+    foreach (var invalid in new[] { "", "../file", "tt123456", "tt12345678901", "tt1234567\n", "tt1234567,", "tt1234567,tt1234567", maxBatch + ",tt9999999" })
+    {
+        try { await ImdbRatings.QueryAsync(invalid); throw new Exception("Invalid IMDb IDs accepted."); }
+        catch (ArgumentException) { }
+    }
+    using (var oversized = File.OpenWrite(ratingsFile)) oversized.SetLength(4 * 1024 * 1024 + 1);
+    Check((await ImdbRatings.QueryAsync("tt1234567"))["scores"]!.AsObject().Count == 0);
+    File.Delete(ratingsFile);
+    Check((await ImdbRatings.QueryAsync("tt1234567"))["scores"]!.AsObject().Count == 0);
+    Environment.SetEnvironmentVariable(ratingsVariable, null);
+    Check((await ImdbRatings.QueryAsync("tt1234567"))["scores"]!.AsObject().Count == 0);
+}
+finally
+{
+    File.Delete(ratingsFile);
+    Environment.SetEnvironmentVariable(ratingsVariable, originalFile);
+}
 Check(fake.Empty);
 Console.WriteLine("Config validation, catalog, pagination, request permissions and action validation passed.");
 

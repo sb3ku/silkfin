@@ -51,8 +51,12 @@ public sealed class SilkfinController(IUserManager users, ILogger<SilkfinControl
     [HttpGet("Capabilities")]
     public Task<IActionResult> Capabilities() => Run(() =>
     {
-        return Task.FromResult(new JsonObject { ["requests"] = true, ["filters"] = true, ["advancedFilters"] = true, ["libraryTools"] = true, ["remove"] = false });
+        return Task.FromResult(new JsonObject { ["requests"] = true, ["filters"] = true, ["advancedFilters"] = true, ["libraryTools"] = true, ["imdbRatings"] = true, ["remove"] = false });
     });
+
+    [HttpGet("Imdb")]
+    public Task<IActionResult> Imdb([FromQuery] string ids) =>
+        Run(() => ImdbRatings.QueryAsync(ids, HttpContext.RequestAborted));
 
     [HttpGet("Search")]
     public Task<IActionResult> Search([FromQuery] string query) => Run(() => Services.Requests.Value.SearchAsync(query));

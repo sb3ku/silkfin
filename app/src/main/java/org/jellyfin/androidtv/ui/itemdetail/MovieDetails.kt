@@ -14,17 +14,21 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row as ComposeRow
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
@@ -32,6 +36,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.findViewTreeCompositionContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -68,11 +73,13 @@ import org.jellyfin.androidtv.ui.base.Text
 import org.jellyfin.androidtv.ui.browsing.composable.inforow.InfoRowDate
 import org.jellyfin.androidtv.ui.home.CinemaMetadata
 import org.jellyfin.androidtv.ui.home.CinemaTitle
+import org.jellyfin.androidtv.ui.home.cinemaRuntime
 import org.jellyfin.androidtv.ui.itemhandling.BaseRowItem
 import org.jellyfin.androidtv.ui.navigation.Destinations
 import org.jellyfin.androidtv.ui.navigation.NavigationRepository
 import org.jellyfin.androidtv.ui.presentation.cinemaCardImage
 import org.jellyfin.androidtv.ui.presentation.cinemaShelfCaption
+import org.jellyfin.androidtv.ui.settings.SilkfinPrefs
 import org.jellyfin.androidtv.util.apiclient.getUrl
 import org.jellyfin.androidtv.util.dp
 import org.jellyfin.androidtv.util.getActivity
@@ -81,6 +88,7 @@ import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.MediaStreamType
 import org.jellyfin.sdk.model.api.PersonKind
+import org.jellyfin.sdk.model.extensions.ticks
 import org.koin.compose.koinInject
 import android.graphics.Color as AndroidColor
 
@@ -225,10 +233,15 @@ internal fun ViewRowDetailsBinding.bindMovie(row: MyDetailsOverviewRow, navigati
 				Spacer(Modifier.height(if (movie) 17.5.dp else 16.dp))
 				if (item.type == BaseItemKind.PERSON) {
 					Box(Modifier.height(20.dp)) { InfoRowDate(item) }
-				} else CinemaMetadata(
-					if (source != null && row.selectedMediaSourceIndex != 0) item.copy(mediaSources = listOf(source)) else item,
-					details = true,
-				)
+				} else Box(
+					if (item.type == BaseItemKind.SERIES) Modifier.heightIn(min = 20.dp) else Modifier,
+					contentAlignment = Alignment.CenterStart,
+				) {
+					CinemaMetadata(
+						if (source != null && row.selectedMediaSourceIndex != 0) item.copy(mediaSources = listOf(source)) else item,
+						details = true, focusedEpisode = row.movieTabs?.episodeHeader,
+					)
+				}
 			}
 		}
 	}
@@ -273,6 +286,16 @@ internal fun ViewRowDetailsBinding.bindMovie(row: MyDetailsOverviewRow, navigati
 			fdMovieCredit.setTextColor(if (focused) AndroidColor.rgb(251, 220, 159) else AndroidColor.rgb(249, 248, 243))
 			fdMovieCredit.invalidate()
 		}
+	}
+}
+
+@Composable
+internal fun FocusedEpisodeMetadata(item: BaseItemDto, scores: DetailScores) {
+	val duration = cinemaRuntime(item.runTimeTicks?.ticks?.inWholeSeconds?.let { (it + 30) / 60 })
+	ComposeRow(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.5.dp)) {
+		Text(item.detailNumber() ?: "Episode", color = CinemaIvory, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+		if (!SilkfinPrefs.hideEpisode(LocalContext.current, item)) RatingBadges(scores)
+		if (duration != null) Text(duration, color = Color(0xffc7c6c5), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
 	}
 }
 

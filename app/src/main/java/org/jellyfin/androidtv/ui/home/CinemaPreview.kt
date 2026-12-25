@@ -45,6 +45,8 @@ import org.jellyfin.androidtv.ui.itemdetail.tmdbNumber
 import org.jellyfin.androidtv.ui.itemdetail.RatingBadges
 import org.jellyfin.androidtv.ui.itemdetail.audioBadge
 import org.jellyfin.androidtv.ui.itemdetail.detailScores
+import org.jellyfin.androidtv.ui.itemdetail.DetailScores
+import org.jellyfin.androidtv.ui.itemdetail.FocusedEpisodeMetadata
 import org.jellyfin.androidtv.ui.itemdetail.forDisplay
 import org.jellyfin.androidtv.ui.itemdetail.videoBadge
 import org.jellyfin.androidtv.ui.itemhandling.BaseRowItem
@@ -141,18 +143,51 @@ private fun companionRating(item: BaseItemDto): RequestTitle? {
 }
 
 @Composable
-internal fun CinemaMetadata(item: BaseItemDto, details: Boolean = false, compact: Boolean = false) {
+private fun episodeRatings(item: BaseItemDto, details: Boolean): DetailScores? {
+	if (SilkfinPrefs.hideEpisode(LocalContext.current, item)) return null
+	val client = if (details) {
+		val user by koinInject<UserRepository>().currentUser.collectAsState()
+		rememberRequestAccess(koinInject<ApiClient>(), koinInject<SessionRepository>(), user).client
+	} else LocalRequestAccess.current.client
+	if (details && client != null) androidx.compose.runtime.LaunchedEffect(client, item.id) {
+		val episodes = listOf(item)
+		val imdb = try {
+			client.imdbScores(episodes)
+		} catch (cancelled: CancellationException) {
+			throw cancelled
+		} catch (_: Exception) { emptyMap() }
+		if (imdb.isNotEmpty()) client.rememberEpisodes(episodes, emptyList(), imdb)
+		val guide = try {
+			client.episodeGuide(item)
+		} catch (cancelled: CancellationException) {
+			throw cancelled
+		} catch (_: Exception) { emptyList() }
+		if (guide.isNotEmpty()) client.rememberEpisodes(episodes, guide, imdb)
+	}
+	return client?.episodeRatings(item) ?: item.detailScores().forDisplay()
+}
+
+@Composable
+internal fun CinemaMetadata(
+	item: BaseItemDto, details: Boolean = false, compact: Boolean = false,
+	focusedEpisode: Pair<BaseItemDto, DetailScores>? = null,
+) {
 	val runtime = cinemaRuntime(item.runTimeTicks?.ticks?.inWholeSeconds?.let { (it + 30) / 60 })
 	val genres = item.genres.orEmpty().filter(String::isNotBlank).take(2).joinToString(", ").ifBlank { null }
 	val local = remember(item, details) {
 		if (details || item.type == BaseItemKind.MOVIE || item.type == BaseItemKind.SERIES) item.detailScores() else null
 	}
 	val remote = if (details && local != null) companionRating(item) else null
-	val saved = if (item.type == BaseItemKind.MOVIE) item.tmdbNumber()?.let {
-		LocalRequestAccess.current.client?.ratings(it, item.productionYear)
+	val saved = if (item.type == BaseItemKind.MOVIE || item.type == BaseItemKind.SERIES) item.tmdbNumber()?.let {
+		LocalRequestAccess.current.client?.ratings(it, item.productionYear, item.type == BaseItemKind.SERIES)
 	} else null
-	val scores = local?.forDisplay(remote?.rating ?: saved?.tmdb, remote?.criticsScore ?: saved?.critics,
-		remote?.imdbRating ?: saved?.imdb, remote?.audienceScore ?: saved?.audience)
+	if (focusedEpisode != null) {
+		FocusedEpisodeMetadata(focusedEpisode.first, focusedEpisode.second)
+		return
+	}
+	val scores = if (item.type == BaseItemKind.EPISODE) episodeRatings(item, details) else local?.forDisplay(remote?.rating ?: saved?.tmdb, remote?.criticsScore ?: saved?.critics,
+		remote?.imdbRating ?: saved?.imdb, remote?.audienceScore ?: saved?.audience,
+		if (remote?.criticsScore != null) remote.certifiedFresh else saved?.certifiedFresh == true)
 	val dense = !details && scores?.tmdb != null && (scores.imdb || scores.popcorn != null)
 	val facts = listOfNotNull(item.productionYear?.toString(), runtime, genres.takeUnless { dense }).joinToString("  ·  ")
 	val badges = item.badges(details, compact).let { if (dense) it.filter { badge -> badge.filled } else it }

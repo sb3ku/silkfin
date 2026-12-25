@@ -54,7 +54,7 @@ fun SettingsAboutScreen(launchedFromLogin: Boolean = false) {
 
 		item {
 			ListButton(
-				leadingContent = { Image(painterResource(R.drawable.silkfin_tmdb), "TMDB", Modifier.width(48.dp)) },
+				leadingContent = { Image(painterResource(R.drawable.silkfin_tmdb), "TMDB", Modifier.width(30.dp)) },
 				headingContent = { Text("Movie ratings") },
 				captionContent = { Text("This product uses the TMDB API but is not endorsed or certified by TMDB.") },
 				onClick = { router.push(Routes.LICENSES) },

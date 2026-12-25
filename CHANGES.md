@@ -1,3 +1,12 @@
+# Silkfin 2.3.2
+
+25 December 2026
+
+- See show ratings on Home, Discover and the series page. Open a season to see scores for individual episodes.
+- Move between episodes to update the header. Move back to the season tabs to restore the show's scores. Spoiler protection hides unwatched episode ratings.
+- The stacked TMDB logo sits beside its score. Rotten Tomatoes labels distinguish Fresh, Rotten and confirmed Certified Fresh movies. IMDb and Rotten Tomatoes use text labels in this release.
+- The optional [Seerr companion](companion/) adds series critic and audience scores and TMDB episode ratings. TV IMDb ratings need a local, administrator-supplied ratings file. Missing scores stay hidden. Episodes never borrow the show's rating.
+
 # Silkfin 2.3.1
 
 25 December 2026

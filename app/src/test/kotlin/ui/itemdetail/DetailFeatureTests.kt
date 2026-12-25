@@ -5,6 +5,7 @@ import io.kotest.matchers.shouldBe
 import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.ItemFields
+import org.jellyfin.androidtv.ui.requests.SeasonEpisode
 import java.time.LocalDateTime
 import java.util.UUID
 
@@ -43,11 +44,37 @@ class DetailFeatureTests : FunSpec({
 		local.forDisplay(7.7, 93, 7.1, 84) shouldBe DetailScores("7.1", true, "93%", true, "7.7", 84)
 	}
 
-	test("A companion cannot relabel a generic critic score or replace an explicit TMDB score") {
+	test("A verified RT score takes precedence over an unnamed score but keeps explicit TMDB") {
 		val local = movie.copy(criticRating = 80f, tags = listOf("TMDB: 8.2")).detailScores()
-		local.forDisplay(7.7, 93) shouldBe DetailScores(null, false, "80%", false, "8.2")
+		local.forDisplay(7.7, 93) shouldBe DetailScores(null, false, "93%", true, "8.2")
 		movie.detailScores().forDisplay(0.0, 0) shouldBe DetailScores(null, false, "0%", true)
 		movie.detailScores().forDisplay(Double.NaN, 110) shouldBe DetailScores(null, false, null, false)
+	}
+
+	test("Rotten Tomatoes icons switch at 60 and certification requires a matching explicit award") {
+		fun marks(n: Int, award: Boolean = false) =
+			DetailScores().forDisplay(criticsScore = n, audienceScore = n, certifiedFresh = award)
+		marks(59).criticMark shouldBe CriticMark.Rotten
+		marks(59).upright shouldBe false
+		marks(60).criticMark shouldBe CriticMark.Fresh
+		marks(60).upright shouldBe true
+		marks(100).criticMark shouldBe CriticMark.Fresh
+		marks(84, true).criticMark shouldBe CriticMark.Certified
+		DetailScores(critics = "87%", tomatoes = true).forDisplay(criticsScore = 92, certifiedFresh = true).criticMark shouldBe CriticMark.Fresh
+		DetailScores(critics = "66%").criticMark shouldBe null
+	}
+
+	test("Only the episode's own identifiers can supply its ratings") {
+		val ep = movie.copy(type = BaseItemKind.EPISODE, indexNumber = 1)
+		val guide = listOf(SeasonEpisode(1, null, 142, 7.3))
+		val scores = mapOf("tt1234567" to 8.5)
+		ep.episodeScores(guide, scores) shouldBe DetailScores("8.5", true, tmdb = "7.3")
+		ep.copy(indexNumber = 2).episodeScores(guide, scores).tmdb shouldBe null
+		ep.copy(indexNumberEnd = 2).episodeScores(guide, scores) shouldBe DetailScores()
+		ep.copy(providerIds = null).episodeScores(guide, scores) shouldBe DetailScores()
+		ep.copy(providerIds = mapOf("Tmdb" to "424")).episodeScores(guide, scores) shouldBe DetailScores()
+		ep.copy(tags = listOf("RT Audience: 67%", "Tomatometer: 57%")).episodeScores(guide, scores) shouldBe
+			DetailScores("8.5", true, "57%", true, "7.3", 67)
 	}
 
 	test("Timeline uses premiere order, preserves the open cut and excludes unrelated collections") {

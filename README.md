@@ -16,6 +16,12 @@ Built on [Jellyfin for Android TV 0.20.2](https://github.com/jellyfin/jellyfin-a
 
 [Explore the gallery and installation guide](https://sb3ku.github.io/silkfin/) · [Release history](CHANGES.md)
 
+## New in 2.3.2 · TV and episode ratings
+
+- **Compare episodes** — Move across a season and the header follows the highlighted episode. Go back to the tabs to see the series scores again. Spoiler protection also hides ratings for unwatched episodes.
+- **See each source** — The stacked TMDB logo, IMDb label and separate Rotten Tomatoes critic and audience scores appear when available. Only titles with a confirmed award show RT Certified.
+- **Optional TV ratings** — [Set up the companion](companion/) for series ratings and TMDB episode scores. IMDb scores for TV use an optional local lookup. Individual episodes never inherit show scores.
+
 ## New in 2.3.1 · Simpler navigation and movie ratings
 
 - **Discover** — Move across a fixed row of up to six posters, or four ranked picks. **View all** comes last and opens the complete grid. Up and Down keep your place in each row.
@@ -111,8 +117,8 @@ adb install -r silkfin.apk
 ## What’s included
 
 - **Standard Jellyfin** handles sign-in, library access, playback and watched state. For seek thumbnails, enable Trickplay or chapter image extraction on the server.
-- **Optional Seerr integration** requires the [server companion](companion/) and one paired Jellyfin administrator. The [2.3.1 archive](https://github.com/sb3ku/silkfin/releases/download/v2.3.1/Silkfin.Seerr.zip) targets Jellyfin Server 12.4.0. Its API key stays on your server. The companion can create requests and manage pending approvals and cancellations. It has no movie removal or download cleanup endpoints.
-- **Metadata** comes from your server. IMDb and Rotten Tomatoes labels need explicitly attributed ratings. Unattributed values use a star or Critics label. The paired companion can supply TMDB and IMDb scores along with Rotten Tomatoes critic and audience percentages. Opening movie details can make a lookup through Seerr. This product uses the TMDB API but is not endorsed or certified by TMDB. Trailer links may require another TV app.
+- **Optional Seerr integration** requires the [server companion](companion/) and one paired Jellyfin administrator. The [2.3.2 archive](https://github.com/sb3ku/silkfin/releases/download/v2.3.2/Silkfin.Seerr.zip) targets Jellyfin Server 12.4.0. Its API key stays on your server. The companion can create requests and manage pending approvals and cancellations. It has no movie removal or download cleanup endpoints.
+- **Metadata** comes from your server. IMDb and Rotten Tomatoes labels need explicitly attributed ratings. Unattributed values use a star or Critics label. The paired companion can supply TMDB and IMDb scores along with Rotten Tomatoes critic and audience percentages. Opening movie, series or episode details can trigger a Seerr lookup. This product uses the TMDB API but is not endorsed or certified by TMDB. Trailer links may require another TV app.
 - **Crash reporting** and log inclusion are on by default. Reports go to the configured Jellyfin server. Logs can contain playback details and filenames. Change both options under **Settings → Crash reporting**. See [data and privacy](docs/privacy.md).
 
 ## Build from source

@@ -7,6 +7,10 @@ import org.jellyfin.androidtv.auth.repository.Session
 import org.jellyfin.androidtv.auth.repository.SessionRepository
 import org.jellyfin.androidtv.auth.repository.SessionRepositoryState
 import org.jellyfin.androidtv.ui.home.watchedHistory
+import org.jellyfin.androidtv.ui.itemdetail.episodeScores
+import org.jellyfin.androidtv.ui.itemdetail.episodeImdbId
+import org.jellyfin.androidtv.ui.itemdetail.DetailScores
+import org.jellyfin.androidtv.ui.itemdetail.tmdbNumber
 import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.HttpMethod
 import org.jellyfin.sdk.api.client.exception.InvalidStatusException
@@ -103,12 +107,17 @@ internal data class RequestTitle(
 	val criticsScore: Int? = null,
 	val audienceScore: Int? = null,
 	val imdbRating: Double? = null,
+	val certifiedFresh: Boolean = false,
 ) {
 	val key get() = type to tmdbId
 	val isSeries get() = type == "tv"
 	val kind get() = if (isSeries) "TV Show" else "Movie"
 	val metadata get() = listOfNotNull(tmdbScore ?: kind, year?.toString()).joinToString("  ·  ")
-	fun detailParameters(ratings: Boolean) = if (ratings && !isSeries) parameters + mapOf("ratings" to "true", "critics" to "true") else parameters
+	fun detailParameters(ratings: Boolean) = when {
+		!ratings -> parameters
+		isSeries -> parameters + ("ratings" to "true")
+		else -> parameters + mapOf("ratings" to "true", "critics" to "true")
+	}
 	val parameters get() = mapOf("type" to type, "tmdbId" to tmdbId.toString())
 
 	fun sameRequest(other: RequestTitle) =
@@ -171,9 +180,10 @@ internal fun JsonObject.requestTitle(): RequestTitle? {
 		backdrop = text("backdrop").takeIf(posterPath::matches)?.let { "https://image.tmdb.org/t/p/w1280$it" },
 		releaseDate = text("releaseDate").takeIf { it.length == 10 }?.let { runCatching { LocalDate.parse(it) }.getOrNull() },
 		rating = text("rating").toDoubleOrNull()?.takeIf { it > 0 && it <= 10 },
-		criticsScore = text("criticsScore").toIntOrNull()?.takeIf { text("type") == "movie" && it in 0..100 },
-		audienceScore = text("audienceScore").toIntOrNull()?.takeIf { text("type") == "movie" && it in 0..100 },
-		imdbRating = text("imdbRating").toDoubleOrNull()?.takeIf { text("type") == "movie" && it > 0 && it <= 10 },
+		criticsScore = text("criticsScore").toIntOrNull()?.takeIf { it in 0..100 },
+		audienceScore = text("audienceScore").toIntOrNull()?.takeIf { it in 0..100 },
+		imdbRating = text("imdbRating").toDoubleOrNull()?.takeIf { it > 0 && it <= 10 },
+		certifiedFresh = text("type") == "movie" && flag("certifiedFresh") && text("criticsScore").toIntOrNull() in 60..100,
 		genres = names("genres").ifEmpty { positiveNumbers("genreIds").mapNotNull(tmdbGenres::get) },
 		runtime = text("runtime").toIntOrNull()?.takeIf { it in 1..1440 },
 		director = text("director").ifBlank { null },
@@ -197,13 +207,15 @@ internal fun JsonObject.requestTitle(): RequestTitle? {
 	)
 }
 
-internal data class SeasonEpisode(val number: Int, val date: LocalDate?)
+internal data class SeasonEpisode(val number: Int, val date: LocalDate?, val tmdbId: Int? = null, val rating: Double? = null)
 
 internal fun JsonObject.seasonEpisodes() = getValue("items").jsonArray.mapNotNull { entry ->
 	val item = entry as? JsonObject ?: return@mapNotNull null
 	val number = (item["number"] as? JsonPrimitive)?.intOrNull?.takeIf { it > 0 } ?: return@mapNotNull null
 	val date = (item["airDate"] as? JsonPrimitive)?.contentOrNull?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
-	SeasonEpisode(number, date)
+	val id = (item["tmdbId"] as? JsonPrimitive)?.intOrNull?.takeIf { it > 0 }
+	val rating = (item["rating"] as? JsonPrimitive)?.doubleOrNull?.takeIf { it > 0 && it <= 10 }
+	SeasonEpisode(number, date, id, rating)
 }.distinctBy { it.number }.sortedBy { it.number }
 
 internal data class RequestPage(val page: Int = 1, val pending: Boolean = false, val filter: String? = null) {
@@ -317,28 +329,31 @@ internal fun RequestTitle.cleanupBody(combined: Boolean, step: String, ticket: S
 }
 
 // Keep only public score values in memory. Never cache request rights or credentials.
-internal data class MovieRatings(val tmdb: Double?, val critics: Int?, val imdb: Double?, val audience: Int?)
+internal data class MovieRatings(val tmdb: Double?, val critics: Int?, val imdb: Double?, val audience: Int?, val certifiedFresh: Boolean = false)
 internal class RecentRatings {
-	private val cache = androidx.compose.runtime.mutableStateOf<Map<Triple<String, Int, Int>, MovieRatings>>(emptyMap())
+	private data class Key(val profile: String, val isSeries: Boolean, val id: Int, val year: Int)
+	private val cache = androidx.compose.runtime.mutableStateOf<Map<Key, MovieRatings>>(emptyMap())
 
 	@Synchronized
 	fun record(profile: String, title: RequestTitle) {
 		val year = title.year ?: return
-		if (title.isSeries || title.id != null) return
-		val key = Triple(profile, title.tmdbId, year)
+		if (title.id != null) return
+		val key = Key(profile, title.isSeries, title.tmdbId, year)
 		val values = LinkedHashMap(cache.value)
 		val old = values.remove(key)
 		values[key] = MovieRatings(title.rating ?: old?.tmdb, title.criticsScore ?: old?.critics,
-			title.imdbRating ?: old?.imdb, title.audienceScore ?: old?.audience)
+			title.imdbRating ?: old?.imdb, title.audienceScore ?: old?.audience,
+			if (title.criticsScore != null) title.certifiedFresh else old?.certifiedFresh == true)
 		if (values.size > 64) values.remove(values.keys.first())
 		cache.value = values
 	}
 
 	@Synchronized
-	fun find(profile: String, tmdbId: Int, year: Int?) = year?.let { cache.value[Triple(profile, tmdbId, it)] }
+	fun find(profile: String, tmdbId: Int, year: Int?, isSeries: Boolean = false) = year?.let { cache.value[Key(profile, isSeries, tmdbId, it)] }
 }
 
 private val recentRatings = RecentRatings()
+private val recentEpisodes = androidx.compose.runtime.mutableStateOf<Map<Pair<String, java.util.UUID>, DetailScores>>(emptyMap())
 
 internal class RequestsClient(
 	private val api: ApiClient,
@@ -347,7 +362,23 @@ internal class RequestsClient(
 ) {
 	// The shared Jellyfin API client is rebound on sign-in. Discard work from a previous user or server.
 	val listKey get() = savedTitlesKey(session)
-	fun ratings(id: Int, year: Int?) = recentRatings.find(listKey, id, year)
+	fun ratings(id: Int, year: Int?, isSeries: Boolean = false) = recentRatings.find(listKey, id, year, isSeries)
+	fun episodeRatings(item: BaseItemDto) = recentEpisodes.value[listKey to item.id]
+
+	fun rememberEpisodes(episodes: List<BaseItemDto>, guide: List<SeasonEpisode>, imdb: Map<String, Double>): Map<java.util.UUID, DetailScores> {
+		val scores = episodes.associate { it.id to it.episodeScores(guide, imdb) }
+		val values = LinkedHashMap(recentEpisodes.value)
+		for ((id, score) in scores) {
+			if (!score.imdb && score.tmdb == null) continue
+			val key = listKey to id
+			values.remove(key)
+			values[key] = score
+		}
+		while (values.size > 256) values.remove(values.keys.first())
+		recentEpisodes.value = values
+		return scores
+	}
+
 	private fun verifySession() {
 		check(sessions.state.value == SessionRepositoryState.READY && sessions.currentSession.value === session)
 	}
@@ -365,6 +396,7 @@ internal class RequestsClient(
 		Json.parseToJsonElement(result.body.decodeToString()).jsonObject
 	}
 
+	private var imdbRatings = false
 	var advancedFilters = false
 		private set
 	var libraryTools = false
@@ -374,6 +406,7 @@ internal class RequestsClient(
 
 	suspend fun available(): Boolean {
 		val result = call("Capabilities")
+		imdbRatings = result["imdbRatings"]?.jsonPrimitive?.booleanOrNull == true
 		advancedFilters = result["advancedFilters"]?.jsonPrimitive?.booleanOrNull == true
 		libraryTools = result["libraryTools"]?.jsonPrimitive?.booleanOrNull == true
 		filtersAvailable = result["filters"]?.jsonPrimitive?.booleanOrNull == true
@@ -431,6 +464,31 @@ internal class RequestsClient(
 		val movies = data.getValue("items").jsonArray.mapNotNull { (it as? JsonObject)?.requestTitle() }
 			.filter { !it.isSeries && it.id == null }.distinctBy { it.tmdbId }
 		return movies.takeIf { list -> list.any { it.tmdbId == tmdbMovieId } }.orEmpty()
+	}
+
+	suspend fun imdbScores(episodes: List<BaseItemDto>): Map<String, Double> {
+		if (!imdbRatings) return emptyMap()
+		val scores = mutableMapOf<String, Double>()
+		for (ids in episodes.mapNotNull { it.episodeImdbId() }.distinct().chunked(64)) {
+			val reply = call("Imdb", mapOf("ids" to ids.joinToString(",")))["scores"] as? JsonObject ?: continue
+			for (id in ids) {
+				val score = (reply[id] as? JsonPrimitive)?.doubleOrNull ?: continue
+				if (score > 0 && score <= 10) scores[id] = score
+			}
+		}
+		return scores
+	}
+
+	suspend fun episodeGuide(item: BaseItemDto): List<SeasonEpisode> {
+		val parent = item.seriesId ?: return emptyList()
+		val season = item.parentIndexNumber?.takeIf { it in 1..9999 } ?: return emptyList()
+		if (!libraryTools || item.tmdbNumber() == null) return emptyList()
+		verifySession()
+		val series = api.itemsApi.getItems(ids = listOf(parent), fields = setOf(ItemFields.PROVIDER_IDS),
+			includeItemTypes = setOf(BaseItemKind.SERIES), recursive = true, enableTotalRecordCount = false)
+			.content.items.singleOrNull { it.id == parent && it.type == BaseItemKind.SERIES }
+		verifySession()
+		return episodes(series?.tmdbNumber() ?: return emptyList(), season)
 	}
 
 	suspend fun episodes(tmdbShowId: Int, season: Int): List<SeasonEpisode> {

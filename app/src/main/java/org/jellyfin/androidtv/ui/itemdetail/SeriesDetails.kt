@@ -9,6 +9,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -49,7 +51,7 @@ import org.jellyfin.sdk.model.extensions.ticks
 import org.koin.android.ext.android.inject
 import org.koin.compose.koinInject
 import timber.log.Timber
-import java.util.Locale
+import java.util.UUID
 
 internal fun episodeProgress(position: Long?, duration: Long?, played: Boolean): Float = when {
 	position != null && position > 0 && duration != null && duration > 0 -> (position.toFloat() / duration).coerceAtMost(1f)
@@ -94,6 +96,10 @@ fun FullDetailsFragment.installSeriesOverview(
 }
 
 class EpisodePresenter : DetailCardPresenter<Any>() {
+	// The focused header reads the same state as the cards. A late score must never rebind the playback row.
+	internal val ratings = mutableStateMapOf<UUID, DetailScores>()
+	internal fun scores(item: BaseItemDto) = ratings[item.id] ?: item.episodeScores(emptyList(), emptyMap())
+
 	override fun bind(item: Any?) = if (item is EpisodeNotice) item else (item as? BaseRowItem)?.baseItem
 
 	@Composable
@@ -106,7 +112,7 @@ class EpisodePresenter : DetailCardPresenter<Any>() {
 		val state by image.state.collectAsState()
 		val progress = episodeProgress(item.userData?.playbackPositionTicks, item.runTimeTicks, item.userData?.played == true)
 		val shape = RoundedCornerShape(8.dp)
-		val score = item.communityRating?.takeIf { it.isFinite() && it > 0 }
+		val scores = if (hidden) null else remember(item, ratings[item.id]) { scores(item) }
 		val duration = cinemaRuntime(item.runTimeTicks?.ticks?.inWholeSeconds?.let { (it + 30) / 60 })
 		val title = if (hidden) "Episode ${item.indexNumber ?: ""}" else listOfNotNull(item.indexNumber?.let { "E$it" }, item.name).joinToString("  ")
 		Column(Modifier.width(207.dp).height(138.dp)) {
@@ -120,12 +126,7 @@ class EpisodePresenter : DetailCardPresenter<Any>() {
 					Text(item.detailNumber().orEmpty(), Modifier.align(Alignment.Center), fontSize = 20.sp, color = CinemaIvory)
 				}
 				Box(Modifier.fillMaxSize().background(episodeShade))
-				Row(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = 10.dp, vertical = 13.dp),
-					horizontalArrangement = Arrangement.SpaceBetween) {
-					Text(score?.let { String.format(Locale.ENGLISH, "★ %.1f", it) }.orEmpty(), color = Color(0xfff4daae),
-						fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-					Text(duration.orEmpty(), color = CinemaIvory, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-				}
+				EpisodeCaption(scores, duration)
 				if (progress > 0f) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp)
 					.height(2.5.dp).clip(RoundedCornerShape(2.dp)).background(Color(0x50ffffff))) {
 					Box(Modifier.fillMaxWidth(progress).fillMaxHeight().background(CinemaIvory))
@@ -138,4 +139,26 @@ class EpisodePresenter : DetailCardPresenter<Any>() {
 	}
 }
 
-private val episodeShade = Brush.verticalGradient(.53f to Color.Transparent, 1f to Color(0xdd060608))
+@Composable
+private fun BoxScope.EpisodeCaption(scores: DetailScores?, duration: String?) {
+	Row(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = 10.dp, vertical = 13.dp),
+		verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+		Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+			if (scores != null) {
+				// Public text labels need more room than the numeric scores.
+				if (scores.tmdb != null || scores.audience != null) {
+					Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+						RatingBadges(scores.copy(critics = null, popcorn = null))
+					}
+				}
+				if (scores.critics != null) Row {
+					RatingBadges(scores.copy(tmdb = null, audience = null, popcorn = null))
+				}
+				if (scores.popcorn != null) Row { RatingBadges(DetailScores(popcorn = scores.popcorn)) }
+			}
+		}
+		Text(duration.orEmpty(), color = CinemaIvory, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+	}
+}
+
+private val episodeShade = Brush.verticalGradient(.38f to Color.Transparent, .65f to Color(0x8c060608), 1f to Color(0xdd060608))

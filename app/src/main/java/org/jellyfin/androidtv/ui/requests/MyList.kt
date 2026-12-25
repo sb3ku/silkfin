@@ -23,6 +23,7 @@ internal fun encodeSavedTitles(items: List<RequestTitle>) = buildJsonArray {
 		put("title", item.title)
 		item.year?.let { put("year", it) }
 		item.rating?.let { put("rating", it) }
+		if (item.certifiedFresh) put("certifiedFresh", true)
 		item.criticsScore?.let { put("criticsScore", it) }
 		item.audienceScore?.let { put("audienceScore", it) }
 		item.imdbRating?.let { put("imdbRating", it) }

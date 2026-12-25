@@ -4,6 +4,14 @@ An optional Jellyfin server plugin for the signed Silkfin TV client. It adds Dis
 
 **Who has access?** This version is for one trusted administrator using one TV. Both the Jellyfin admin permission and the configured user and device IDs must match. The client must identify itself as Silkfin. Device and client IDs add pairing checks. Authentication still relies on the Jellyfin session. Anyone using that signed-in TV can act as the configured Seerr account, see its request queue and approve, decline or cancel pending requests. Use a server and TV you control. The plugin has no library removal, download cleanup or direct Radarr controls.
 
+## Series and episode scores in 2.3.2
+
+Series pages request Rotten Tomatoes scores through Seerr using the show title and first air year. The episode guide includes separate TMDB scores when the show, season, episode number and episode ID match. Episode-specific `Tomatometer: 85%` and `RT Audience: 91%` metadata tags also work. The app never copies show ratings onto an episode.
+
+For optional TV IMDb scores, set the Jellyfin process environment variable `SILKFIN_IMDB_RATINGS` to an absolute path to a local UTF-8 TSV file. Supply one IMDb title ID and one rating from 0 to 10 separated by a tab, without a header. Use positive ratings only. Keep the file readable only by the service and its administrator, limit it to 4 MiB, and replace it atomically when updating. Restart Jellyfin when adding the variable. File refreshes need no restart.
+
+The paired client can query any ID in that file in batches of up to 64. Include only IDs intended for that client. The plugin does not fetch or distribute a dataset. If you use [IMDb's non-commercial datasets](https://developer.imdb.com/non-commercial-datasets/), follow their terms and prepare your own local subset. Without the file these lookups return no scores. Movie ratings continue to work independently.
+
 ## Movie scores in 2.3.1
 
 When you open movie details, Silkfin can ask Seerr for the IMDb rating and the Rotten Tomatoes critic and audience percentages. Seerr may send the movie title, release year or identifier to its ratings providers. The companion checks the IMDb title link against the available IMDb ID and requires an exact title and year match for Rotten Tomatoes. It skips uncertain scores.
@@ -28,7 +36,7 @@ The lookup is optional and has a 1.5-second timeout. Older clients skip it. The 
 
 ## Configure the server
 
-1. Download [Silkfin.Seerr.zip](https://github.com/sb3ku/silkfin/releases/download/v2.3.1/Silkfin.Seerr.zip) and compare its SHA-256 with the release checksum. Extract only Silkfin.Seerr.dll and meta.json into a new Silkfin.Seerr_2.3.1.0 folder under Jellyfin's plugins directory. Ensure Jellyfin can read them.
+1. Download [Silkfin.Seerr.zip](https://github.com/sb3ku/silkfin/releases/download/v2.3.2/Silkfin.Seerr.zip) and compare its SHA-256 with the release checksum. Extract only Silkfin.Seerr.dll and meta.json into a new Silkfin.Seerr_2.3.1.0 folder under Jellyfin's plugins directory. Ensure Jellyfin can read them.
 2. Store a JSON file outside the plugin and web directories. Replace each placeholder privately. Use an HTTPS base URL for Seerr without the API suffix. Plain HTTP is accepted only for loopback. Redirects are disabled.
 
    ```json

@@ -10,6 +10,9 @@ import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.core.content.res.ResourcesCompat
 import androidx.core.text.bold
 import androidx.core.text.buildSpannedString
@@ -57,6 +60,7 @@ import org.jellyfin.sdk.api.client.exception.ApiClientException
 import org.jellyfin.sdk.api.client.extensions.tvShowsApi
 import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.BaseItemKind
+import org.jellyfin.sdk.model.api.ItemFields
 import org.jellyfin.sdk.model.api.LocationType
 import org.jellyfin.sdk.model.api.MediaStreamType
 import org.jellyfin.sdk.model.api.VideoRangeType
@@ -126,6 +130,9 @@ class MovieTabs @JvmOverloads constructor(
 ) {
 	private val api by host.inject<ApiClient>()
 	private val refresh by host.inject<DataRefreshService>()
+	private val episodePresenter by lazy { EpisodePresenter() }
+	private var focusedEpisode by mutableStateOf<BaseItemDto?>(null)
+	internal val episodeHeader get() = focusedEpisode?.let { it to episodePresenter.scores(it) }
 	private var reloadSeason: (() -> Unit)? = null
 	private val companionClient by lazy {
 		host.viewLifecycleOwner.lifecycleScope.async(start = CoroutineStart.LAZY) {
@@ -230,7 +237,7 @@ class MovieTabs @JvmOverloads constructor(
 					withContext(Dispatchers.IO) {
 						api.tvShowsApi.getEpisodes(
 							seriesId = row.item.id, seasonId = season.id, enableUserData = true,
-							fields = ItemRepository.browseFields,
+							fields = ItemRepository.browseFields + ItemFields.TAGS + ItemFields.PROVIDER_IDS,
 						).content.items
 					}
 				} catch (error: ApiClientException) {
@@ -240,10 +247,11 @@ class MovieTabs @JvmOverloads constructor(
 					return@launch
 				}
 				if (tab !== current || host.mBaseItem.id != row.item.id) return@launch
-				val source = ItemRowAdapter(context, episodes.filter { it.locationType != LocationType.VIRTUAL }, EpisodePresenter(), null, true)
+				val available = episodes.filter { it.locationType != LocationType.VIRTUAL }
+				val source = ItemRowAdapter(context, available, episodePresenter, null, true)
 				source.Retrieve()
 				tab.episodeSource = source
-				val display = MutableObjectAdapter<Any>(EpisodePresenter())
+				val display = MutableObjectAdapter<Any>(episodePresenter)
 				fun render(schedule: List<SeasonEpisode>, review: Boolean, premiere: SeasonPremiere? = null) {
 					val gaps = episodeNotices(season.indexNumber, episodes, schedule, LocalDate.now(), review, premiere)
 					val cards = source.toMutableList()
@@ -268,24 +276,54 @@ class MovieTabs @JvmOverloads constructor(
 				}
 				render(emptyList(), false)
 				// Bind real episodes immediately. Metadata never blocks local playback.
-				val number = season.indexNumber?.takeIf { it > 0 } ?: return@launch
-				val show = row.item.tmdbNumber() ?: return@launch
-				val year = row.item.productionYear ?: return@launch
 				tab.guidePending = true
 				try {
 					delay(275)
 					val client = companionClient.await() ?: return@launch
-					val preview = client.seasonPreview(show, year) ?: return@launch
-					val latestSeason = tabs.mapNotNull { it.season?.indexNumber }.maxOrNull()
-					val premiere = preview.upcomingSeasons.firstOrNull { it.number > number && number == latestSeason }
-					val guide = client.episodes(show, number)
-					if (current === tab && host.mBaseItem.id == row.item.id) render(guide, true, premiere)
+					val matches = available.filter {
+						it.type == BaseItemKind.EPISODE && it.seriesId == row.item.id && it.seasonId == season.id &&
+							it.parentIndexNumber == season.indexNumber
+					}
+					var guide = emptyList<SeasonEpisode>()
+					var imdb = emptyMap<String, Double>()
+					fun updateRatings() {
+						if (current !== tab || tab.items !== display || host.mBaseItem.id != row.item.id || matches.isEmpty()) return
+						episodePresenter.ratings.putAll(client.rememberEpisodes(matches, guide, imdb))
+					}
+					// IMDb uses episode IDs and works even when the show has no TMDB guide.
+					val ratings = launch {
+						try {
+							if (matches.isNotEmpty()) {
+								imdb = client.imdbScores(matches)
+								if (imdb.isNotEmpty()) updateRatings()
+							}
+						} catch (cancelled: CancellationException) {
+							throw cancelled
+						} catch (_: Exception) {
+							Timber.d("Optional episode IMDb scores unavailable")
+						}
+					}
+					try {
+						val number = season.indexNumber?.takeIf { it > 0 } ?: return@launch
+						val show = row.item.tmdbNumber() ?: return@launch
+						val year = row.item.productionYear ?: return@launch
+						val preview = client.seasonPreview(show, year) ?: return@launch
+						val latestSeason = tabs.mapNotNull { it.season?.indexNumber }.maxOrNull()
+						val premiere = preview.upcomingSeasons.firstOrNull { it.number > number && number == latestSeason }
+						guide = client.episodes(show, number)
+						if (current === tab && tab.items === display && host.mBaseItem.id == row.item.id) {
+							render(guide, true, premiere)
+							if (guide.isNotEmpty()) updateRatings()
+						}
+					} finally {
+						ratings.join()
+					}
 				} catch (cancelled: CancellationException) {
 					throw cancelled
 				} catch (_: Exception) {
 					Timber.d("Optional episode guide unavailable")
 				} finally {
-					if (current === tab) tab.guidePending = false
+					if (current === tab && tab.items === display) tab.guidePending = false
 				}
 			}
 		}
@@ -312,12 +350,13 @@ class MovieTabs @JvmOverloads constructor(
 						selection.card = holder.bindingAdapterPosition.coerceAtLeast(0)
 						val episode = host.mCurrentItem?.baseItem
 						if (row.item.type == BaseItemKind.SERIES && episode?.type == BaseItemKind.EPISODE) {
+							focusedEpisode = episode
 							summaryVisible = overview.fdSummaryText.isVisible
 							seriesSummary = overview.fdSummaryText.text
 							seriesCredit = overview.fdMovieCredit.text
 							val hidden = SilkfinPrefs.hideEpisode(context, episode)
 							overview.fdMovieCredit.text = listOfNotNull(
-								episode.detailNumber(), if (hidden) "Unwatched episode" else episode.name, episode.viewingHistory(),
+								if (hidden) "Unwatched episode" else episode.name, episode.viewingHistory(),
 							).joinToString("   ·   ")
 							episode.overview?.takeIf { !hidden && it.isNotBlank() }?.let {
 								overview.fdSummaryText.isVisible = true
@@ -325,6 +364,7 @@ class MovieTabs @JvmOverloads constructor(
 							}
 						}
 					} else {
+						if (focusedEpisode?.id == (holder.item as? BaseRowItem)?.itemId) focusedEpisode = null
 						if (host.mCurrentItem === holder.item) host.mCurrentItem = null
 						seriesCredit?.let { overview.fdMovieCredit.text = it }
 						seriesSummary?.let {
@@ -378,6 +418,7 @@ class MovieTabs @JvmOverloads constructor(
 			}
 
 			override fun onUnbind(holder: ItemBridgeAdapter.ViewHolder) {
+				if (focusedEpisode?.id == (holder.item as? BaseRowItem)?.itemId) focusedEpisode = null
 				holder.itemView.setOnClickListener(null)
 			}
 		})
@@ -439,6 +480,7 @@ class MovieTabs @JvmOverloads constructor(
 				setPadding(inset, 0, inset, 0)
 				setOnFocusChangeListener { _, hasFocus ->
 					if (hasFocus) {
+						focusedEpisode = null
 						host.mCurrentItem = null
 						selection.restoreCard = false
 						activate(tab)

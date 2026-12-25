@@ -69,16 +69,17 @@ internal fun releaseLabel(date: LocalDate?, today: LocalDate = LocalDate.now()):
 
 internal val RequestTitle.tmdbScore get() = rating?.let { String.format(Locale.ENGLISH, "TMDB %.1f/10", it) }
 
-// Never query a provider while moving between posters. Match the movie ID, year and type locally.
+// Never query a provider while moving between posters. Match the TMDB ID, year and type locally.
 internal fun RequestTitle.previewScores(library: List<BaseItemDto>, saved: MovieRatings? = null): DetailScores {
-	val local = if (isSeries || library.isEmpty()) null else library.matchingVersions(this).firstOrNull()?.detailScores()
+	val local = if (library.isEmpty()) null else library.matchingVersions(this).firstOrNull()?.detailScores()
 	return (local ?: DetailScores()).forDisplay(rating ?: saved?.tmdb, criticsScore ?: saved?.critics,
-		imdbRating ?: saved?.imdb, audienceScore ?: saved?.audience)
+		imdbRating ?: saved?.imdb, audienceScore ?: saved?.audience,
+		if (criticsScore != null) certifiedFresh else saved?.certifiedFresh == true)
 }
 
 @Composable
 internal fun RequestTitle.visibleScores(library: List<BaseItemDto>): DetailScores {
-	val saved = if (isSeries) null else LocalRequestAccess.current.client?.ratings(tmdbId, year)
+	val saved = LocalRequestAccess.current.client?.ratings(tmdbId, year, isSeries)
 	return remember(this, library, saved) { previewScores(library, saved) }
 }
 

@@ -6,6 +6,6 @@
     <OutputType>Exe</OutputType>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../Services.cs;../SeerrRequests.cs" />
+    <Compile Include="../Services.cs;../SeerrRequests.cs;../ImdbRatings.cs" />
   </ItemGroup>
 </Project>

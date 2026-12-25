@@ -310,7 +310,16 @@ internal sealed class SeerrRequests(Services services)
         {
             var number = Number(ep["episodeNumber"]);
             if (Number(ep["seasonNumber"]) != season || number <= 0 || !seen.Add(number)) continue;
-            items.Add(new JsonObject { ["number"] = number, ["airDate"] = CatalogDate(ep["airDate"]) });
+            var item = new JsonObject { ["number"] = number, ["airDate"] = CatalogDate(ep["airDate"]) };
+            items.Add(item);
+            // Seerr's TVDB adapter supplies TVDB IDs and a synthetic single vote of 1.
+            var votes = Number(ep["voteCount"]);
+            var average = ep["voteAverage"] is JsonValue score && score.TryGetValue<double>(out var value) ? value : 0;
+            var id = Number(ep["id"]);
+            if (Number(ep["showId"]) != tmdbId || id <= 0 || (votes == 1 && average == 1)) continue;
+            item["tmdbId"] = id;
+            if (votes > 0 && average is > 0 and <= 10)
+                item["rating"] = Math.Round(average, 1, MidpointRounding.AwayFromZero);
         }
         return new JsonObject { ["items"] = items };
     }
@@ -331,13 +340,21 @@ internal sealed class SeerrRequests(Services services)
             return summary;
         }
         // The extra request is opt-in and overlaps the existing quality profile lookup.
-        var scores = (ratings || critics) && key.Type == "movie" ? RatingsAsync(key, ratings, token) : null;
+        var scores = ratings || (critics && key.Type == "movie")
+            ? RatingsAsync(key, ratings && key.Type == "movie", token) : null;
         if (title["canRequest"]?.GetValue<bool>() == true)
         {
             if (LinkedSeries(key, source)) title["usesExistingProfile"] = true;
             else await AddProfilesAsync(key, title);
         }
         if (scores != null && await scores is JsonObject result) AddScores(title, source, result, ratings);
+        if (ratings && key.Type == "tv")
+        {
+            var id = Text((source["externalIds"] as JsonObject)?["imdbId"] ?? source["imdbId"]);
+            if ((source["imdbId"] == null || Text(source["imdbId"]) == id) &&
+                await ImdbRatings.ScoreAsync(id, token) is double score)
+                title["imdbRating"] = score;
+        }
         return title;
     }
 
@@ -348,32 +365,37 @@ internal sealed class SeerrRequests(Services services)
         try
         {
             var route = combined ? "ratingscombined" : "ratings";
-            return await services.SeerrAsync(HttpMethod.Get, $"/movie/{key.Id}/{route}", token: timeout.Token) as JsonObject;
+            return await services.SeerrAsync(HttpMethod.Get, $"/{key.Type}/{key.Id}/{route}", token: timeout.Token) as JsonObject;
         }
         catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or JsonException or InvalidOperationException)
         {
-            // Missing or slow ratings must never block reading the movie or requesting it.
+            // Missing or slow ratings must never block reading the title or requesting it.
             return null;
         }
     }
 
-    private static void AddScores(JsonObject title, JsonObject source, JsonObject response, bool combined)
+    private static void AddScores(JsonObject title, JsonObject source, JsonObject response, bool ratings)
     {
-        // Seerr can return a fuzzy RT title match. Reject alternate titles and remakes.
-        var rt = combined ? response["rt"] as JsonObject : response;
-        var name = Text(source["title"]).Trim();
-        if (rt != null && name.Length > 0 && name.Equals(Text(rt["title"]).Trim(), StringComparison.OrdinalIgnoreCase) &&
-            CatalogDate(source["releaseDate"]) != null && Number(rt["year"]) == Number(title["year"]))
+        // Seerr's series endpoint is flat. Reject fuzzy title matches and remakes.
+        var tv = Text(title["type"]) == "tv";
+        var rt = ratings && !tv ? response["rt"] as JsonObject : response;
+        var name = Text(rt?["title"]).Trim();
+        bool Matches(string field) => name.Equals(Text(source[field]).Trim(), StringComparison.OrdinalIgnoreCase);
+        if (rt != null && name.Length > 0 && (Matches(tv ? "name" : "title") || (tv && Matches("originalName"))) &&
+            CatalogDate(source[tv ? "firstAirDate" : "releaseDate"]) != null && Number(rt["year"]) == Number(title["year"]))
         {
             if (rt["criticsScore"] is JsonValue score && score.TryGetValue<int>(out var value) && value is >= 0 and <= 100)
+            {
                 title["criticsScore"] = value;
-            if (combined && rt["audienceScore"] is JsonValue audience &&
+                if (!tv && value >= 60 && Text(rt["criticsRating"]) == "Certified Fresh") title["certifiedFresh"] = true;
+            }
+            if (ratings && rt["audienceScore"] is JsonValue audience &&
                 audience.TryGetValue<int>(out var percent) && percent is >= 0 and <= 100)
                 title["audienceScore"] = percent;
         }
 
         // IMDb uses a ten-point scale. Its identity is independent of the RT match.
-        if (!combined || response["imdb"] is not JsonObject imdb) return;
+        if (tv || !ratings || response["imdb"] is not JsonObject imdb) return;
         var match = Regex.Match(Text(imdb["url"]), @"\Ahttps://www\.imdb\.com/title/(tt[0-9]{7,10})/?\z");
         if (!match.Success) return;
         var id = match.Groups[1].Value;

@@ -27,7 +27,7 @@ private fun Score(value: String, mark: @Composable () -> Unit) {
 @Composable
 internal fun RowScope.RatingBadges(scores: DetailScores) {
 	scores.tmdb?.let {
-		Score(it) { Image(painterResource(R.drawable.silkfin_tmdb), "TMDB", Modifier.width(56.dp)) }
+		Score(it) { Image(painterResource(R.drawable.silkfin_tmdb), "TMDB", Modifier.size(25.dp, 18.dp)) }
 	}
 	scores.audience?.let {
 		Score(it) {
@@ -37,13 +37,23 @@ internal fun RowScope.RatingBadges(scores: DetailScores) {
 	}
 	scores.critics?.let {
 		Score(it) {
-			Text(if (scores.tomatoes) "RT critics" else "Critics", color = Color(0xFFCCC8C6),
+			val mark = scores.criticMark
+			Text(when (mark) {
+				CriticMark.Certified -> "RT Certified"
+				null -> "Critics"
+				else -> "RT $mark"
+			}, color = when (mark) {
+				CriticMark.Certified -> Color(0xFFF4D18C)
+				CriticMark.Fresh -> Color(0xFFFF9687)
+				CriticMark.Rotten -> Color(0xFFB4CF74)
+				null -> Color(0xFFCCC8C6)
+			},
 				fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
 		}
 	}
 	scores.popcorn?.let {
 		Score("$it%") {
-			Text("RT audience", color = Color(0xFFCCC8C6), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+			Text("RT audience", color = if (scores.upright == true) Color(0xFFF6DEB2) else Color(0xFFBBB7B6), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
 		}
 	}
 }

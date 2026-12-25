@@ -50,11 +50,11 @@ class DiscoveryFeatureTests : FunSpec({
 		rated.metadata.contains("8.4/10") shouldBe true
 		rated.detailParameters(true)["ratings"] shouldBe "true"
 		rated.detailParameters(false) shouldBe rated.parameters
-		rated.copy(type = "tv").detailParameters(true).containsKey("ratings") shouldBe false
+		rated.copy(type = "tv").detailParameters(true).containsKey("ratings") shouldBe true
 		decodeSavedTitles(encodeSavedTitles(listOf(rated))).single().facts shouldBe rated.facts
 		basic.metadata shouldBe "Movie  ·  2024"
 		title("""{"type":"movie","title":"Night","tmdbId":9,"criticsScore":101}""").criticsScore shouldBe null
-		title("""{"type":"tv","title":"Night","tmdbId":9,"criticsScore":84}""").criticsScore shouldBe null
+		title("""{"type":"tv","title":"Night","tmdbId":9,"criticsScore":84}""").criticsScore shouldBe 84
 	}
 
 	test("An already visible preview observes a score arriving from the details screen") {
@@ -78,9 +78,24 @@ class DiscoveryFeatureTests : FunSpec({
 		scores.record("a", basic.copy(type = "tv", rating = 9.0))
 		scores.record("a", basic.copy(rating = 8.0))
 		scores.find("a", basic.tmdbId, basic.year) shouldBe MovieRatings(8.0, null, 7.5, 74)
+		scores.find("a", basic.tmdbId, basic.year, isSeries = true)?.tmdb shouldBe 9.0
 		scores.find("b", basic.tmdbId, basic.year) shouldBe null
 		scores.find("a", basic.tmdbId, 2000) shouldBe null
 		scores.find("a", basic.tmdbId, null) shouldBe null
+	}
+
+	test("Certified status is explicit, saved and cleared when a score changes") {
+		val source = title("""{"type":"movie","title":"Test","tmdbId":9,"year":2024,"criticsScore":80,"certifiedFresh":true}""")
+		decodeSavedTitles(encodeSavedTitles(listOf(source))).single().certifiedFresh shouldBe true
+		val scores = RecentRatings()
+		scores.record("a", source)
+		scores.record("a", basic.copy(criticsScore = 90))
+		scores.find("a", 9, 2024)?.certifiedFresh shouldBe false
+	}
+
+	test("Episode guide validates ratings independently from dates and season gaps") {
+		val guide = Json.parseToJsonElement("""{"items":[{"number":1,"rating":8.6,"tmdbId":123},{"number":2,"rating":15,"tmdbId":-1}]}""")
+		guide.jsonObject.seasonEpisodes() shouldBe listOf(SeasonEpisode(1, null, 123, 8.6), SeasonEpisode(2, null))
 	}
 
 	test("Separate IMDb, TMDB and Popcornmeter ratings survive the saved list and reject invalid responses") {
