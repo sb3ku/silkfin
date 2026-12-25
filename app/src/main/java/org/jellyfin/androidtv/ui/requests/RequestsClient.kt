@@ -1,5 +1,9 @@
 package org.jellyfin.androidtv.ui.requests
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
@@ -331,8 +335,11 @@ internal fun RequestTitle.cleanupBody(combined: Boolean, step: String, ticket: S
 // Keep only public score values in memory. Never cache request rights or credentials.
 internal data class MovieRatings(val tmdb: Double?, val critics: Int?, val imdb: Double?, val audience: Int?, val certifiedFresh: Boolean = false)
 internal class RecentRatings {
-	private data class Key(val profile: String, val isSeries: Boolean, val id: Int, val year: Int)
-	private val cache = androidx.compose.runtime.mutableStateOf<Map<Key, MovieRatings>>(emptyMap())
+	data class Key(val profile: String, val isSeries: Boolean, val id: Int, val year: Int)
+	// A worker can populate this shared cache while Home is still inside its first snapshot.
+	// Keep the data outside Compose and collect it in each visible screen.
+	private val cache = MutableStateFlow<Map<Key, MovieRatings>>(emptyMap())
+	val updates = cache.asStateFlow()
 
 	@Synchronized
 	fun record(profile: String, title: RequestTitle) {
@@ -348,12 +355,14 @@ internal class RecentRatings {
 		cache.value = values
 	}
 
-	@Synchronized
-	fun find(profile: String, tmdbId: Int, year: Int?, isSeries: Boolean = false) = year?.let { cache.value[Key(profile, isSeries, tmdbId, it)] }
+	fun find(
+		profile: String, tmdbId: Int, year: Int?, isSeries: Boolean = false,
+		values: Map<Key, MovieRatings> = updates.value,
+	) = year?.let { values[Key(profile, isSeries, tmdbId, it)] }
 }
 
 private val recentRatings = RecentRatings()
-private val recentEpisodes = androidx.compose.runtime.mutableStateOf<Map<Pair<String, java.util.UUID>, DetailScores>>(emptyMap())
+private val recentEpisodes = MutableStateFlow<Map<Pair<String, java.util.UUID>, DetailScores>>(emptyMap())
 
 internal class RequestsClient(
 	private val api: ApiClient,
@@ -362,8 +371,12 @@ internal class RequestsClient(
 ) {
 	// The shared Jellyfin API client is rebound on sign-in. Discard work from a previous user or server.
 	val listKey get() = savedTitlesKey(session)
-	fun ratings(id: Int, year: Int?, isSeries: Boolean = false) = recentRatings.find(listKey, id, year, isSeries)
-	fun episodeRatings(item: BaseItemDto) = recentEpisodes.value[listKey to item.id]
+	@Composable
+	fun ratings(id: Int, year: Int?, isSeries: Boolean = false) =
+		recentRatings.find(listKey, id, year, isSeries, recentRatings.updates.collectAsState().value)
+
+	@Composable
+	fun episodeRatings(item: BaseItemDto) = recentEpisodes.collectAsState().value[listKey to item.id]
 
 	fun rememberEpisodes(episodes: List<BaseItemDto>, guide: List<SeasonEpisode>, imdb: Map<String, Double>): Map<java.util.UUID, DetailScores> {
 		val scores = episodes.associate { it.id to it.episodeScores(guide, imdb) }

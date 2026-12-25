@@ -82,7 +82,8 @@ internal fun CinemaTitle(title: String, item: BaseItemDto?, modifier: Modifier) 
 			imageLoader = koinInject<ImageLoader>(),
 		)
 		val state by painter.state.collectAsState()
-		if (state is AsyncImagePainter.State.Success) {
+		// A cached painter can draw immediately, before its first Success notification.
+		if (state is AsyncImagePainter.State.Success || state is AsyncImagePainter.State.Empty) {
 			Image(painter, title, modifier, alignment = Alignment.CenterStart, contentScale = ContentScale.Fit)
 			return
 		}

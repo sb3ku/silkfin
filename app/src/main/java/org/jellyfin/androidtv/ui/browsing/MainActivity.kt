@@ -28,6 +28,7 @@ import org.jellyfin.androidtv.ui.composable.compat.AppNavigationHost
 import org.jellyfin.androidtv.ui.navigation.NavigationRepository
 import org.jellyfin.androidtv.ui.screensaver.InAppScreensaver
 import org.jellyfin.androidtv.ui.settings.compat.MainActivitySettings
+import org.jellyfin.androidtv.ui.shared.toolbar.RailHandoff
 import org.jellyfin.androidtv.ui.startup.StartupActivity
 import org.jellyfin.androidtv.util.applyTheme
 import org.koin.android.ext.android.inject
@@ -40,6 +41,7 @@ class MainActivity : FragmentActivity() {
 	private val userRepository by inject<UserRepository>()
 	private val interactionTrackerViewModel by viewModel<InteractionTrackerViewModel>()
 	private val workManager by inject<WorkManager>()
+	internal val railHandoff = RailHandoff()
 
 	override fun onCreate(savedInstanceState: Bundle?) {
 		applyTheme()
@@ -56,6 +58,8 @@ class MainActivity : FragmentActivity() {
 
 		if (savedInstanceState == null && navigationRepository.canGoBack) navigationRepository.reset(clearHistory = true)
 
+		sessionRepository.currentSession.onEach { railHandoff.dismiss() }.launchIn(lifecycleScope)
+
 		navigationRepository.currentAction
 			.flowWithLifecycle(lifecycle, Lifecycle.State.STARTED)
 			.onEach {
@@ -71,6 +75,7 @@ class MainActivity : FragmentActivity() {
 					AppNavigationHost(
 						navigationRepository = navigationRepository,
 					)
+					railHandoff.Overlay()
 					InAppScreensaver()
 					MainActivitySettings()
 				}
@@ -102,6 +107,7 @@ class MainActivity : FragmentActivity() {
 	override fun onPause() {
 		super.onPause()
 
+		railHandoff.dismiss()
 		interactionTrackerViewModel.activityPaused = true
 	}
 
@@ -114,6 +120,11 @@ class MainActivity : FragmentActivity() {
 			Timber.i("MainActivity stopped")
 			sessionRepository.restoreSession(destroyOnly = true)
 		}
+	}
+
+	override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+		if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) railHandoff.dismiss()
+		return super.dispatchKeyEvent(event)
 	}
 
 	// Forward key events to fragments

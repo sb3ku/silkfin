@@ -31,7 +31,7 @@ import org.jellyfin.sdk.model.api.BaseItemDto
 @Composable
 internal fun RailPreview(
 	target: RailTarget, libraries: List<BaseItemDto>, genre: String?, reduced: Boolean,
-	shortcuts: @Composable () -> Unit,
+	onFrame: (RailFrame?) -> Unit, shortcuts: @Composable () -> Unit,
 ) {
 	// This composition is keyed by destination. Moving on cancels work for the old section.
 	val fade = remember { Animatable(0f) }
@@ -72,7 +72,14 @@ internal fun RailPreview(
 				) {
 					DiscoverRows(client, remember { FocusRequester() }, FocusRequester.Cancel, {}, {}, {}, {})
 				}
-				else -> DrawerPreview(drawerItems(target, genre), target, genre, libraries)
+				else -> {
+					val titles = drawerItems(target, genre)
+					DisposableEffect(target, genre, titles, libraries) {
+						onFrame(RailFrame(target, genre, titles, libraries))
+						onDispose { onFrame(null) }
+					}
+					DrawerPreview(titles, target, genre, libraries)
+				}
 			}
 		}
 		// Previews are read-only even with a mouse or a touch remote.

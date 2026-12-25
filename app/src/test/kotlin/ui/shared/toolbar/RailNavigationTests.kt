@@ -10,6 +10,27 @@ import java.util.UUID
 class RailNavigationTests : FunSpec({
 	val movieView = BaseItemDto(id = UUID.randomUUID(), name = "Movies", type = BaseItemKind.USER_VIEW)
 	val movies = RailTarget(CinemaPage.Library, movieView)
+	test("Only the selected shelf can finish the preview, even if an old screen reports ready late") {
+		val handoff = RailHandoff()
+		val id = movieView.id.toString()
+		val frame = RailFrame(movies, null, listOf(movieView), listOf(movieView))
+		handoff.show(frame)
+		handoff.arrived(CinemaPage.Library, UUID.randomUUID().toString(), null)
+		handoff.arrived(CinemaPage.Home, null, null)
+		frame.ready shouldBe false
+		handoff.arrived(CinemaPage.Library, id, null)
+		frame.ready shouldBe true
+		val newer = RailFrame(RailTarget(CinemaPage.Genres), "Drama", emptyList(), emptyList())
+		handoff.show(newer)
+		handoff.dismiss(frame)
+		handoff.arrived(CinemaPage.Genres, null, "Comedy")
+		newer.ready shouldBe false
+		handoff.current shouldBe newer
+		handoff.arrived(CinemaPage.Genres, null, "Drama")
+		newer.ready shouldBe true
+		handoff.dismiss()
+		handoff.current shouldBe null
+	}
 	test("Right invokes the highlighted action once and leaves other keys to normal navigation") {
 		var entries = 0
 		fun press(key: Key, down: Boolean = true, repeats: Int = 0) = railRight(key, down, repeats) { entries++ }

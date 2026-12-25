@@ -240,18 +240,18 @@ internal fun drawerItems(target: RailTarget, genre: String?): List<BaseItemDto>?
 @Composable
 internal fun DrawerPreview(
 	items: List<BaseItemDto>?, target: RailTarget, genre: String?, libraries: Collection<BaseItemDto>,
+	offset: androidx.compose.ui.unit.Dp = if (genre != null) 441.dp else 242.5.dp,
 ) {
 	val api = koinInject<ApiClient>()
 	val loader = koinInject<ImageLoader>()
 	val sub = genre != null
-	val offset = if (sub) 441.dp else 242.5.dp
 	val library = target.library
 	val home = target.page == CinemaPage.Home
 	val label = genre ?: library?.libraryTitle(libraries) ?: if (home) "Home" else "Favorites"
 	val head = items?.firstOrNull()
 	if (head != null) {
 		AsyncImage(
-			model = head.itemBackdropImages.firstOrNull()?.getUrl(api, maxWidth = 1600),
+			model = head.itemBackdropImages.firstOrNull()?.getUrl(api, maxWidth = LocalContext.current.resources.displayMetrics.widthPixels.coerceIn(1280, 1920)),
 			contentDescription = null, imageLoader = loader, contentScale = ContentScale.Crop,
 			modifier = Modifier.offset(x = 320.dp).size(640.dp, 360.dp),
 		)

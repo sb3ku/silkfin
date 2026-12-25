@@ -211,10 +211,24 @@ internal fun CinemaShell(
 	var genres by remember { mutableStateOf(false) }
 	var previewGenre by remember { mutableStateOf<String?>(null) }
 	var highlighted by remember { mutableStateOf<RailTarget?>(null) }
+	val rendered = remember { mutableStateOf<RailFrame?>(null) }
+	fun enterShelf(target: RailTarget, genre: String? = null, navigate: () -> Unit) {
+		val host = activity as? org.jellyfin.androidtv.ui.browsing.MainActivity
+		if (host != null && !personal && (target == highlighted || genre != null)) {
+			val frame = rendered.value?.takeIf { it.target == target && it.genre == genre }
+				?: RailFrame(target, genre, null, items)
+			host.railHandoff.show(frame)
+			backgrounds.clearBackgrounds()
+		}
+		navigate()
+	}
 	fun highlight(section: CinemaPage, library: BaseItemDto? = null): (Boolean) -> Unit {
 		val target = RailTarget(section, library)
 		return { focused ->
-			if (focused) highlighted = target
+			if (focused) {
+				if (highlighted != target) rendered.value = null
+				highlighted = target
+			}
 			else if (highlighted == target) highlighted = null
 		}
 	}
@@ -391,7 +405,9 @@ internal fun CinemaShell(
 								personal = false
 								when {
 									selected -> contentFocus.requestFocus()
-									cinematic -> navigation.navigate(Destinations.cinemaLibrary(item), replace = page == CinemaPage.Library)
+									cinematic -> enterShelf(RailTarget(CinemaPage.Library, item)) {
+										navigation.navigate(Destinations.cinemaLibrary(item), replace = page == CinemaPage.Library)
+									}
 									else -> openGrid()
 								}
 							}
@@ -415,7 +431,9 @@ internal fun CinemaShell(
 						MenuEntry("Favorites", R.drawable.wave_heart, reveal, active, button,
 							onHighlight = if (nested) null else highlight(CinemaPage.Favorites)) {
 							personal = false
-							if (page == CinemaPage.Favorites) contentFocus.requestFocus() else navigation.navigate(Destinations.cinemaBrowse())
+							if (page == CinemaPage.Favorites) contentFocus.requestFocus() else enterShelf(RailTarget(CinemaPage.Favorites)) {
+								navigation.navigate(Destinations.cinemaBrowse())
+							}
 						}
 					}
 					"My library" -> MenuEntry(
@@ -459,7 +477,7 @@ internal fun CinemaShell(
 		}
 		if (preview != null) key(preview, previewGenre) {
 			CompositionLocalProvider(LocalRequestAccess provides access) {
-				RailPreview(preview, items, previewGenre.takeIf { genres }, reduceMotion) {
+				RailPreview(preview, items, previewGenre.takeIf { genres }, reduceMotion, onFrame = { rendered.value = it }) {
 					if (shortcuts.isNotEmpty()) Row(
 						Modifier.padding(top = 14.dp).horizontalScroll(rememberScrollState()),
 						horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -490,7 +508,9 @@ internal fun CinemaShell(
 		) { reveal ->
 			val home = activeMenu.isEmpty() || activeMenu in order.hidden
 			MenuEntry("Home", R.drawable.wave_home, reveal, menu.takeIf { home }, onHighlight = highlight(CinemaPage.Home)) {
-				if (page == CinemaPage.Home) contentFocus.requestFocus() else navigation.reset(clearHistory = true)
+				if (page == CinemaPage.Home) contentFocus.requestFocus() else enterShelf(RailTarget(CinemaPage.Home)) {
+					navigation.reset(clearHistory = true)
+				}
 			}
 			MenuEntries(order.order - order.hidden, reveal)
 		}
@@ -512,7 +532,9 @@ internal fun CinemaShell(
 			) { name ->
 				closeGenres()
 				if (name == selectedGenre) contentFocus.requestFocus()
-				else navigation.navigate(Destinations.cinemaBrowse(name), replace = page == CinemaPage.Genres)
+				else enterShelf(RailTarget(CinemaPage.Genres), name) {
+					navigation.navigate(Destinations.cinemaBrowse(name), replace = page == CinemaPage.Genres)
+				}
 			}
 		}
 		if (ambient != null) CompositionLocalProvider(LocalRequestAccess provides access) {

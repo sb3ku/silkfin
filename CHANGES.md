@@ -1,3 +1,11 @@
+# Silkfin 2.4.2
+
+25 December 2026
+
+- Press **Right** or **OK** on Movies or TV Shows. The selected preview stays visible while the first row loads. Switching libraries no longer flashes the previous section or a blank screen.
+- The first **Cast & Crew** tab and the season tabs keep both rounded edges when focused.
+- Fixed a startup crash that could occur when ratings arrived while Home was opening.
+
 # Silkfin 2.4.1
 
 25 December 2026

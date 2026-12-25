@@ -172,6 +172,12 @@ class HomeFragment : Fragment() {
 				val drawer = LocalCinemaDrawer.current
 				val open = drawer != CinemaDrawer.Closed
 				val current = rowsSupportFragment?.currentItem
+				val handoff = (activity as? org.jellyfin.androidtv.ui.browsing.MainActivity)?.railHandoff
+				val entering = handoff?.current?.takeIf { it.matches(page, libraryId, genre) }
+				if (entering != null && (spotlight != null || current != null || empty)) {
+					SideEffect { handoff.arrived(page, libraryId, genre) }
+				}
+				val initialTitle = entering?.titles?.firstOrNull()?.takeIf { !empty && current == null && spotlight == null }
 				val ambient = LocalCinemaAmbient.current
 				val view = androidx.compose.ui.platform.LocalView.current
 				val loader = org.koin.compose.koinInject<coil3.ImageLoader>()
@@ -213,7 +219,7 @@ class HomeFragment : Fragment() {
 				}
 				key(appearance) {
 					CinemaBackdrop(
-						spotlight ?: current?.baseItem, drawer, spotlight != null,
+						spotlight ?: current?.baseItem ?: initialTitle, drawer, spotlight != null,
 						allowPreview = !ambient && heroFocused && versions.isEmpty() && !open,
 						column = rowsSupportFragment?.column ?: 0,
 					)
@@ -238,7 +244,7 @@ class HomeFragment : Fragment() {
 						fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
 					)
 					if (!empty) Box(Modifier.padding(start = inset, top = if (featureMode) 26.dp else 58.dp)) {
-						key(cards) { CinemaPreview(current, spotlight, featureMode) }
+						key(cards) { CinemaPreview(current, spotlight ?: initialTitle, featureMode) }
 					}
 					if (section != null) {
 						val music = section.collectionType == CollectionType.MUSIC

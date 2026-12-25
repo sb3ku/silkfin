@@ -2,6 +2,12 @@ package org.jellyfin.androidtv.ui.requests
 
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
+import androidx.compose.runtime.snapshots.Snapshot
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import org.jellyfin.androidtv.auth.repository.Session
@@ -59,16 +65,23 @@ class DiscoveryFeatureTests : FunSpec({
 
 	test("An already visible preview observes a score arriving from the details screen") {
 		val scores = RecentRatings()
-		var invalidations = 0
-		val observer = androidx.compose.runtime.snapshots.SnapshotStateObserver { it() }
-		observer.start()
-		try {
-			observer.observeReads("home", { invalidations++ }) { scores.find("a", basic.tmdbId, basic.year) }
+		withTimeout(2_000) {
+			val updates = async(start = CoroutineStart.UNDISPATCHED) { scores.updates.take(2).toList() }
 			scores.record("a", basic.copy(imdbRating = 7.5))
-			androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
-			invalidations shouldBe 1
+			val (before, after) = updates.await()
+			scores.find("a", basic.tmdbId, basic.year, values = before) shouldBe null
+			scores.find("a", basic.tmdbId, basic.year, values = after)?.imdb shouldBe 7.5
+		}
+	}
+
+	test("A cold Home snapshot can read a cache created and filled after the frame began") {
+		val home = Snapshot.takeSnapshot()
+		try {
+			val scores = RecentRatings()
+			scores.record("a", basic.copy(imdbRating = 7.5))
+			home.enter { scores.find("a", basic.tmdbId, basic.year)?.imdb } shouldBe 7.5
 		} finally {
-			observer.stop()
+			home.dispose()
 		}
 	}
 

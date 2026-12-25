@@ -6,7 +6,10 @@ import org.jellyfin.androidtv.R
 import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.VideoRangeType
+import org.w3c.dom.Element
+import java.io.File
 import java.util.UUID
+import javax.xml.parsers.DocumentBuilderFactory
 
 class DetailPolishTests : FunSpec({
 	val episode = BaseItemDto(
@@ -18,6 +21,16 @@ class DetailPolishTests : FunSpec({
 		listOf(0L, 3L, 1L, 5L, 4L, 2L, -2L).sortedBy(::movieTabOrder) shouldBe
 			listOf(1L, 2L, 5L, -2L, 0L, 3L, 4L)
 		listOf(-2L, 5L).sortedBy(::movieTabOrder) shouldBe listOf(5L, -2L)
+	}
+
+	test("Movie and season tabs keep both ends of the focus pill inside the padded details frame") {
+		val layout = File("src/main/res/layout/movie_tabs.xml")
+		val xml = DocumentBuilderFactory.newInstance().newDocumentBuilder()
+			.parse(if (layout.isFile) layout else File("app", layout.path))
+		val scroll = xml.getElementsByTagName("HorizontalScrollView").item(0) as Element
+		for (edge in listOf("Start", "End", "Left", "Right", "Horizontal", "")) {
+			scroll.getAttribute("android:layout_margin$edge").startsWith("-") shouldBe false
+		}
 	}
 
 	test("A returning movie shelf keeps its focus position until the section changes") {
