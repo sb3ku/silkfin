@@ -45,6 +45,7 @@ import org.jellyfin.androidtv.ui.itemdetail.tmdbNumber
 import org.jellyfin.androidtv.ui.itemdetail.RatingBadges
 import org.jellyfin.androidtv.ui.itemdetail.audioBadge
 import org.jellyfin.androidtv.ui.itemdetail.detailScores
+import org.jellyfin.androidtv.ui.itemdetail.DetailMetadataRow
 import org.jellyfin.androidtv.ui.itemdetail.DetailScores
 import org.jellyfin.androidtv.ui.itemdetail.FocusedEpisodeMetadata
 import org.jellyfin.androidtv.ui.itemdetail.forDisplay
@@ -191,7 +192,11 @@ internal fun CinemaMetadata(
 	val dense = !details && scores?.tmdb != null && (scores.imdb || scores.popcorn != null)
 	val facts = listOfNotNull(item.productionYear?.toString(), runtime, genres.takeUnless { dense }).joinToString("  ·  ")
 	val badges = item.badges(details, compact).let { if (dense) it.filter { badge -> badge.filled } else it }
-	Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.5.dp)) {
+	if (details) {
+		DetailMetadataRow(facts, scores, badges.map { it.text })
+		return
+	}
+	Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
 		if (scores != null) RatingBadges(scores)
 		// Keep badges visible and truncate long genre names first.
 		if (facts.isNotEmpty()) Text(
@@ -199,7 +204,7 @@ internal fun CinemaMetadata(
 			fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.25).sp,
 			maxLines = 1, overflow = TextOverflow.Ellipsis,
 		)
-		if (badges.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(4.5.dp)) {
+		if (badges.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
 			badges.forEach { (label, filled, audio) ->
 				val shape = RoundedCornerShape(3.dp)
 				Row(
@@ -261,18 +266,18 @@ internal fun CinemaPreview(row: BaseRowItem?, spotlight: BaseItemDto?, feature: 
 			else if (feature) {
 				(fadeIn(tween(300, 100)) + slideInVertically(tween(320, 80)) { it / 22 }) togetherWith
 					(fadeOut(tween(140)) + slideOutVertically(tween(160)) { -it / 34 })
-			} else fadeIn(tween(190, 65)) togetherWith fadeOut(tween(95))
+			} else fadeIn(tween(230, 85)) togetherWith fadeOut(tween(115))
 		},
 		label = "Title preview",
 	) { (media, name, synopsis) ->
 		Column(Modifier.width(399.dp)) {
-			CinemaTitle(name, media, Modifier.size(if (feature) 368.dp else 333.dp, if (feature) 102.5.dp else 71.dp))
+			CinemaTitle(name, media, Modifier.size(if (feature) 391.dp else 348.dp, if (feature) 113.dp else 75.dp))
 			if (media != null) {
-				Spacer(Modifier.height(if (feature) 16.dp else 10.dp))
+				Spacer(Modifier.height(if (feature) 16.dp else 14.dp))
 				CinemaMetadata(media)
 			}
 			if (!synopsis.isNullOrBlank()) {
-				Spacer(Modifier.height(if (feature) 12.dp else 9.dp))
+				Spacer(Modifier.height(12.dp))
 				Text(
 					if (media?.type == BaseItemKind.MOVIE) movieIntro(media.originalTitle ?: name, media.productionYear, synopsis) else synopsis,
 					color = Color(0xFFEBEAF0), fontSize = 14.5.sp, lineHeight = 20.5.sp,

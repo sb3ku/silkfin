@@ -1,5 +1,7 @@
 package org.jellyfin.androidtv.ui.requests
 
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -142,7 +144,7 @@ internal fun CollectionStrip(
 			val hero = collection.cover.cinemaCardImage(true)
 			ButtonBase(
 				onClick = { expanded = collection },
-				modifier = Modifier.weight(1f).height(146.5.dp).onFocusChanged { focused = it.isFocused }
+				modifier = Modifier.weight(1f).height(146.5.dp).discoveryFocus(focused, collectionShape).onFocusChanged { focused = it.isFocused }
 					.focusProperties { if (index == 0) left = menu; up = tab }
 					.border(if (focused) 2.dp else .7.dp, if (focused) CinemaText else Color(0x13FFFFFF), collectionShape),
 				shape = collectionShape,
@@ -158,9 +160,9 @@ internal fun CollectionStrip(
 				Column(Modifier.align(Alignment.BottomStart).padding(horizontal = 15.5.dp, vertical = 13.dp)) {
 					Text(
 						collection.label, color = Color(0xDAFFFFFF), fontWeight = FontWeight.Bold,
-						fontSize = 8.5.sp, letterSpacing = 1.6.sp, lineHeight = 11.sp,
+						fontSize = 10.sp, letterSpacing = 1.3.sp, lineHeight = 13.sp,
 					)
-					Spacer(Modifier.height(3.dp))
+					Spacer(Modifier.height(6.dp))
 					Text(
 						collection.title, color = CinemaText, fontWeight = FontWeight.Bold,
 						fontSize = 22.sp, lineHeight = 25.sp, letterSpacing = (-.85).sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
@@ -171,25 +173,57 @@ internal fun CollectionStrip(
 	}
 	expanded?.let { collection ->
 		DialogBase(visible = true, onDismissRequest = { expanded = null }) {
-			if (collection.franchise) {
-				DiscoverFranchise(collection) { expanded = null }
-				return@DialogBase
-			}
-			val back = remember { FocusRequester() }
-			val groups = remember(collection) { cinemaGroups(collection.items).toList() }
-			val open = rememberLibraryOpener()
-			Column(Modifier.fillMaxSize().background(CinemaNight).padding(start = 44.dp, end = 44.dp, top = 27.dp)) {
-				Row(Modifier.padding(bottom = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-					RequestButton("Back", Modifier.focusRequester(back)) { expanded = null }
-					Text(collection.title, Modifier.padding(start = 17.dp), color = CinemaText, fontSize = 23.sp, letterSpacing = (-.7).sp, fontWeight = FontWeight.Bold)
+			if (collection.franchise) DiscoverFranchise(collection) { expanded = null }
+			else CollectionPage(collection) { expanded = null }
+		}
+	}
+}
+
+@Composable
+private fun CollectionPage(collection: DiscoveryCollection, close: () -> Unit) {
+	val back = remember { FocusRequester() }
+	val groups = remember(collection) { cinemaGroups(collection.items).toList() }
+	val open = rememberLibraryOpener()
+	val api = koinInject<ApiClient>()
+	val loader = koinInject<ImageLoader>()
+	var featured by remember(collection) { mutableStateOf(collection.cover) }
+	Box(Modifier.fillMaxSize().background(CinemaNight)) {
+		Crossfade(featured, Modifier.align(Alignment.TopEnd).fillMaxWidth(.77f).height(315.dp),
+			tween(motionDuration(220)), label = "Collection backdrop") { item ->
+			AsyncImage(
+				model = (item.cinemaCardImage(true) ?: collection.cover.cinemaCardImage(true))?.getUrl(api, maxWidth = 1600),
+				contentDescription = null, imageLoader = loader, contentScale = ContentScale.Crop,
+				modifier = Modifier.fillMaxSize(),
+			)
+		}
+		Box(Modifier.fillMaxWidth().height(315.dp).background(Brush.horizontalGradient(
+			.24f to CinemaNight, .5f to CinemaNight.copy(alpha = .8f), .86f to Color.Transparent,
+		)).background(Brush.verticalGradient(.14f to Color.Transparent, .85f to CinemaNight)))
+		Column(Modifier.fillMaxSize().padding(horizontal = 44.dp)) {
+			Column(Modifier.fillMaxWidth(.58f).height(190.dp), verticalArrangement = Arrangement.Center) {
+				Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+					RequestButton("Back", Modifier.focusRequester(back), onClick = close)
+					val count = if (groups.size == 1) "1 TITLE" else "${groups.size} TITLES"
+					Text("${collection.label}    ·    $count", color = CinemaMuted, fontSize = 10.5.sp,
+						fontWeight = FontWeight.SemiBold, letterSpacing = 1.1.sp)
 				}
-				LazyVerticalGrid(
-					columns = GridCells.Fixed(5), horizontalArrangement = Arrangement.spacedBy(11.dp),
-					verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(bottom = 26.dp),
-				) {
-					itemsIndexed(groups, key = { _, group -> group.first().id }) { index, group ->
-						LibraryTile(group, Modifier.focusProperties { if (index < 5) up = back }) { open(group) }
-					}
+				Text(collection.title, Modifier.padding(top = 14.dp), color = CinemaText, fontSize = 33.sp,
+					lineHeight = 39.sp, letterSpacing = (-1).sp, fontWeight = FontWeight.Bold,
+					maxLines = 1, overflow = TextOverflow.Ellipsis)
+				Text(featured.name.orEmpty(), Modifier.padding(top = 7.dp), color = CinemaText, fontSize = 18.sp,
+					fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+				val kind = if (featured.type == BaseItemKind.SERIES) "TV Show" else "Movie"
+				val facts = listOfNotNull(kind, featured.productionYear?.toString()) + featured.genres.orEmpty().take(3)
+				Text(facts.joinToString("  ·  "), Modifier.padding(top = 5.dp), color = CinemaMuted, fontSize = 13.sp,
+					maxLines = 1, overflow = TextOverflow.Ellipsis)
+			}
+			LazyVerticalGrid(
+				columns = GridCells.Fixed(5), horizontalArrangement = Arrangement.spacedBy(11.dp),
+				verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(top = 5.dp, bottom = 26.dp),
+			) {
+				itemsIndexed(groups, key = { _, group -> group.first().id }) { index, group ->
+					LibraryTile(group, Modifier.focusProperties { if (index < 5) up = back }
+						.onFocusChanged { if (it.isFocused) featured = group.first() }) { open(group) }
 				}
 			}
 		}
@@ -256,8 +290,8 @@ internal fun LibraryTile(items: List<BaseItemDto>, modifier: Modifier, onClick: 
 		}
 		val kind = if (item.type == BaseItemKind.SERIES) "TV Show" else "Movie"
 		val metadata = listOfNotNull(kind, item.productionYear?.toString(), "${items.size} versions".takeIf { items.size > 1 })
-		Text(title, Modifier.padding(start = 5.dp, top = 4.dp), color = CinemaText, fontSize = 13.sp,
+		Text(title, Modifier.padding(start = 5.dp, top = 8.dp), color = CinemaText, fontSize = 13.sp,
 			fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-		Text(metadata.joinToString("  ·  "), Modifier.padding(start = 5.dp, top = 2.dp), color = CinemaMuted, fontSize = 11.5.sp)
+		Text(metadata.joinToString("  ·  "), Modifier.padding(start = 5.dp, top = 6.dp), color = CinemaMuted, fontSize = 11.5.sp)
 	}
 }

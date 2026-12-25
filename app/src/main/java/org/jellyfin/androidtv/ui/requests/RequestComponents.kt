@@ -159,23 +159,23 @@ internal fun RequestStatusBadge(badgeItem: DownloadBadge, modifier: Modifier = M
 
 @Composable
 internal fun Modifier.discoveryFocus(focused: Boolean, shape: RoundedCornerShape): Modifier {
-	val lift = animateFloatAsState(if (focused) 1f else 0f, tween(motionDuration(210)), label = "Discover focus")
+	val lift = animateFloatAsState(if (focused) 1f else 0f, tween(motionDuration(if (focused) 175 else 130)), label = "Discover focus")
 	return graphicsLayer {
 		this.shape = shape
 		// Keep the focus rectangle aligned with its row on D-pad navigation.
-		scaleX = 1f + .012f * lift.value
+		scaleX = 1f + .018f * lift.value
 		scaleY = scaleX
-		shadowElevation = 9.dp.toPx() * lift.value
-		ambientShadowColor = Color(0x99E1E5F8)
-		spotShadowColor = Color(0x77E1E5F8)
+		shadowElevation = 7.dp.toPx() * lift.value
+		ambientShadowColor = CinemaIvory.copy(alpha = .46f)
+		spotShadowColor = CinemaIvory.copy(alpha = .34f)
 	}
 }
 
 @Composable
 internal fun ReleasePill(item: RequestTitle, modifier: Modifier) {
 	val label = releaseLabel(item.releaseDate) ?: return
-	Text(label, modifier.background(Color(0xEA282330), CircleShape).padding(horizontal = 8.dp, vertical = 4.dp),
-		color = Color(0xFFFFE6B9), fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+	Text(label, modifier.background(Color(0xF2222120), CircleShape).padding(horizontal = 7.dp, vertical = 3.dp),
+		color = Color(0xFFFFE6B9), fontSize = 10.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
 }
 
 @Composable
@@ -194,11 +194,11 @@ internal fun RequestTile(item: RequestTitle, modifier: Modifier, caption: String
 			ReleasePill(item, Modifier.align(Alignment.TopStart).padding(10.dp))
 		}
 		Text(
-			item.title, Modifier.padding(start = 5.dp, top = 4.dp), color = CinemaText,
+			item.title, Modifier.padding(start = 5.dp, top = 8.dp), color = CinemaText,
 			fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
 		)
 		Text(
-			caption, Modifier.padding(start = 5.dp, top = 2.dp), color = CinemaMuted,
+			caption, Modifier.padding(start = 5.dp, top = 6.dp), color = CinemaMuted,
 			fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
 		)
 	}
@@ -221,7 +221,9 @@ internal fun DiscoveryTile(item: RequestTitle, modifier: Modifier, onClick: () -
 		colors = ButtonDefaults.colors(containerColor = Color.Transparent, focusedContainerColor = Color.Transparent),
 	) {
 		RequestPoster(item, Modifier.fillMaxWidth(), showBadge = false)
-		DiscoveryBadge(state, Modifier.align(Alignment.TopEnd).padding(6.dp))
+		if (focused || state.status.isNotBlank() || state.downloadPercent != null) {
+			DiscoveryBadge(state, Modifier.align(Alignment.TopEnd).padding(6.dp))
+		}
 		ReleasePill(item, Modifier.align(Alignment.BottomStart).padding(6.dp))
 	}
 }
@@ -231,17 +233,17 @@ private fun DiscoveryBadge(state: DownloadBadge, modifier: Modifier) {
 	val available = state.status == "Available"
 	val percent = state.downloadPercent?.coerceIn(0, 100)
 	val style = requestBadges[state.status]
-	val outline = modifier.height(18.dp).border(.65.dp, Color(0x38FFFFFF), CircleShape).clip(CircleShape)
+	val outline = modifier.height(16.dp).border(.6.dp, Color(0x40FFFFFF), CircleShape).clip(CircleShape)
 	if (percent != null) {
 		val progress by animateFloatAsState(percent / 100f, tween(motionDuration(320)), label = "Discover download progress")
 		Row(
-			outline.widthIn(min = 47.dp).drawBehind {
-				drawRect(Color(0xEE242740))
-				drawRect(Color(0xFF5A6497), size = Size(size.width * progress, size.height))
+			outline.widthIn(min = 43.dp).drawBehind {
+				drawRect(Color(0xF21E2025))
+				drawRect(Color(0xFF45536A), size = Size(size.width * progress, size.height))
 				val height = 1.5.dp.toPx()
-				drawRect(Color(0xFFCDD6FF), topLeft = Offset(0f, size.height - height),
+				drawRect(CinemaIvory, topLeft = Offset(0f, size.height - height),
 					size = Size(size.width * progress, height))
-			}.padding(horizontal = 6.dp),
+			}.padding(horizontal = 5.dp),
 			horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally),
 			verticalAlignment = Alignment.CenterVertically,
 		) {
@@ -249,10 +251,10 @@ private fun DiscoveryBadge(state: DownloadBadge, modifier: Modifier) {
 			Text("$percent%", fontWeight = FontWeight.SemiBold, fontSize = 10.sp, color = CinemaIvory)
 		}
 	} else {
-		val fill = if (available) Color(0xEE16322D) else style?.fill ?: Color(0xEE24212B)
+		val fill = if (available) Color(0xF218342C) else style?.fill ?: Color(0xF2212224)
 		val icon = if (available) R.drawable.wave_check else style?.icon ?: R.drawable.wave_plus
-		Box(outline.width(18.dp).background(fill), contentAlignment = Alignment.Center) {
-			Icon(painterResource(icon), null, Modifier.size(12.dp), if (available) Color(0xFFA6E5C4) else CinemaIvory)
+		Box(outline.width(16.dp).background(fill), contentAlignment = Alignment.Center) {
+			Icon(painterResource(icon), null, Modifier.size(11.dp), if (available) Color(0xFFA6E5C4) else CinemaIvory)
 		}
 	}
 }

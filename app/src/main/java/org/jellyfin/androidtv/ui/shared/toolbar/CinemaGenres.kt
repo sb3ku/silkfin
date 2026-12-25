@@ -158,7 +158,7 @@ internal fun CinemaGenres(
 			else -> LazyColumn(
 				modifier = Modifier.genreFade(listState, position),
 				state = listState,
-				verticalArrangement = Arrangement.spacedBy(2.5.dp),
+				verticalArrangement = Arrangement.spacedBy(6.dp),
 			) {
 				itemsIndexed(genres, key = { _, genre -> genre.name }) { index, genre ->
 					var focused by remember { mutableStateOf(false) }

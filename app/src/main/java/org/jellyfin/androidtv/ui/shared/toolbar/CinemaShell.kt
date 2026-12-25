@@ -63,6 +63,8 @@ import org.jellyfin.androidtv.ui.playback.MediaManager
 import org.jellyfin.androidtv.ui.requests.LocalRequestAccess
 import org.jellyfin.androidtv.ui.requests.rememberRequestAccess
 import org.jellyfin.androidtv.ui.settings.AMBIENT
+import org.jellyfin.androidtv.ui.settings.SPOTLIGHT_MODE
+import org.jellyfin.androidtv.util.PlaybackHelper
 import org.jellyfin.androidtv.ui.settings.compat.SettingsViewModel
 import org.jellyfin.androidtv.ui.settings.libraryShortcuts
 import org.jellyfin.androidtv.util.apiclient.getUrl
@@ -115,6 +117,7 @@ internal fun CinemaShell(
 	libraryId: String? = null,
 	selectedGenre: String? = null,
 	restoreShortcut: FocusRequester? = null,
+	spotlightItem: BaseItemDto? = null,
 	content: @Composable (FocusRequester) -> Unit,
 ) {
 	val navigation = koinInject<NavigationRepository>()
@@ -230,18 +233,29 @@ internal fun CinemaShell(
 	}
 
 	val reduceMotion = org.jellyfin.androidtv.ui.settings.SilkfinPrefs.reduceMotion(context)
-	val ambient = rememberHomeAmbient(
-		page == CinemaPage.Home && drawer == CinemaDrawer.Closed && !settingsVisible &&
-			!profile && !personal && !surprise && message == null && user != null &&
-			preferences.getBoolean(AMBIENT, false)
-	)
+	val homeIdle = page == CinemaPage.Home && drawer == CinemaDrawer.Closed && !settingsVisible &&
+		!profile && !personal && !surprise && message == null && user != null
+	val feature = spotlightItem?.takeIf {
+		homeIdle && preferences.getBoolean(SPOTLIGHT_MODE, true) && it.spotlightAction() != null &&
+			!org.jellyfin.androidtv.ui.settings.SilkfinPrefs.hideEpisode(context, it)
+	}
+	val ambient = rememberHomeAmbient(feature, homeIdle && preferences.getBoolean(AMBIENT, false))
+	val player = koinInject<PlaybackHelper>()
+	fun activate(item: BaseItemDto) {
+		if (item.id != feature?.id || !homeIdle) return
+		when (item.spotlightAction()) {
+			SpotlightAction.Details -> navigation.navigate(Destinations.itemDetails(item.id))
+			SpotlightAction.Play, SpotlightAction.Resume -> player.retrieveAndPlay(item.id, false, context)
+			null -> Unit
+		}
+	}
 	val arrival = remember(page, libraryId, selectedGenre) { androidx.compose.animation.core.Animatable(0f) }
 	LaunchedEffect(arrival, reduceMotion) { if (reduceMotion) arrival.snapTo(1f) else arrival.animateTo(1f, tween(220, easing = LinearOutSlowInEasing)) }
 	Box(Modifier.fillMaxSize().graphicsLayer {
 		alpha = .45f + .55f * arrival.value
 		translationY = (1f - arrival.value) * 6.dp.toPx()
 	}.onPreviewKeyEvent {
-		if (ambient?.handle(it) == true) return@onPreviewKeyEvent true
+		if (ambient?.handle(it, ::activate) == true) return@onPreviewKeyEvent true
 		if (it.type == KeyEventType.KeyDown) {
 			receivedInput = true
 			if (returning != null) opener.pending = null
@@ -480,6 +494,8 @@ internal fun CinemaShell(
 				else navigation.navigate(Destinations.cinemaBrowse(name), replace = page == CinemaPage.Genres)
 			}
 		}
-		if (ambient != null) CinemaAmbient(ambient, reduceMotion)
+		if (ambient != null) CompositionLocalProvider(LocalRequestAccess provides access) {
+			CinemaAmbient(ambient, reduceMotion, ::activate)
+		}
 	}
 }

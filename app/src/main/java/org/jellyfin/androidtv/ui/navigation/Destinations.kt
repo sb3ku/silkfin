@@ -1,4 +1,4 @@
-// Modified for Reelshade on 2026-12-24. See CHANGES.md.
+// Modified for Silkfin on 2026-12-25. See CHANGES.md.
 package org.jellyfin.androidtv.ui.navigation
 
 import kotlinx.serialization.json.Json
@@ -160,8 +160,9 @@ object Destinations {
 		putInt(VideoPlayerFragment.EXTRA_POSITION, position ?: 0)
 	}
 
-	fun nextUp(item: UUID) = fragmentDestination<NextUpFragment> {
+	fun nextUp(item: UUID, remainingMs: Int) = fragmentDestination<NextUpFragment> {
 		putString(NextUpFragment.ARGUMENT_ITEM_ID, item.toString())
+		putInt(NextUpFragment.ARGUMENT_REMAINING_MS, remainingMs)
 	}
 
 	fun stillWatching(item: UUID) = fragmentDestination<StillWatchingFragment> {

@@ -159,11 +159,11 @@ internal fun SpotlightControls(
 				} else false
 			}
 			.focusGroup(),
-		horizontalArrangement = Arrangement.spacedBy(8.5.dp),
+		horizontalArrangement = Arrangement.spacedBy(12.dp),
 	) {
 		HeroButton(
 			if (resume) "Resume" else "Play", R.drawable.wave_play,
-			Modifier.focusRequester(start).focusProperties { left = menu },
+			Modifier.widthIn(min = 112.dp).focusRequester(start).focusProperties { left = menu },
 		) { player.retrieveAndPlay(item.id, false, context) }
 		HeroButton(
 			"More Info", R.drawable.wave_info,
@@ -174,7 +174,7 @@ internal fun SpotlightControls(
 			modifier = Modifier.size(38.dp).focusRequester(heart)
 				.focusProperties { left = info; right = dice }
 				.border(.7.dp, Color(0x24FFFFFF), CircleShape),
-			shape = CircleShape, colors = navigationColors(Color(0xD72B2E34)),
+			shape = CircleShape, colors = navigationColors(Color(0xC62A2B2F)),
 			onClick = {
 				if (pending[item.id] != true) {
 					pending[item.id] = true
@@ -262,7 +262,7 @@ private fun HeroButton(text: String, icon: Int, modifier: Modifier, onClick: () 
 		onClick = onClick, modifier = modifier.height(38.dp).widthIn(min = 92.dp)
 			.border(0.7.dp, Color(0x24FFFFFF), CircleShape),
 		shape = CircleShape,
-		colors = navigationColors(Color(0xD72B2E34), CinemaIvory),
+		colors = navigationColors(Color(0xC62A2B2F), CinemaIvory),
 	) {
 		Row(
 			Modifier.align(Alignment.Center).padding(horizontal = 18.dp),

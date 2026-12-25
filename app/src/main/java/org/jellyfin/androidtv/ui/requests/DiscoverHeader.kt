@@ -1,8 +1,10 @@
 package org.jellyfin.androidtv.ui.requests
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -30,8 +32,9 @@ import org.jellyfin.androidtv.ui.navigation.NavigationRepository
 import org.jellyfin.androidtv.ui.shared.toolbar.CinemaGenres
 import org.koin.compose.koinInject
 
-internal enum class DiscoverySection(val label: String) {
-	ForYou("For You"), Movies("Movies"), Shows("TV Shows"), Streaming("Streaming"), Seasons("My seasons"), Calendar("Calendar"), Filters("Filters"), Saved("My List");
+internal enum class DiscoverySection(val label: String, val more: Boolean = false) {
+	ForYou("For You"), Movies("Movies"), Shows("TV Shows"), Streaming("Streaming"), Saved("My List"),
+	Calendar("Calendar", true), Filters("Filters", true), Seasons("My seasons", true);
 
 	fun shelves(rows: List<DiscoveryShelf>) = when (this) {
 		ForYou -> rows.sortedBy { it.key != "movies" }
@@ -41,14 +44,24 @@ internal enum class DiscoverySection(val label: String) {
 	}
 }
 
+internal fun discoverySections(filters: Boolean, advanced: Boolean) = DiscoverySection.entries.filter {
+	when (it) {
+		DiscoverySection.Streaming, DiscoverySection.Filters, DiscoverySection.Calendar -> filters
+		DiscoverySection.Seasons -> advanced
+		else -> true
+	}
+}
+
 @Composable
 internal fun DiscoverHeader(
-	section: DiscoverySection, tab: FocusRequester, menu: FocusRequester,
+	section: DiscoverySection, sections: List<DiscoverySection>, tab: FocusRequester, menu: FocusRequester,
 	onSection: (DiscoverySection) -> Unit, onSearch: () -> Unit, onRequests: () -> Unit, onActivity: () -> Unit,
 ) {
 	val search = remember { FocusRequester() }
 	val genres = remember { FocusRequester() }
 	var choosingGenre by remember { mutableStateOf(false) }
+	var choosingMore by remember { mutableStateOf(false) }
+	val more = sections.filter { it.more }
 	Row(
 		Modifier.fillMaxWidth().height(41.dp), verticalAlignment = Alignment.CenterVertically,
 		horizontalArrangement = Arrangement.spacedBy(8.5.dp),
@@ -63,11 +76,11 @@ internal fun DiscoverHeader(
 		DiscoverAction("Requests", Modifier.focusProperties { down = tab }, icon = R.drawable.wave_request, onClick = onRequests)
 	}
 	Spacer(Modifier.height(17.5.dp))
-	Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-		DiscoverySection.entries.forEach { entry ->
-			if (entry == DiscoverySection.Seasons && LocalRequestAccess.current.client?.advancedFilters != true) return@forEach
-			if ((entry == DiscoverySection.Calendar || entry == DiscoverySection.Filters || entry == DiscoverySection.Streaming) &&
-				LocalRequestAccess.current.client?.filtersAvailable != true) return@forEach
+	Row(
+		Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+		horizontalArrangement = Arrangement.spacedBy(5.dp),
+	) {
+		sections.filterNot { it.more }.forEach { entry ->
 			val active = section == entry
 			DiscoverAction(
 				entry.label, Modifier.then(if (active) Modifier.focusRequester(tab) else Modifier)
@@ -77,12 +90,39 @@ internal fun DiscoverHeader(
 					},
 				active = active,
 			) { onSection(entry) }
+			if (entry == DiscoverySection.ForYou) {
+				Box(Modifier.padding(horizontal = 6.dp).width(1.dp).height(15.dp).background(Color(0x33FFFFFF)))
+			}
 		}
+		Spacer(Modifier.weight(1f))
 		DiscoverAction("Genres", Modifier.focusRequester(genres).focusProperties { up = search }, dropdown = true) {
 			choosingGenre = true
 		}
+		if (more.isNotEmpty()) {
+			DiscoverAction(
+				if (section.more) section.label else "More",
+				Modifier.then(if (section.more) Modifier.focusRequester(tab) else Modifier)
+					.semantics { selected = section.more }.focusProperties { up = search },
+				active = section.more, dropdown = true,
+			) { choosingMore = true }
+		}
 	}
 	Spacer(Modifier.height(21.dp))
+	if (choosingMore) {
+		DialogBase(visible = true, onDismissRequest = { choosingMore = false }) {
+			Column(Modifier.width(288.dp).background(Color(0xFF202124), RoundedCornerShape(16.dp)).padding(24.dp),
+				verticalArrangement = Arrangement.spacedBy(10.dp)) {
+				Text("More in Discover", Modifier.padding(bottom = 6.dp), color = CinemaText,
+					fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
+				more.forEach { entry ->
+					RequestButton(entry.label, Modifier.fillMaxWidth().semantics { selected = section == entry }, active = section == entry) {
+						choosingMore = false
+						onSection(entry)
+					}
+				}
+			}
+		}
+	}
 	if (choosingGenre) {
 		val navigation = koinInject<NavigationRepository>()
 		DialogBase(visible = true, onDismissRequest = { choosingGenre = false }, contentAlignment = Alignment.CenterStart) {

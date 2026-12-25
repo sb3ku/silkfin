@@ -63,7 +63,7 @@ internal fun recommendations(
 	val anchor = seeds.firstOrNull { seed -> fresh.any { overlap(it, seed) > 0 } }
 	val similar = if (anchor == null || fresh.size < 3) emptyList() else fresh
 		.filter { overlap(it, anchor) > 0 }
-		.sortedByDescending { overlap(it, anchor) }
+		.sortedWith(compareByDescending<BaseItemDto> { overlap(it, anchor) }.thenByDescending { affinity(it) })
 		.take(minOf(10, fresh.size / 2))
 	// Vary ties each day while keeping recommendations stable throughout a browsing session.
 	val tonight = fresh.filterNot { it in similar }.shuffled(Random(day))
@@ -91,7 +91,7 @@ internal fun recommendations(
 		// The catalog is newest-added first. Surface well-liked older films buried further back.
 		shelf("Hidden Gems", movies.asReversed().filter {
 			(it.productionYear ?: year) <= year - 3 && (it.communityRating ?: 0f) >= 7f
-		})
+		}.sortedByDescending { affinity(it) })
 		shelf("Weekend Picks", weekly.filter { (it.runTimeTicks ?: 0L) in (90 * minute + 1)..(180 * minute) }
 			.sortedByDescending { item -> affinity(item) })
 	}

@@ -31,6 +31,16 @@ class CinemaTransportTests : FunSpec({
 		chapterAt(starts, 200_000) shouldBe 2
 	}
 
+	test("Chapter ticks omit crowded marks and endpoints without changing the chapter index") {
+		val starts = listOf(-100L, 0L, 20L, 200L, 210L, 500L, 980L, 1000L, 1200L)
+		fun markers(duration: Long) = buildList<Float> {
+			forEachChapterMarker(starts, duration, 100f, 7f) { add(it) }
+		}
+		markers(1000L) shouldBe listOf(20f, 50f)
+		markers(0L) shouldBe emptyList<Float>()
+		chapterAt(starts, 210L) shouldBe 4
+	}
+
 	test("Strip stays centered near movie edges without repeating frames") {
 		previewTimes(0, 60_000, SCRUB_STEP) shouldBe listOf(null, null, null, 0L, 10_000L, 20_000L, 30_000L)
 		previewTimes(50_000, 60_000, SCRUB_STEP) shouldBe listOf(20_000L, 30_000L, 40_000L, 50_000L, null, null, null)

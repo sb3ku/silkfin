@@ -132,8 +132,8 @@ internal fun DiscoveryArt(item: RequestTitle, modifier: Modifier) {
 			showBadge = false,
 		)
 		Box(Modifier.matchParentSize().background(Brush.horizontalGradient(
-			0f to Color(0xFF101218), .3f to Color(0xFF101218), .5f to Color(0xCC101218),
-			.8f to Color(0x10101218), 1f to Color.Transparent,
+			0f to Color(0xFF171819), .3f to Color(0xFF171819), .52f to Color(0xDC171819),
+			.8f to Color(0x10171819), 1f to Color.Transparent,
 		)).background(Brush.verticalGradient(.4f to Color.Transparent, 1f to Color(0x9906080D))))
 	}
 }
@@ -167,12 +167,12 @@ internal fun DiscoveryFeature(
 			val title = feature.item
 			DiscoveryArt(title, Modifier.fillMaxSize())
 			Column(Modifier.fillMaxHeight().fillMaxWidth(.60f).padding(horizontal = 24.dp), verticalArrangement = Arrangement.Center) {
-				Text(feature.reason.uppercase(Locale.ENGLISH), color = Color(0xFFCCD1DD), fontSize = 10.sp, letterSpacing = 1.2.sp,
+				Text(feature.reason, color = Color(0xFFE0D4C0), fontSize = 12.sp, letterSpacing = .1.sp,
 					fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
 				Spacer(Modifier.height(6.dp))
 				Text(title.title, color = CinemaIvory, fontWeight = FontWeight.Bold, fontSize = 28.sp, lineHeight = 32.sp,
 					letterSpacing = (-1).sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-				Spacer(Modifier.height(6.dp))
+				Spacer(Modifier.height(8.dp))
 				DiscoverFacts(title, library)
 				if (title.overview.isNotBlank()) Text(movieIntro(null, null, title.overview), Modifier.padding(top = 8.dp), color = CinemaMuted,
 					fontSize = 13.sp, lineHeight = 17.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)

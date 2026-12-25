@@ -12,6 +12,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.core.content.res.ResourcesCompat
+import androidx.core.view.ViewCompat
 import androidx.core.view.isVisible
 import androidx.core.view.setPadding
 import androidx.lifecycle.Lifecycle
@@ -75,6 +76,7 @@ internal fun FullDetailsFragment.showCinemaMenu(anchor: View, media: BaseItemDto
 	val face = ResourcesCompat.getFont(context, R.font.inter_600)
 	fun heading(title: Int) = stack.addView(TextView(context).apply {
 		setText(title)
+		ViewCompat.setAccessibilityHeading(this, true)
 		textSize = 11f
 		typeface = face
 		isAllCaps = true
@@ -113,7 +115,7 @@ internal fun FullDetailsFragment.showCinemaMenu(anchor: View, media: BaseItemDto
 		return button
 	}
 
-	if (playButton?.isVisible == false || mVersionsButton != null || shuffleButton != null || mPrevItemId != null) {
+	if (playButton?.isVisible == false || trailerButton != null || mVersionsButton != null || shuffleButton != null || mPrevItemId != null) {
 		heading(R.string.detail_playback)
 		if (playButton?.isVisible == false) {
 			seriesNextEpisode?.takeIf { it.seriesId == media.id && (it.userData?.playbackPositionTicks ?: 0L) > 0L }?.let { episode ->
@@ -123,11 +125,21 @@ internal fun FullDetailsFragment.showCinemaMenu(anchor: View, media: BaseItemDto
 			action(if (media.type == BaseItemKind.SERIES) R.string.lbl_play_all else R.string.lbl_from_beginning,
 				R.drawable.movie_detail_play) { playButton.performClick() }
 		}
+		trailerButton?.let {
+			val local = media.localTrailerCount ?: 0
+			if (local > 0) action(R.string.detail_trailer, R.drawable.wave_trailer) { playTrailers(preview = true) }
+			else action(R.string.cinema_remote_trailer, R.drawable.wave_trailer) { it.performClick() }
+			if (local > 1) action(R.string.detail_play_trailers, R.drawable.movie_detail_play) { it.performClick() }
+		}
 		if (mVersionsButton != null) action(R.string.select_version, R.drawable.ic_guide) { addVersionsMenu(anchor) }
 		shuffleButton?.let { action(R.string.lbl_shuffle_all, R.drawable.ic_shuffle) { it.performClick() } }
 		if (mPrevItemId != null) mPrevButton?.let { action(R.string.lbl_previous_episode, R.drawable.ic_previous_episode) { it.performClick() } }
 	}
 	heading(R.string.detail_manage)
+	favButton?.let {
+		val label = if (it.isActivated) R.string.lbl_remove_favorite else R.string.lbl_add_favorite
+		action(label, R.drawable.movie_detail_favorite) { it.performClick() }.isActivated = it.isActivated
+	}
 	if (media.type == BaseItemKind.MOVIE || media.type == BaseItemKind.SERIES) {
 		action(R.string.detail_manage, R.drawable.wave_star) { personalActions(media) }.text = "Lists & rating"
 	}

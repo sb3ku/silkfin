@@ -148,7 +148,7 @@ private fun Portrait(person: BaseItemPerson, focused: Boolean) {
 		)
 		person.role?.substringBefore(" / ")?.let {
 			Text(
-				it, caption.padding(top = 2.dp), color = Color(0xFFB1B1B7), fontSize = 10.sp, maxLines = 1,
+				it, caption.padding(top = 4.dp), color = Color(0xFFB1B1B7), fontSize = 10.sp, maxLines = 1,
 				overflow = TextOverflow.Ellipsis,
 			)
 		}
@@ -224,7 +224,7 @@ private fun MoviePhotoCard(url: String?, name: String, caption: String?, focused
 				overflow = TextOverflow.Ellipsis, maxLines = 1,
 			)
 			if (!caption.isNullOrBlank()) Text(
-				caption, label, color = Color(0xffe3e1e4), fontSize = 10.5.sp, lineHeight = 14.sp,
+				caption, label.padding(top = 3.dp), color = Color(0xffe3e1e4), fontSize = 10.5.sp, lineHeight = 14.sp,
 				letterSpacing = (-.11).sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
 			)
 		}

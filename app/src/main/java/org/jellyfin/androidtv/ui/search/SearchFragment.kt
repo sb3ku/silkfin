@@ -119,11 +119,11 @@ class SearchFragment : Fragment() {
 					navigation.navigate(Destinations.itemDetails(it))
 				}
 			}
-			Column(Modifier.fillMaxSize().background(Color(0x94080A0F)).padding(start = 32.dp, top = 26.dp)) {
-				Text("Search", Modifier.padding(start = 56.dp, bottom = 16.dp), color = CinemaText,
+			Column(Modifier.fillMaxSize().background(Color(0x94080A0F)).padding(start = 32.dp, top = 32.dp)) {
+				Text("Search", Modifier.padding(start = 56.dp, bottom = 20.dp), color = CinemaText,
 					fontWeight = FontWeight.SemiBold, fontSize = 34.sp, letterSpacing = (-1.6).sp)
 				Row(
-					horizontalArrangement = Arrangement.spacedBy(12.dp),
+					horizontalArrangement = Arrangement.spacedBy(16.dp),
 					verticalAlignment = Alignment.CenterVertically,
 					modifier = Modifier
 						.focusProperties { left = menu }
@@ -184,10 +184,10 @@ class SearchFragment : Fragment() {
 
 				if (canSearchAll && query.text.isBlank()) {
 					Text("Type to browse your library. Submit a title to include Seerr results.",
-						Modifier.padding(start = 56.dp, top = 15.dp), color = CinemaMuted, fontSize = 14.sp)
+						Modifier.padding(start = 56.dp, top = 20.dp), color = CinemaMuted, fontSize = 14.sp)
 				}
 				if (query.text.isNotBlank() && results.isNotEmpty() && results.all { it.items.isEmpty() }) {
-					Text("No matches in your library", Modifier.padding(start = 56.dp, top = 14.dp), fontSize = 15.sp)
+					Text("No matches in your library", Modifier.padding(start = 56.dp, top = 20.dp), fontSize = 15.sp)
 				}
 				// The leanback code has its own awful focus handling that doesn't work properly with Compose view inteop to workaround this
 				// issue we add custom behavior that only allows focus exit when the current selected row is the first one. Additionally when
@@ -215,7 +215,7 @@ class SearchFragment : Fragment() {
 								}
 							}
 						}
-						.padding(top = 5.dp)
+						.padding(top = 12.dp)
 						.fillMaxSize(),
 					maxLifecycle = Lifecycle.State.RESUMED,
 					onUpdate = { fragment ->

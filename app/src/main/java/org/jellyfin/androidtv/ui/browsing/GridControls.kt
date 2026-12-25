@@ -100,11 +100,11 @@ fun ComposeView.addSortDrawer(
 			val requester = remember { FocusRequester() }
 			val initial = sorted.indexOfFirst { it.value == active }.coerceAtLeast(0)
 			Column(
-				Modifier.padding(16.dp).verticalScroll(rememberScrollState()),
-				verticalArrangement = Arrangement.spacedBy(4.dp),
+				Modifier.padding(20.dp).verticalScroll(rememberScrollState()),
+				verticalArrangement = Arrangement.spacedBy(7.dp),
 			) {
 				Text("LIBRARY GRID", color = CinemaMuted, fontSize = 11.sp, letterSpacing = 1.sp)
-				Text("Sort by", Modifier.padding(bottom = 10.dp), color = CinemaIvory, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+				Text("Sort by", Modifier.padding(bottom = 14.dp), color = CinemaIvory, fontSize = 22.sp, fontWeight = FontWeight.Bold)
 				sorted.forEachIndexed { index, option ->
 					val checked = active == option.value
 					var focused by remember { mutableStateOf(false) }

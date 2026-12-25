@@ -1,5 +1,6 @@
 package org.jellyfin.androidtv.ui.itemdetail
 
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -7,10 +8,10 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,20 +21,18 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
@@ -57,10 +56,6 @@ import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.savedstate.findViewTreeSavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import kotlinx.coroutines.launch
-import coil3.ImageLoader
-import coil3.compose.rememberAsyncImagePainter
-import coil3.request.CachePolicy
-import coil3.request.ImageRequest
 import org.jellyfin.androidtv.R
 import org.jellyfin.androidtv.data.model.InfoItem
 import org.jellyfin.androidtv.data.service.BackgroundService
@@ -77,13 +72,10 @@ import org.jellyfin.androidtv.ui.home.cinemaRuntime
 import org.jellyfin.androidtv.ui.itemhandling.BaseRowItem
 import org.jellyfin.androidtv.ui.navigation.Destinations
 import org.jellyfin.androidtv.ui.navigation.NavigationRepository
-import org.jellyfin.androidtv.ui.presentation.cinemaCardImage
 import org.jellyfin.androidtv.ui.presentation.cinemaShelfCaption
 import org.jellyfin.androidtv.ui.settings.SilkfinPrefs
-import org.jellyfin.androidtv.util.apiclient.getUrl
 import org.jellyfin.androidtv.util.dp
 import org.jellyfin.androidtv.util.getActivity
-import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.MediaStreamType
@@ -117,55 +109,24 @@ fun FullDetailsFragment.showMovieBackdrop(showArtwork: Boolean) {
 		val service = koinInject<BackgroundService>()
 		val image by service.currentBackground.collectAsState()
 		val enabled by service.enabled.collectAsState()
-		val black = if (film) Color(0xff0b0b0f) else Color(0xff090909)
-		val reduced = org.jellyfin.androidtv.ui.settings.SilkfinPrefs.reduceMotion(root.context)
-		val reveal = remember(mBaseItem.id) { Animatable(if (film && !reduced) 0f else 1f) }
-		LaunchedEffect(reveal) { reveal.animateTo(1f, tween(if (reduced) 0 else 280)) }
-		Box(Modifier.fillMaxSize().background(black)) {
-			Crossfade(if (enabled) image else null, modifier = Modifier.fillMaxSize(), animationSpec = tween(if (reduced) 0 else 260), label = "Movie backdrop") { still ->
-				if (still != null) {
-					Image(
-						still, null, contentScale = ContentScale.Crop,
-						modifier = if (film) Modifier.offset(x = 222.dp, y = (-21.5).dp).size(790.dp, 444.5.dp)
-							.graphicsLayer {
-								alpha = reveal.value
-								scaleX = .94f + .06f * reveal.value
-								scaleY = scaleX
-							}
-						else Modifier.offset(x = 400.dp, y = (-11).dp).size(755.dp, 425.dp),
-					)
-				}
+		val charcoal = Color(0xff101113)
+		val reduced = SilkfinPrefs.reduceMotion(root.context)
+		Box(Modifier.fillMaxSize().background(charcoal)) {
+			// CinemaTransition handles the opening poster. Keep the still edge-to-edge
+			// throughout the fade, including when a slideshow changes the artwork.
+			Crossfade(
+				if (enabled) image else null, modifier = Modifier.fillMaxSize(),
+				animationSpec = tween(if (reduced) 0 else 260), label = "Movie backdrop",
+			) { still ->
+				if (still != null) Image(still, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
 			}
-			// Dissolve the library poster into the landscape art without another network request.
-			if (film && enabled && (reveal.isRunning || reveal.value == 0f)) {
-				val api = koinInject<ApiClient>()
-				val cover = remember(mBaseItem.id) {
-					ImageRequest.Builder(root.context)
-						.data(mBaseItem.cinemaCardImage(false)?.getUrl(api, maxWidth = 510))
-						.networkCachePolicy(CachePolicy.DISABLED)
-						.build()
-				}
-				Image(rememberAsyncImagePainter(cover, koinInject<ImageLoader>()), null,
-					Modifier.offset(578.dp, 44.dp).size(167.dp, 250.dp).graphicsLayer {
-						alpha = 1f - reveal.value
-						scaleX = 1f + .2f * reveal.value
-						scaleY = scaleX
-					}.clip(RoundedCornerShape(10.dp)), contentScale = ContentScale.Crop)
-			}
-			if (film) Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
-				0f to Color(0xa5100f20), .2f to Color.Transparent,
-			)).background(Brush.horizontalGradient(
-				0f to Color(0xff0e0d14), .232f to Color(0xff11101b), .31f to Color(0xe312101e),
-				.42f to Color(0x96131123), .51f to Color(0x4712101e), .65f to Color.Transparent,
+			Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(
+				0f to charcoal.copy(alpha = .96f), .25f to charcoal.copy(alpha = .87f),
+				.43f to charcoal.copy(alpha = .66f), .63f to charcoal.copy(alpha = .12f),
+				.80f to Color.Transparent,
 			)).background(Brush.verticalGradient(
-				.42f to Color.Transparent, .56f to Color(0x730f0d16), .65f to Color(0xd90e0d14), .74f to black,
-			)).background(Brush.horizontalGradient(
-				.11f to Color.Transparent, .44f to Color(0x40100e1b), .6f to Color.Transparent,
-			))) else Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(
-				0f to black, .417f to Color(0xff171614), .57f to Color.Transparent,
-			)).background(Brush.verticalGradient(
-				0f to black.copy(alpha = .21f), .22f to Color.Transparent, .42f to Color.Transparent,
-				.63f to black.copy(alpha = .66f), .74f to black,
+				0f to charcoal.copy(alpha = .46f), .20f to Color.Transparent, .41f to Color.Transparent,
+				.58f to charcoal.copy(alpha = .49f), .73f to charcoal.copy(alpha = .95f), .88f to charcoal,
 			)))
 		}
 	}
@@ -180,14 +141,14 @@ internal fun ViewRowDetailsBinding.bindMovie(row: MyDetailsOverviewRow, navigati
 	fdMovieTabs.isVisible = movie
 	if (movie) {
 		val column = fdMovieHeader.parent as LinearLayout
-		column.updatePadding(top = 79.dp(context))
+		column.updatePadding(top = 66.dp(context))
 		fdMovieBack.setImageResource(R.drawable.wave_back)
 		fdMovieBack.rotation = 0f
 		fdMovieBack.updateLayoutParams<FrameLayout.LayoutParams> {
-			width = 33.dp(context)
+			width = 34.dp(context)
 			height = width
-			marginStart = (-3).dp(context)
-			topMargin = 21.dp(context)
+			marginStart = 0
+			topMargin = 19.dp(context)
 		}
 		if (column.indexOfChild(fdMovieCredit) > column.indexOfChild(fdActions)) {
 			column.removeView(fdMovieCredit)
@@ -195,7 +156,7 @@ internal fun ViewRowDetailsBinding.bindMovie(row: MyDetailsOverviewRow, navigati
 		}
 		fdMovieCredit.textSize = 12f
 		fdMovieCredit.includeFontPadding = false
-		fdMovieCredit.updateLayoutParams<LinearLayout.LayoutParams> { topMargin = 12.dp(context) }
+		fdMovieCredit.updateLayoutParams<LinearLayout.LayoutParams> { topMargin = 10.dp(context) }
 		row.movieTabs?.attach(this, row)
 	}
 	fdGenreRow.isVisible = false
@@ -214,11 +175,11 @@ internal fun ViewRowDetailsBinding.bindMovie(row: MyDetailsOverviewRow, navigati
 		JellyfinTheme {
 			Column(Modifier.fillMaxWidth()) {
 				if (item.type == BaseItemKind.EPISODE || item.type == BaseItemKind.PERSON || item.type == BaseItemKind.SEASON) {
-					Column(Modifier.size(405.dp, 80.dp), verticalArrangement = Arrangement.Center) {
+					Column(Modifier.width(405.dp).heightIn(min = 80.dp), verticalArrangement = Arrangement.Center) {
 						item.detailEyebrow()?.let { title ->
 							Text(title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color(0xffc7c6c5),
 								letterSpacing = .3.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-							Spacer(Modifier.height(5.dp))
+							Spacer(Modifier.height(7.dp))
 						}
 						val name = item.name.orEmpty()
 						val size = when {
@@ -230,11 +191,11 @@ internal fun ViewRowDetailsBinding.bindMovie(row: MyDetailsOverviewRow, navigati
 							lineHeight = (size + 2).sp, letterSpacing = (-.7).sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
 					}
 				} else CinemaTitle(item.name.orEmpty(), item, if (movie) Modifier.size(366.5.dp, 55.dp) else Modifier.size(379.dp, 80.dp))
-				Spacer(Modifier.height(if (movie) 17.5.dp else 16.dp))
+				Spacer(Modifier.height(if (movie) 12.dp else 10.dp))
 				if (item.type == BaseItemKind.PERSON) {
 					Box(Modifier.height(20.dp)) { InfoRowDate(item) }
 				} else Box(
-					if (item.type == BaseItemKind.SERIES) Modifier.heightIn(min = 20.dp) else Modifier,
+					if (movie) Modifier.heightIn(min = 44.dp) else Modifier,
 					contentAlignment = Alignment.CenterStart,
 				) {
 					CinemaMetadata(
@@ -248,21 +209,21 @@ internal fun ViewRowDetailsBinding.bindMovie(row: MyDetailsOverviewRow, navigati
 	// Keep the gap above both lines. Baseline alignment in the bottom-aligned
 	// Read More row can otherwise move a child’s top margin below its text.
 	(fdSummaryText.parent as LinearLayout).apply {
-		isBaselineAligned = !movie
-		updateLayoutParams<LinearLayout.LayoutParams> { topMargin = if (movie) 14.dp(context) else 0 }
+		isBaselineAligned = false
+		updateLayoutParams<LinearLayout.LayoutParams> { topMargin = 14.dp(context) }
 	}
 	fdSummaryText.apply {
-		maxWidth = (if (movie) 408 else 350).dp(context)
+		maxWidth = (if (movie || item.type == BaseItemKind.EPISODE) 408 else 350).dp(context)
 		maxLines = if (item.type == BaseItemKind.PERSON) 4 else 2
+		setLineSpacing(3.dp(context).toFloat(), 1f)
 		if (movie) {
 			textSize = 14.5f
 			letterSpacing = -.016f
 			minLines = 2
-			setLineSpacing(3.dp(context).toFloat(), 1f)
-			setTextColor(AndroidColor.rgb(237, 238, 241))
+			setTextColor(AndroidColor.rgb(239, 238, 234))
 		} else letterSpacing = -.01f
 		includeFontPadding = false
-		updateLayoutParams<LinearLayout.LayoutParams> { topMargin = if (movie) 0 else 11.dp(context) }
+		updateLayoutParams<LinearLayout.LayoutParams> { topMargin = 0 }
 	}
 	fdReadMore.setText(if (item.type == BaseItemKind.PERSON) R.string.cinema_biography else R.string.detail_read_more)
 	fdReadMore.setOnClickListener { fdSummaryText.performClick() }
@@ -273,7 +234,10 @@ internal fun ViewRowDetailsBinding.bindMovie(row: MyDetailsOverviewRow, navigati
 		fdReadMore.paint.isUnderlineText = focused
 		fdReadMore.invalidate()
 	}
-	fdActions.updateLayoutParams<LinearLayout.LayoutParams> { topMargin = 17.dp(context) }
+	fdButtonRow.gravity = Gravity.CENTER_VERTICAL
+	fdActions.updateLayoutParams<LinearLayout.LayoutParams> { topMargin = 16.dp(context) }
+	fdMovieCredit.maxLines = if (item.type == BaseItemKind.EPISODE) 2 else 1
+	fdMovieCredit.setLineSpacing(4.dp(context).toFloat(), 1f)
 	bindCredits(row)
 	val director = row.item.people?.firstOrNull { it.type == PersonKind.DIRECTOR && !it.name.isNullOrBlank() }
 	if (row.item.type == BaseItemKind.MOVIE && director != null) {
@@ -283,20 +247,47 @@ internal fun ViewRowDetailsBinding.bindMovie(row: MyDetailsOverviewRow, navigati
 		fdMovieCredit.post { fdMovieCredit.isFocusable = true }
 		fdMovieCredit.setOnFocusChangeListener { _, focused ->
 			fdMovieCredit.paint.isUnderlineText = focused
-			fdMovieCredit.setTextColor(if (focused) AndroidColor.rgb(251, 220, 159) else AndroidColor.rgb(249, 248, 243))
+			fdMovieCredit.setTextColor(if (focused) AndroidColor.rgb(255, 255, 255) else AndroidColor.rgb(249, 248, 243))
 			fdMovieCredit.invalidate()
 		}
+	}
+}
+
+// A separate score line keeps the format labels clear of the artwork, even
+// when all four sources arrive. Truncate long genre lists before format badges.
+@Composable
+internal fun DetailMetadataRow(facts: String, scores: DetailScores?, badges: List<String>) {
+	Column(Modifier.widthIn(max = 492.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+		if (facts.isNotBlank() || badges.isNotEmpty()) ComposeRow(
+			Modifier.heightIn(min = 18.dp), verticalAlignment = Alignment.CenterVertically,
+			horizontalArrangement = Arrangement.spacedBy(6.dp),
+		) {
+			if (facts.isNotBlank()) Text(
+				facts, Modifier.weight(1f, fill = false).padding(end = 4.dp),
+				color = CinemaIvory, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold,
+				letterSpacing = (-.15).sp, overflow = TextOverflow.Ellipsis, maxLines = 1,
+			)
+			val shape = RoundedCornerShape(4.dp)
+			for (label in badges) Text(
+				label, Modifier.background(Color(0x99101113), shape).border(.7.dp, Color(0x66F9F8F3), shape)
+					.padding(horizontal = 5.dp, vertical = 2.dp),
+				color = CinemaIvory, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold,
+				letterSpacing = (-.1).sp, maxLines = 1,
+			)
+		}
+		if (scores != null && scores != DetailScores()) ComposeRow(
+			Modifier.heightIn(min = 20.dp), verticalAlignment = Alignment.CenterVertically,
+			horizontalArrangement = Arrangement.spacedBy(13.dp),
+		) { RatingBadges(scores) }
 	}
 }
 
 @Composable
 internal fun FocusedEpisodeMetadata(item: BaseItemDto, scores: DetailScores) {
 	val duration = cinemaRuntime(item.runTimeTicks?.ticks?.inWholeSeconds?.let { (it + 30) / 60 })
-	ComposeRow(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.5.dp)) {
-		Text(item.detailNumber() ?: "Episode", color = CinemaIvory, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
-		if (!SilkfinPrefs.hideEpisode(LocalContext.current, item)) RatingBadges(scores)
-		if (duration != null) Text(duration, color = Color(0xffc7c6c5), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
-	}
+	val facts = listOfNotNull(item.detailNumber() ?: "Episode", duration).joinToString("  ·  ")
+	val hidden = SilkfinPrefs.hideEpisode(LocalContext.current, item)
+	DetailMetadataRow(facts, scores.takeUnless { hidden }, emptyList())
 }
 
 internal fun ViewRowDetailsBinding.bindCredits(row: MyDetailsOverviewRow, endTime: String? = null) {
@@ -320,64 +311,49 @@ internal fun ViewRowDetailsBinding.bindCredits(row: MyDetailsOverviewRow, endTim
 				append(if (credit.value == "1") "1 season available" else "${credit.value} seasons available")
 				return@forEachIndexed
 			}
-			color(AndroidColor.rgb(193, 190, 203)) { append(credit.label) }
+			color(AndroidColor.rgb(196, 194, 187)) { append(credit.label) }
 			append("  ")
 			if (row.item.type == BaseItemKind.MOVIE) bold { append(credit.value) } else append(credit.value)
 		}
 		if (history != null) {
-			if (credits.isNotEmpty()) append("     ")
-			color(AndroidColor.rgb(193, 190, 203)) { append(history) }
+			if (credits.isNotEmpty()) append(if (row.item.type == BaseItemKind.EPISODE) "\n" else "     ")
+			color(AndroidColor.rgb(196, 194, 187)) { append(history) }
 		}
 	}
 }
 
-/** Retain TextUnderButton's activation state, listener and content description. */
-private fun TextUnderButton.styleMovieAction(@DrawableRes icon: Int, labelled: Boolean = false, film: Boolean = false) {
+/** Keep a fixed footprint when focus moves between playback and More. */
+private fun TextUnderButton.styleMovieAction(@DrawableRes icon: Int, primary: Boolean) {
 	val button = binding.root
-	val diameter = (if (film) 38 else 36).dp(context)
-	button.setBackgroundResource(if (film) R.drawable.movie_tab_action else R.drawable.movie_detail_action)
-	button.minimumWidth = if (labelled) (if (film) 92 else 106).dp(context) else diameter
-	val inset = if (labelled) (if (film) 18 else 15).dp(context) else 0
+	button.setBackgroundResource(if (primary) R.drawable.movie_tab_action else R.drawable.movie_detail_action)
+	button.minimumWidth = (if (primary) 116 else 88).dp(context)
+	val inset = (if (primary) 21 else 15).dp(context)
 	button.setPadding(inset, 0, inset, 0)
 	button.updateLayoutParams<ViewGroup.MarginLayoutParams> {
-		width = if (labelled) ViewGroup.LayoutParams.WRAP_CONTENT else diameter
-		height = diameter
-		marginEnd = 9.dp(context)
+		width = ViewGroup.LayoutParams.WRAP_CONTENT
+		height = (if (primary) 42 else 38).dp(context)
+		marginEnd = 11.dp(context)
 	}
 	setIcon(icon)
 	setPadding(0)
 	binding.imageButton.updateLayoutParams<LinearLayout.LayoutParams> {
-		width = (if (labelled && !film) 15 else 17).dp(context)
+		width = (if (primary) 18 else 16).dp(context)
 		height = width
 	}
-	if (film) {
-		binding.label.maxWidth = 280.dp(context)
-		binding.label.maxLines = 1
-		binding.label.textSize = 14f
-		binding.label.letterSpacing = -.03f
-		binding.label.updateLayoutParams<LinearLayout.LayoutParams> { marginStart = 7.dp(context) }
-	}
-	binding.label.isVisible = labelled
-	if (!labelled) setOnFocusChangeListener { _, focused ->
-		binding.label.isVisible = focused
-		val padding = if (focused) 13.dp(context) else 0
-		button.setPadding(padding, 0, padding, 0)
-		button.updateLayoutParams<ViewGroup.MarginLayoutParams> {
-			width = if (focused) ViewGroup.LayoutParams.WRAP_CONTENT else diameter
-		}
-	}
+	binding.label.maxWidth = 280.dp(context)
+	binding.label.maxLines = 1
+	binding.label.textSize = if (primary) 15f else 13.5f
+	binding.label.letterSpacing = -.02f
+	binding.label.updateLayoutParams<LinearLayout.LayoutParams> { marginStart = 7.dp(context) }
+	// The visible label already describes the action. Avoid announcing the icon twice.
+	binding.imageButton.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
 }
 
 fun FullDetailsFragment.styleMovieActions() {
-	val film = mBaseItem.type == BaseItemKind.MOVIE || mBaseItem.type == BaseItemKind.SERIES
-	playButton?.styleMovieAction(R.drawable.wave_play, labelled = true, film = film)
-	mResumeButton?.styleMovieAction(R.drawable.wave_play, labelled = true, film = film)
+	playButton?.styleMovieAction(R.drawable.wave_play, primary = true)
+	mResumeButton?.styleMovieAction(R.drawable.wave_play, primary = true)
 	moreButton.setLabel(getString(R.string.detail_more))
-	trailerButton?.setLabel(getString(R.string.detail_trailer))
-	updateFavoriteLabel()
-	trailerButton?.styleMovieAction(R.drawable.wave_trailer, labelled = film, film = film)
-	favButton?.styleMovieAction(R.drawable.movie_detail_favorite, film = film)
-	moreButton.styleMovieAction(R.drawable.wave_dots, film = film)
+	moreButton.styleMovieAction(R.drawable.wave_dots, primary = false)
 }
 
 fun FullDetailsFragment.updateMovieActions() {
@@ -388,9 +364,11 @@ fun FullDetailsFragment.updateMovieActions() {
 	mPrevButton?.isVisible = false
 	goToSeriesButton?.isVisible = false
 	shuffleButton?.isVisible = false
+	trailerButton?.isVisible = false
+	favButton?.isVisible = false
 	moreButton.isVisible = (resume && playButton != null) || mVersionsButton != null || goToSeriesButton != null ||
 		shuffleButton != null || mWatchedToggleButton != null || mBaseItem.canDelete == true ||
-		mBaseItem.type == BaseItemKind.MOVIE || mBaseItem.type == BaseItemKind.SERIES
+		trailerButton != null || favButton != null || mBaseItem.type == BaseItemKind.MOVIE || mBaseItem.type == BaseItemKind.SERIES
 }
 
 fun BaseItemDto.usesCinemaDetails() = when (type) {
@@ -410,13 +388,6 @@ internal fun BaseItemDto.detailEyebrow() = when (type) {
 		productionLocations?.firstOrNull { it.isNotBlank() },
 	).joinToString("  ·  ")
 	else -> null
-}
-
-internal fun FullDetailsFragment.updateFavoriteLabel() {
-	favButton?.let {
-		it.setLabel(getString(if (it.isActivated) R.string.lbl_remove_favorite else R.string.lbl_add_favorite))
-		it.binding.label.isVisible = it.isFocused
-	}
 }
 
 fun FullDetailsFragment.loadNextUpLabel() {

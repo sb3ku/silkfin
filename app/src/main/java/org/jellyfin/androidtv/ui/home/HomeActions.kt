@@ -238,11 +238,11 @@ internal fun SurpriseMe(tonight: Boolean = false, onDismiss: () -> Unit) {
 		result?.let { movie ->
 			Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(24.dp)) {
 				CinemaShelfCard(movie, focused = false, landscape = false)
-				Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+				Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
 					Text(movie.name.orEmpty(), color = CinemaIvory, maxLines = 2, fontSize = 22.sp)
 					Text(listOfNotNull(movie.productionYear, cinemaRuntime(movie.runTimeTicks?.ticks?.inWholeMinutes),
 						movie.genres?.firstOrNull()).joinToString("  ·  "), color = Color(0xFFCECED3), fontSize = 14.sp)
-					Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+					Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
 						RequestButton("Play", icon = R.drawable.wave_play, enabled = !busy) {
 							onDismiss()
 							player.retrieveAndPlay(movie.id, false, context)

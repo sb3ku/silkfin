@@ -3,7 +3,11 @@ package org.jellyfin.androidtv.ui.home
 import android.graphics.Bitmap
 import androidx.compose.ui.platform.LocalContext
 import org.jellyfin.androidtv.ui.settings.SilkfinPrefs
-import androidx.compose.animation.Crossfade
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
@@ -137,7 +141,13 @@ internal fun CinemaBackdrop(item: BaseItemDto?, drawer: CinemaDrawer, feature: B
 	val frameWidth by animateDpAsState(artWidth.dp, tween(motion), label = "Artwork width")
 	val clear = CinemaNight.copy(alpha = 0f)
 	Box(Modifier.fillMaxSize().background(CinemaNight)) {
-		Crossfade(background, modifier = Modifier.fillMaxSize(), animationSpec = tween(if (reduced) 0 else if (featured) 620 else 380), label = "Feature artwork") { image ->
+		// Keep the previous frame underneath until the new one covers it. Crossfading both
+		// alpha channels at once creates a dark pulse between bright images.
+		AnimatedContent(background, modifier = Modifier.fillMaxSize(), transitionSpec = {
+			val duration = if (reduced) 0 else if (featured) 560 else 320
+			if (targetState == null) fadeIn(snap()) togetherWith fadeOut(tween(duration))
+			else fadeIn(tween(duration)) togetherWith fadeOut(snap(delayMillis = duration))
+		}, label = "Feature artwork") { image ->
 			if (image != null) {
 				val zoom = remember(image) { Animatable(1f) }
 				LaunchedEffect(image, featured, reduced) {
@@ -159,17 +169,17 @@ internal fun CinemaBackdrop(item: BaseItemDto?, drawer: CinemaDrawer, feature: B
 				)
 			}
 		}
-		if (featured && allowPreview && !blur && item != null) key(item.id) {
+		if (featured && wide && allowPreview && !blur && item != null) key(item.id) {
 			CinemaTrailer(item, Modifier.fillMaxSize())
 		}
 		if (featured) Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
 			0f to Color(0x42000000), .3f to Color.Transparent,
 		)).background(Brush.horizontalGradient(
-			0f to CinemaNight, .18f to lerp(CinemaNight, ambient, .45f).copy(alpha = .94f), .285f to ambient.copy(alpha = .87f),
+			0f to lerp(CinemaNight, ambient, .25f).copy(alpha = .96f), .18f to lerp(CinemaNight, ambient, .5f).copy(alpha = .9f), .285f to ambient.copy(alpha = .84f),
 			.34f to ambient.copy(alpha = .81f), .43f to ambient.copy(alpha = .62f),
 			.53f to ambient.copy(alpha = .23f), .65f to ambient.copy(alpha = 0f),
 		)).background(Brush.verticalGradient(
-			.43f to clear, .61f to Color(0xA6080A0E), .78f to Color(0xEE08090C), 1f to CinemaNight,
+			.43f to clear, .61f to lerp(CinemaNight, ambient, .27f).copy(alpha = .63f), .79f to lerp(CinemaNight, ambient, .18f).copy(alpha = .93f), 1f to CinemaNight,
 		)))
 		else Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(
 			0f to CinemaNight,
@@ -232,7 +242,7 @@ internal fun DrawerPreview(
 	val heading = genre?.let { "$it  ·  Recently added" } ?: library?.let { "New in ${it.libraryTitle(libraries)}" } ?: "Featured"
 	Column(Modifier.padding(start = offset, top = if (sub) 107.dp else 129.dp)) {
 		CinemaTitle(head.name.orEmpty(), head, Modifier.size(if (sub) 280.dp else 252.dp, if (sub) 92.dp else 62.dp))
-		Spacer(Modifier.height(7.dp))
+		Spacer(Modifier.height(12.dp))
 		CinemaMetadata(head, compact = true)
 	}
 	Column(Modifier.padding(start = offset, top = 289.dp)) {

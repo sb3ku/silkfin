@@ -39,6 +39,7 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import org.jellyfin.androidtv.data.service.BackgroundService
 import org.jellyfin.androidtv.ui.InteractionTrackerViewModel
+import org.jellyfin.sdk.model.api.BaseItemDto
 import org.koin.compose.koinInject
 
 internal val LocalCinemaAmbient = compositionLocalOf { false }
@@ -46,14 +47,17 @@ internal val LocalCinemaAmbient = compositionLocalOf { false }
 internal class HomeAmbient {
 	val interactions = MutableStateFlow(0L)
 	var visible by mutableStateOf(false)
+	var feature by mutableStateOf<BaseItemDto?>(null)
+	var ready = false
 	private var wakeKey: Key? = null
 
 	fun wake() {
 		visible = false
+		ready = false
 		interactions.value++
 	}
 
-	fun handle(event: KeyEvent): Boolean {
+	fun handle(event: KeyEvent, activate: (BaseItemDto) -> Unit): Boolean {
 		// The click fires on key-up in several Android TV controls. Eat the
 		// complete gesture, including long-press repeats, without moving focus.
 		if (event.key == wakeKey) {
@@ -62,15 +66,20 @@ internal class HomeAmbient {
 			return true
 		}
 		val consumed = visible
+		val selection = feature.takeIf {
+			consumed && ready && event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0 &&
+				(event.key == Key.DirectionCenter || event.key == Key.Enter || event.key == Key.NumPadEnter)
+		}
 		if (consumed && event.type == KeyEventType.KeyDown) wakeKey = event.key
 		wake()
+		if (selection != null) activate(selection)
 		return consumed
 	}
 }
 
 @Composable
-internal fun rememberHomeAmbient(enabled: Boolean): HomeAmbient? {
-	if (!enabled || !LocalWindowInfo.current.isWindowFocused) return null
+internal fun rememberHomeAmbient(item: BaseItemDto?, artworkOnly: Boolean): HomeAmbient? {
+	if ((item == null && !artworkOnly) || !LocalWindowInfo.current.isWindowFocused) return null
 	val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
 	if (lifecycle != Lifecycle.State.RESUMED) return null
 	val screensaver by koinInject<InteractionTrackerViewModel>().visible.collectAsState()
@@ -79,21 +88,35 @@ internal fun rememberHomeAmbient(enabled: Boolean): HomeAmbient? {
 	val backdrops by service.enabled.collectAsState()
 	if (screensaver || !home || !backdrops) return null
 	val state = remember { HomeAmbient() }
-	LaunchedEffect(state) {
+	val current by rememberUpdatedState(item)
+	LaunchedEffect(state, item != null, artworkOnly) {
 		state.interactions.collectLatest {
-			delay(60_000)
-			// A hero change may swap the current image. Artwork changes must
-			// never reset the user's inactivity timer or trigger new downloads.
+			val spotlight = current != null
+			delay(if (spotlight) SPOTLIGHT_DELAY_MS else AMBIENT_DELAY_MS)
 			service.currentBackground.filterNotNull().first()
+			state.feature = current
 			state.visible = true
+			if (spotlight) {
+				// Wake only during the fade. A key held from the browser cannot accidentally play.
+				delay(950)
+				state.ready = true
+				if (artworkOnly) {
+					delay(AMBIENT_DELAY_MS - SPOTLIGHT_DELAY_MS - 950)
+					state.ready = false
+					state.feature = null
+				}
+			}
 		}
+	}
+	LaunchedEffect(item?.id) {
+		if (state.visible && state.feature != null && item?.id != state.feature?.id) state.wake()
 	}
 	BackHandler(enabled = state.visible) { state.wake() }
 	return state
 }
 
 @Composable
-internal fun CinemaAmbient(state: HomeAmbient, reduced: Boolean) {
+internal fun CinemaAmbient(state: HomeAmbient, reduced: Boolean, activate: (BaseItemDto) -> Unit) {
 	AnimatedVisibility(
 		visible = state.visible,
 		enter = fadeIn(tween(if (reduced) 0 else 950)),
@@ -104,7 +127,7 @@ internal fun CinemaAmbient(state: HomeAmbient, reduced: Boolean) {
 		val blurred by service.blurBackground.collectAsState()
 		LaunchedEffect(artwork) { if (artwork == null) state.wake() }
 		Box(Modifier.fillMaxSize().background(Color.Black).pointerInput(state) {
-			detectTapGestures(onPress = { state.wake() })
+			detectTapGestures(onTap = { state.wake() })
 		}) {
 			Crossfade(artwork, animationSpec = tween(if (reduced) 0 else 1_100), label = "Ambient artwork") { image ->
 				if (image != null) {
@@ -125,6 +148,14 @@ internal fun CinemaAmbient(state: HomeAmbient, reduced: Boolean) {
 				}
 			}
 			Box(Modifier.fillMaxSize().background(Color(0x23000000)))
+			Crossfade(state.feature, animationSpec = tween(if (reduced) 0 else 480), label = "Spotlight text") { item ->
+				if (item != null) SpotlightTitle(item) {
+					if (state.ready && state.visible && state.feature?.id == item.id) {
+						state.wake()
+						activate(item)
+					}
+				}
+			}
 		}
 	}
 }

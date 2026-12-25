@@ -94,6 +94,7 @@ class HomeFragment : Fragment() {
 		val rowsFocusRequester = remember { FocusRequester() }
 		val heroFocus = remember { FocusRequester() }
 		var heroFocused by remember { mutableStateOf(false) }
+		var shelfFocused by remember { mutableStateOf(false) }
 
 		var rowsSupportFragment by remember { mutableStateOf<HomeRowsFragment?>(null) }
 		val libraryId = arguments?.getString(LIBRARY)
@@ -156,6 +157,10 @@ class HomeFragment : Fragment() {
 			CinemaShell(
 				page, activeFocus, libraries, libraryId, genre,
 				restoreShortcut = gridFocus.takeIf { restoringGrid && section != null },
+				spotlightItem = if (versions.isNotEmpty() || rowsSupportFragment?.continuing != null) null
+					else if (heroFocused) spotlight
+					else if (spotlight == null) rowsSupportFragment?.currentItem?.takeUnless { it is CinemaVersions }?.baseItem
+					else null,
 			) { menu ->
 				val access = org.jellyfin.androidtv.ui.requests.LocalRequestAccess.current
 				SideEffect { rowsSupportFragment?.requestAccess?.value = access }
@@ -200,6 +205,16 @@ class HomeFragment : Fragment() {
 				LaunchedEffect(activeFocus, features != null, current != null, section?.id, restoringGrid) {
 					if (!restoringGrid && !open && features != null) activeFocus.requestFocus()
 				}
+				// On return from details, Leanback can restore its own child after Compose has
+				// requested the hero. Let focus settle before choosing which preview owns Home.
+				LaunchedEffect(shelfFocused, heroFocused, spotlight?.id, current?.baseItem?.id, open) {
+					if (spotlight == null || heroFocused || open || current == null) return@LaunchedEffect
+					withFrameNanos { }
+					withFrameNanos { }
+					if (!heroFocused && (shelfFocused || rowsSupportFragment?.view?.hasFocus() == true)) {
+						preferHero = false
+					}
+				}
 				key(appearance) {
 					CinemaBackdrop(
 						preview.firstOrNull() ?: spotlight ?: current?.baseItem, drawer, spotlight != null,
@@ -225,7 +240,7 @@ class HomeFragment : Fragment() {
 						heading, Modifier.padding(start = inset, top = 25.dp), color = CinemaIvory,
 						fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
 					)
-					if (!empty) Box(Modifier.padding(start = inset, top = if (featureMode) 36.5.dp else 62.dp)) {
+					if (!empty) Box(Modifier.padding(start = inset, top = if (featureMode) 26.dp else 58.dp)) {
 						key(cards) { CinemaPreview(current, spotlight, featureMode) }
 					}
 					if (section != null) {
@@ -273,11 +288,15 @@ class HomeFragment : Fragment() {
 								.padding(start = inset - 16.dp, top = if (featureMode || onHome) 326.dp else 289.dp, end = if (featureMode) 32.dp else 0.dp)
 								.graphicsLayer { alpha = if (empty) 0f else 1f }
 								.focusProperties { canFocus = !empty }
+								.onFocusChanged { shelfFocused = it.hasFocus }
 								.focusGroup()
 								.focusRequester(rowsFocusRequester)
 								.onPreviewKeyEvent {
 									val rows = rowsSupportFragment
-									if (it.type == KeyEventType.KeyDown) returnCard = null
+									if (it.type == KeyEventType.KeyDown) {
+										returnCard = null
+										if (it.key != Key.DirectionUp) preferHero = false
+									}
 									when {
 										it.type != KeyEventType.KeyDown -> false
 										it.key == Key.DirectionLeft && rows?.atStartOfRow == true -> menu.requestFocus()

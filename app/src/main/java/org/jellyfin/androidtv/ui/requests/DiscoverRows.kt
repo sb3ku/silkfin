@@ -45,8 +45,8 @@ import org.jellyfin.sdk.model.api.BaseItemDto
 
 internal class DiscoverShelfLayout(width: Dp, height: Dp) {
 	val header = 22.dp
-	val gap = 8.dp
-	val rowSpace = 18.dp
+	val gap = 12.dp
+	val rowSpace = 20.dp
 	val top = header + gap + 5.dp
 	val bottom = 12.dp
 	// Fit two complete shelves when possible. Leave a small allowance for pixel rounding.
@@ -111,7 +111,9 @@ internal fun DiscoverRows(
 			// A missing history should leave the trending fallback usable.
 		}
 	}
-	var section by rememberSaveable { mutableStateOf(DiscoverySection.ForYou) }
+	val sections = remember(client) { discoverySections(client.filtersAvailable, client.advancedFilters) }
+	var selectedSection by rememberSaveable { mutableStateOf(DiscoverySection.ForYou) }
+	val section = selectedSection.takeIf { it in sections } ?: DiscoverySection.ForYou
 	var retry by remember { mutableIntStateOf(0) }
 	var shelves by remember(client, retry) { mutableStateOf<List<DiscoveryShelf>?>(null) }
 	var error by remember(client, retry) { mutableStateOf<String?>(null) }
@@ -142,9 +144,9 @@ internal fun DiscoverRows(
 		open(item, library.orEmpty().availableVersions(item))
 	}
 	DiscoverHeader(
-		section, tab, menu,
+		section, sections, tab, menu,
 		onSection = {
-			if (it == section) retry++ else section = it
+			if (it == section) retry++ else selectedSection = it
 		},
 		onSearch = onSearch, onRequests = onRequests, onActivity = onActivity,
 	)
@@ -187,7 +189,10 @@ internal fun DiscoverRows(
 	}
 	val rows = remember(section, shelves) { section.shelves(shelves.orEmpty()) }
 	val previews = remember(rows) { rows.previews() }
-	val picks = remember(rows, library, history) { featurePicks(rows, library.orEmpty(), history) }
+	val forYou = section == DiscoverySection.ForYou
+	val picks = remember(forYou, rows, library, history) {
+		if (forYou) featurePicks(rows, library.orEmpty(), history) else emptyList()
+	}
 	val feature = remember { FocusRequester() }
 	val above = if (picks.isNotEmpty()) feature else tab
 	var expanded by remember { mutableStateOf<DiscoveryShelf?>(null) }
@@ -203,15 +208,24 @@ internal fun DiscoverRows(
 	}
 	key(section, retry) {
 		DiscoverViewport { layout ->
-			val hasCollections = section == DiscoverySection.ForYou && (library == null || collections.isNotEmpty())
-			val height = if (hasCollections) 221.dp else 164.dp
-			if (picks.isNotEmpty()) DiscoveryFeature(picks, tab, menu, feature, height, ::select, library.orEmpty())
-			else if (shelves == null && error == null) LoadingShelf(height, 1)
-			if (section == DiscoverySection.ForYou) {
+			if (forYou) {
+				val height = if (library == null || collections.isNotEmpty()) 221.dp else 184.dp
+				if (picks.isNotEmpty()) DiscoveryFeature(picks, tab, menu, feature, height, ::select, library.orEmpty())
+				else if (shelves == null && error == null) LoadingShelf(height, 1)
 				if (library == null) {
 					LoadingShelf(146.5.dp, 3)
 					Spacer(Modifier.height(7.dp)) // Match the collection strip’s 25 dp bottom inset.
 				} else if (collections.isNotEmpty()) CollectionStrip(collections, menu, above)
+				if (rows.isNotEmpty() && (picks.isNotEmpty() || collections.isNotEmpty())) {
+					Row(Modifier.fillMaxWidth().padding(bottom = 15.dp), verticalAlignment = Alignment.CenterVertically) {
+						Text("BROWSE", Modifier.padding(end = 14.dp), color = CinemaMuted,
+							fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.4.sp)
+						Box(Modifier.weight(1f).height(1.dp).background(Color(0x22FFFFFF)))
+					}
+				}
+			} else {
+				Spacer(Modifier.height(5.dp))
+				if (shelves == null && error == null) LoadingShelf(layout.tileHeight, 7)
 			}
 			if (rows.isEmpty() && (shelves != null || error != null)) {
 				Text(
@@ -226,7 +240,7 @@ internal fun DiscoverRows(
 			previews.forEachIndexed { index, shelf ->
 				key(shelf.key) {
 					val previous = adjacentShelf(sizes, index, -1)?.let { posters[it] }
-						?: above.takeIf { section != DiscoverySection.ForYou || collections.isEmpty() }
+						?: above.takeIf { !forYou || collections.isEmpty() }
 					val next = adjacentShelf(sizes, index, 1)?.let { posters[it] }
 					DiscoverRow(
 						shelf, layout, previous, menu, posters[index], next, library.orEmpty(),
@@ -339,7 +353,7 @@ private fun DiscoverRow(
 		}
 		Spacer(Modifier.height(layout.gap))
 		val tile = vertical.width(layout.tileWidth).height(layout.tileHeight)
-		Row(horizontalArrangement = Arrangement.spacedBy(layout.spacing)) {
+		Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(layout.spacing)) {
 			shelf.items.forEachIndexed { position, item ->
 				Row(verticalAlignment = Alignment.Bottom) {
 					if (shelf.key == "trending") Text(
@@ -357,6 +371,8 @@ private fun DiscoverRow(
 					) { onSelect(item) }
 				}
 			}
+			// A short or deduplicated shelf still ends at the same right edge.
+			if (shelf.items.size < (if (shelf.key == "trending") 4 else 6)) Spacer(Modifier.weight(1f))
 			ViewAllTile(tile.focusProperties { right = FocusRequester.Cancel }, onExpand)
 		}
 	}

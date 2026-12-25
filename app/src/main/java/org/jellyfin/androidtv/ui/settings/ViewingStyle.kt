@@ -27,6 +27,7 @@ import org.jellyfin.androidtv.ui.requests.RequestButton
 internal const val SIDEBAR = "sidebar"
 internal const val DENSITY = "spacing"
 internal const val ACCENT = "accent"
+internal const val SPOTLIGHT_MODE = "spotlight_mode"
 internal const val AMBIENT = "ambient"
 internal const val CAROUSEL = "carousel"
 internal const val ROTATE = "rotate"

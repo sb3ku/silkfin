@@ -43,7 +43,7 @@ internal fun CinemaProfile(
 	}) {
 		Column(
 			Modifier.width(322.dp).silkPanel().padding(22.dp),
-			verticalArrangement = Arrangement.spacedBy(6.dp),
+			verticalArrangement = Arrangement.spacedBy(8.dp),
 		) {
 			if (!confirm && !picking) ProfileAvatar(avatar, name, image, Modifier.size(42.dp))
 			Text(if (confirm) "Sign out of Silkfin?" else if (picking) "Profile picture" else greeting(name),
@@ -56,7 +56,7 @@ internal fun CinemaProfile(
 					confirm -> "You’ll need to sign in again to use $name on this TV."
 					else -> server?.takeIf { it.isNotBlank() } ?: "Current profile"
 				},
-				Modifier.padding(bottom = 10.dp), color = Color(0xFFBEC0C7), fontSize = 13.sp,
+				Modifier.padding(bottom = 8.dp), color = Color(0xFFBEC0C7), fontSize = 13.sp,
 			)
 			key(confirm, picking) {
 				if (picking) {
@@ -82,7 +82,7 @@ internal fun CinemaProfile(
 					ProfileChoice("Switch profile", R.drawable.ic_switch_users, Modifier.focusRequester(initial), onClick = onSwitch)
 					ProfileChoice("Profile picture", R.drawable.wave_star) { picking = true }
 					ProfileChoice("Settings", R.drawable.btr_nav_settings, onClick = onSettings)
-					ProfileChoice("Sign out", R.drawable.ic_logout, danger = true) { guard { confirm = true } }
+					ProfileChoice("Sign out", R.drawable.ic_logout, Modifier.padding(top = 8.dp), danger = true) { guard { confirm = true } }
 				}
 				LaunchedEffect(Unit) { initial.requestFocus() }
 			}

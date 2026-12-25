@@ -8,6 +8,13 @@ import org.jellyfin.sdk.model.api.BaseItemKind
 import java.util.UUID
 
 class DiscoveryTests : FunSpec({
+	test("Streaming uses the regional Prime Video catalog and the current HBO Max ID") {
+		providerForRegion(9, "PL") shouldBe 119
+		providerForRegion(9, "US") shouldBe 9
+		providerForRegion(384, "PL") shouldBe 1899
+		providerForRegion(337, "PL") shouldBe 337
+	}
+
 	test("Up after Down keeps both complete shelves in place on a 960 by 540 TV canvas") {
 		val layout = DiscoverShelfLayout(835.5.dp, 409.dp)
 		val scroll = DiscoverScrollSpec(layout.top.value, layout.bottom.value)
@@ -167,6 +174,16 @@ class DiscoveryTests : FunSpec({
 		items.availableVersions(remote.copy(year = null)).size shouldBe 0
 		items.availableVersions(remote.copy(status = "Partial")).size shouldBe 0
 		items.availableVersions(remote.copy(id = 3)).size shouldBe 0
+	}
+
+	test("Discover keeps unsupported tools out of the main tabs and More menu") {
+		val base = listOf(DiscoverySection.ForYou, DiscoverySection.Movies, DiscoverySection.Shows, DiscoverySection.Saved)
+		discoverySections(filters = false, advanced = false) shouldBe base
+		discoverySections(filters = false, advanced = true) shouldBe base + DiscoverySection.Seasons
+		val filtered = discoverySections(filters = true, advanced = false)
+		filtered.filter { it.more } shouldBe listOf(DiscoverySection.Calendar, DiscoverySection.Filters)
+		filtered.filterNot { it.more }.contains(DiscoverySection.Streaming) shouldBe true
+		discoverySections(filters = true, advanced = true) shouldBe filtered + DiscoverySection.Seasons
 	}
 
 	test("Each filter keeps the original paged feeds and only For You mixes media") {

@@ -1,10 +1,11 @@
-// Modified for Reelshade on 2026-12-24. See CHANGES.md.
+// Modified for Silkfin on 2026-12-25. See CHANGES.md.
 package org.jellyfin.androidtv.ui.playback.nextup
 
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.ViewGroup
 import android.widget.ImageView
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
@@ -68,7 +69,7 @@ import java.util.UUID
 import kotlin.math.ceil
 
 @Composable
-fun NextUpScreen(itemId: UUID) {
+fun NextUpScreen(itemId: UUID, remainingMs: Int = -1) {
 	val navigation = koinInject<NavigationRepository>()
 	val background = koinInject<BackgroundService>()
 	val queue = koinInject<VideoQueueManager>()
@@ -126,15 +127,22 @@ fun NextUpScreen(itemId: UUID) {
 		Box(Modifier.matchParentSize().background(Brush.horizontalGradient(
 			0f to Color(0x8209080c), .68f to Color.Transparent,
 		)))
-		CinemaTitle(episode.seriesName ?: if (hidden) "Next episode" else item.title, art,
-			Modifier.overscan().size(315.dp, 80.dp))
-		NextUpOverlay(Modifier.align(Alignment.BottomCenter), item, viewModel::playNext, viewModel::close,
-			gap, request, hidden)
+		val isEpisode = episode.type == BaseItemKind.EPISODE
+		if (!isEpisode) CinemaTitle(episode.seriesName ?: item.title, art, Modifier.overscan().size(315.dp, 80.dp))
+		val alignment = if (isEpisode) Alignment.BottomEnd else Alignment.BottomCenter
+		NextUpOverlay(Modifier.align(alignment), item, viewModel::playNext, viewModel::close,
+			gap, request, hidden, remainingMs)
 	}
 }
 
 internal fun concealEpisode(item: BaseItemDto, enabled: Boolean) =
 	enabled && item.type == BaseItemKind.EPISODE && item.userData?.played != true
+
+internal fun nextUpAutomatic(timeout: Int, gap: String?, remainingMs: Int = -1) =
+	gap == null && timeout > NEXTUP_TIMER_DISABLED && remainingMs != 0
+
+internal fun countdownStart(timeout: Int, remainingMs: Int): Float =
+	if (remainingMs >= 0 && timeout > 0) 1f - remainingMs.coerceAtMost(timeout).toFloat() / timeout else 0f
 
 internal fun countdownSeconds(timeout: Int, progress: Float): Int =
 	ceil(timeout * (1.0 - progress.coerceIn(0f, 1f)) / 1000).toInt().coerceAtLeast(0)
@@ -148,12 +156,15 @@ fun NextUpOverlay(
 	gap: String? = null,
 	onRequest: (() -> Unit)? = null,
 	hideSpoilers: Boolean = false,
+	remainingMs: Int = -1,
 ) {
 	val api = koinInject<ApiClient>()
 	val timeout = koinInject<UserPreferences>()[UserPreferences.nextUpTimeout]
-	val countdown = remember(item.id) { Animatable(0f) }
+	val countdown = remember(item.id, timeout, remainingMs) {
+		Animatable(countdownStart(timeout, remainingMs))
+	}
 	val play = remember { FocusRequester() }
-	var automatic by remember(item.id, gap) { mutableStateOf(gap == null && timeout > NEXTUP_TIMER_DISABLED) }
+	var automatic by remember(item.id, gap, timeout, remainingMs) { mutableStateOf(nextUpAutomatic(timeout, gap, remainingMs)) }
 	val lifecycle = LocalLifecycleOwner.current.lifecycle
 	LaunchedEffect(item.id) { play.requestFocus() }
 	LaunchedEffect(item.id, automatic, lifecycle) {
@@ -165,13 +176,33 @@ fun NextUpOverlay(
 			if (automatic) onConfirm()
 		}
 	}
-	val episode = item.baseItem.type == BaseItemKind.EPISODE
-	val label = gap ?: if (episode) "Next episode" else "Up next"
-	val duration = item.baseItem.runTimeTicks?.div(600_000_000L)?.takeIf { it > 0 }?.let { "$it min" }
-	val number = if (episode) listOfNotNull(
-		item.baseItem.parentIndexNumber?.let { "S$it" }, item.baseItem.indexNumber?.let { "E$it" }
-	).joinToString(" ") else ""
 	val remaining by remember(item.id, timeout) { derivedStateOf { countdownSeconds(timeout, countdown.value) } }
+	if (item.baseItem.type == BaseItemKind.EPISODE) {
+		BackHandler {
+			automatic = false
+			onCancel()
+		}
+		EpisodeEndCard(item.baseItem, item.thumbnail, hideSpoilers, modifier.overscan(), gap) {
+			if (gap == null) {
+				EpisodePlayAction(
+					progress = { if (automatic) countdown.value else 1f },
+					modifier = Modifier.focusRequester(play),
+					onPlay = { automatic = false; onConfirm() },
+				)
+			} else {
+				// A gap is never automatic. Start on Cancel so OK cannot skip unseen episodes.
+				val padding = PaddingValues(horizontal = 11.dp)
+				Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+					Button(onClick = onCancel, modifier = Modifier.focusRequester(play), contentPadding = padding) { Text("Cancel") }
+					Button(onClick = onConfirm, contentPadding = padding) { Text("Skip ahead") }
+					if (onRequest != null) Button(onClick = onRequest, contentPadding = padding) { Text("Requests") }
+				}
+			}
+		}
+		return
+	}
+
+	val duration = item.baseItem.runTimeTicks?.div(600_000_000L)?.takeIf { it > 0 }?.let { "$it min" }
 	Row(
 		modifier.overscan().fillMaxWidth()
 			.background(Color(0xe4151619), RoundedCornerShape(19.dp))
@@ -180,7 +211,7 @@ fun NextUpOverlay(
 		horizontalArrangement = Arrangement.spacedBy(26.dp),
 		verticalAlignment = Alignment.CenterVertically,
 	) {
-		item.thumbnail?.takeUnless { hideSpoilers }?.let { thumbnail ->
+		item.thumbnail?.let { thumbnail ->
 			val aspect = thumbnail.aspectRatio?.takeIf { it > 0 } ?: 16f / 9
 			val shape = RoundedCornerShape(13.dp)
 			AsyncImage(
@@ -193,21 +224,16 @@ fun NextUpOverlay(
 			)
 		}
 		Column(Modifier.weight(1f)) {
-			val status = if (automatic && remaining > 0) "$label in ${remaining}s" else label
-			Text(listOfNotNull(status, duration.takeIf { gap == null }).joinToString("   ·   "),
-				color = if (gap == null) Color(0xffd0d0d4) else Color(0xfff0cc99),
+			val status = if (automatic && remaining > 0) "Up next in ${remaining}s" else "Up next"
+			Text(listOfNotNull(status, duration).joinToString("   ·   "),
+				color = Color(0xffd0d0d4),
 				fontSize = 13.sp, fontWeight = FontWeight.SemiBold, letterSpacing = .5.sp)
 			Spacer(Modifier.height(6.dp))
 			val name = item.baseItem.name?.takeIf { it.isNotBlank() } ?: item.title
-			val headline = when {
-				hideSpoilers -> number.ifBlank { "Next episode" }
-				number.isEmpty() -> name
-				else -> "$number  ·  $name"
-			}
-			Text(headline, fontSize = 27.sp,
+			Text(name, fontSize = 27.sp,
 				fontWeight = FontWeight.SemiBold, letterSpacing = (-.65).sp,
 				color = CinemaIvory, overflow = TextOverflow.Ellipsis, maxLines = 2)
-			val summary = item.baseItem.overview?.trim()?.takeIf { it.isNotBlank() && !hideSpoilers }
+			val summary = item.baseItem.overview?.trim()?.takeIf { it.isNotBlank() }
 			if (summary != null) {
 				Spacer(Modifier.height(7.dp))
 				Text(summary, color = Color(0xffdadad8), fontSize = 14.sp,
@@ -218,17 +244,15 @@ fun NextUpOverlay(
 				ProgressButton(
 					progress = if (automatic) countdown.value else 0f,
 					onClick = { automatic = false; onConfirm() },
-					modifier = if (gap == null) Modifier.focusRequester(play) else Modifier,
+					modifier = Modifier.focusRequester(play),
 				) {
 					Icon(painterResource(R.drawable.wave_play), null, Modifier.size(14.dp))
 					Spacer(Modifier.width(8.dp))
-					Text(if (gap == null) "Play now" else "Skip ahead")
+					Text("Play now")
 				}
-				val cancel = if (gap != null) Modifier.focusRequester(play) else Modifier
-				Button(onClick = onCancel, modifier = cancel.onFocusChanged { if (it.isFocused) automatic = false }) {
+				Button(onClick = onCancel, modifier = Modifier.onFocusChanged { if (it.isFocused) automatic = false }) {
 					Text("Cancel")
 				}
-				if (onRequest != null) Button(onClick = onRequest) { Text("Requests") }
 			}
 		}
 	}
@@ -237,6 +261,7 @@ fun NextUpOverlay(
 class NextUpFragment : Fragment() {
 	companion object {
 		const val ARGUMENT_ITEM_ID = "item_id"
+		const val ARGUMENT_REMAINING_MS = "remaining_ms"
 	}
 
 	override fun onCreateView(
@@ -245,6 +270,6 @@ class NextUpFragment : Fragment() {
 		savedInstanceState: Bundle?,
 	) = content {
 		val id = remember(arguments) { arguments?.getString(ARGUMENT_ITEM_ID)?.toUUIDOrNull() }
-		if (id != null) NextUpScreen(itemId = id)
+		if (id != null) NextUpScreen(itemId = id, remainingMs = arguments?.getInt(ARGUMENT_REMAINING_MS, -1) ?: -1)
 	}
 }

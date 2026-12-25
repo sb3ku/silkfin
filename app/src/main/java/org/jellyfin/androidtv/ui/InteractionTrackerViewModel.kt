@@ -1,3 +1,4 @@
+// Modified for Silkfin on 2026-12-25. See CHANGES.md.
 package org.jellyfin.androidtv.ui
 
 import androidx.lifecycle.Lifecycle
@@ -57,7 +58,12 @@ class InteractionTrackerViewModel(
 		notifyInteraction(canCancel = true, userInitiated = false)
 	}
 
-	fun getShowStillWatching(): Boolean {
+	fun getShowStillWatching() = dueForCheck(episodeCount, watchTime)
+
+	fun checkAfterEpisode(duration: Long) =
+		dueForCheck(episodeCount + (if (episodeWasInterrupted) 0 else 1), watchTime + duration)
+
+	private fun dueForCheck(episodeCount: Int, watchTime: Long): Boolean {
 		if (!stillWatchingBehavior.enabled) return false
 
 		if (stillWatchingBehavior.episodeCount > 0 && episodeCount >= stillWatchingBehavior.episodeCount) return true

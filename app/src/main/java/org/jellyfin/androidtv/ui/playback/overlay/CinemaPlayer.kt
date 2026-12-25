@@ -1,10 +1,12 @@
 package org.jellyfin.androidtv.ui.playback.overlay
 
 import android.content.Context
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -34,6 +36,7 @@ import org.jellyfin.androidtv.ui.base.Icon
 import org.jellyfin.androidtv.ui.base.Text
 import org.jellyfin.androidtv.ui.home.CinemaTitle
 import org.jellyfin.androidtv.ui.home.cinemaRuntime
+import org.jellyfin.androidtv.ui.settings.SilkfinPrefs
 import org.jellyfin.androidtv.util.TimeUtils
 import org.jellyfin.androidtv.util.getTimeFormatter
 import org.jellyfin.androidtv.util.sdk.buildChapterItems
@@ -104,31 +107,42 @@ internal fun CinemaPlayer(
 	seeking: Boolean,
 	choose: (TransportButton) -> Unit,
 ) {
+	val context = LocalContext.current
+	val reduced = remember(context) { SilkfinPrefs.reduceMotion(context) }
 	val current = chapterAt(media.starts, position.time)
 	val isTimeline = focus == TransportButton.TIMELINE
 	val back = TransportButton.BACK
 	val play = TransportButton.PLAY
 	val chapters = TransportButton.CHAPTERS
-	val bottom = Color(0xff040508)
+	val bottom = Color(0xdf080909)
 	val backdrop = if (showStrip) Brush.verticalGradient(
 		.0f to Color(0x9a000000), .18f to Color.Transparent, .37f to Color.Transparent, .50f to Color(0x22020204),
-		.69f to Color(0xcc040507), .86f to bottom, 1f to bottom,
+		.69f to Color(0xbd080909), .86f to bottom, 1f to bottom,
 	) else Brush.verticalGradient(
 		.0f to Color(0xad000000), .18f to Color.Transparent, .56f to Color.Transparent,
-		.76f to Color(0xb6040507), 1f to Color(0xfa040508),
+		.76f to Color(0xac080909), 1f to bottom,
 	)
 	Box(Modifier.fillMaxSize().background(backdrop)) {
 		val paused = position.paused && !seeking
-		if (paused) PauseDetails(media, position)
-		Row(Modifier.fillMaxWidth().padding(start = 38.5.dp, end = 40.dp, top = 22.dp),
+		if (paused) PauseDetails(media, showStrip, reduced)
+		Row(Modifier.fillMaxWidth().padding(start = 40.dp, end = 40.dp, top = 22.dp),
 			verticalAlignment = Alignment.CenterVertically) {
-			PlayerButton(back, focus, position.paused, choose)
-			val header = if (paused) "Paused" else media.name
-			Text(header, Modifier.weight(1f).padding(start = 13.dp, end = 24.dp),
-				color = CinemaIvory, fontWeight = FontWeight.SemiBold, fontSize = 16.5.sp,
-				letterSpacing = (-.4).sp, overflow = TextOverflow.Ellipsis, maxLines = 1)
+			PlayerButton(back, focus, position.paused, reduced, choose)
+			if (paused) {
+				Icon(painterResource(R.drawable.wave_pause), null,
+					Modifier.padding(start = 17.dp, end = 7.dp).size(12.dp), tint = CinemaIvory)
+				Text("PAUSED", Modifier.weight(1f), color = CinemaIvory, fontWeight = FontWeight.SemiBold,
+					fontSize = 11.sp, letterSpacing = 1.6.sp)
+				remainingLabel(position.realRemaining)?.let {
+					Text(it, Modifier.padding(end = if (media.showEnd) 22.dp else 0.dp),
+						color = CinemaIvory, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+				}
+			} else {
+				Text(media.name, Modifier.weight(1f).padding(start = 13.dp, end = 24.dp),
+					color = CinemaIvory, fontWeight = FontWeight.SemiBold, fontSize = 16.5.sp,
+					letterSpacing = (-.4).sp, overflow = TextOverflow.Ellipsis, maxLines = 1)
+			}
 			if (media.showEnd && position.duration > 0) {
-				val context = LocalContext.current
 				val formatter = remember(context) { context.getTimeFormatter() }
 				var now by remember { mutableStateOf(LocalDateTime.now()) }
 				LaunchedEffect(Unit) {
@@ -144,46 +158,64 @@ internal fun CinemaPlayer(
 		}
 
 		if (showStrip) SeekStrip(media.preview, media.chapters, current, position.time, position.duration,
-			Modifier.align(Alignment.BottomCenter).padding(bottom = 139.dp).height(88.dp).fillMaxWidth())
+			Modifier.align(Alignment.BottomCenter).padding(bottom = 146.dp).height(88.dp).fillMaxWidth().reveal(reduced))
 		if (position.duration > 0) {
-			Timeline(position, media.starts, isTimeline, Modifier.align(Alignment.BottomCenter)
-				.padding(start = 40.dp, end = 40.dp, bottom = 102.dp).fillMaxWidth().height(20.dp))
+			Timeline(position, media.starts, isTimeline, seeking, reduced, Modifier.align(Alignment.BottomCenter)
+				.padding(start = 40.dp, end = 40.dp, bottom = 106.dp).fillMaxWidth().height(20.dp))
 		}
 
-		Box(Modifier.align(Alignment.BottomCenter).padding(start = 40.dp, end = 40.dp, bottom = 32.5.dp)
-			.fillMaxWidth().height(51.5.dp)) {
+		Box(Modifier.align(Alignment.BottomCenter).padding(start = 40.dp, end = 40.dp, bottom = 29.dp)
+			.fillMaxWidth().height(58.dp)) {
 			if (media.chapters.isNotEmpty()) {
 				Row(Modifier.align(Alignment.CenterStart).width(283.dp),
-					verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-					PlayerButton(chapters, focus, position.paused, choose)
+					verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(13.dp)) {
+					PlayerButton(chapters, focus, position.paused, reduced, choose)
 					Column {
 						val chapter = media.chapters.getOrNull(current)
 						val count = if (chapter == null) "Chapters" else "Chapter ${current + 1} of ${media.chapters.size}"
 						Text(count, fontSize = 11.5.sp, color = Color(0xffbfc1c8))
 						val title = chapter?.name?.takeIf { it.isNotBlank() } ?: "Browse chapters"
-						Text(title, Modifier.padding(top = 1.5.dp), color = CinemaIvory, fontWeight = FontWeight.SemiBold,
+						Text(title, Modifier.padding(top = 4.dp), color = CinemaIvory, fontWeight = FontWeight.SemiBold,
 							fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
 					}
 				}
 			}
-			Row(Modifier.align(Alignment.Center), verticalAlignment = Alignment.CenterVertically,
-				horizontalArrangement = Arrangement.spacedBy(17.dp)) {
+			Row(Modifier.align(Alignment.Center).floatingControls().padding(horizontal = 12.dp, vertical = 6.dp),
+				verticalAlignment = Alignment.CenterVertically,
+				horizontalArrangement = Arrangement.spacedBy(21.dp)) {
 				for (button in listOf(TransportButton.REWIND, play, TransportButton.FORWARD)) {
-					PlayerButton(button, focus, position.paused, choose)
+					PlayerButton(button, focus, position.paused, reduced, choose)
 				}
 			}
-			Row(Modifier.align(Alignment.CenterEnd), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+			Row(Modifier.align(Alignment.CenterEnd).floatingControls().padding(horizontal = 8.dp, vertical = 6.dp),
+				horizontalArrangement = Arrangement.spacedBy(13.dp)) {
 				for (button in media.buttons.dropWhile { it != TransportButton.FORWARD }.drop(1)) {
-					PlayerButton(button, focus, position.paused, choose)
+					PlayerButton(button, focus, position.paused, reduced, choose)
 				}
 			}
 		}
 		if (!isTimeline && focus != back) {
 			val label = if (focus == play && !position.paused) "Pause" else focus.title
-			Text(label, Modifier.align(Alignment.BottomCenter).padding(bottom = 141.dp)
+			Text(label, Modifier.align(Alignment.BottomCenter).padding(bottom = 137.dp)
 				.background(Color(0xc5202125), RoundedCornerShape(14.dp)).padding(horizontal = 12.dp, vertical = 5.dp),
 				color = CinemaIvory, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
 		}
+	}
+}
+
+private fun Modifier.floatingControls() = background(Brush.verticalGradient(
+	listOf(Color(0xb6333331), Color(0xb61b1b1a)),
+), CircleShape).border(.75.dp, CinemaIvory.copy(alpha = .16f), CircleShape)
+
+// Keep the controller and subtitle insets synchronous. Animate only the incoming artwork.
+@Composable
+private fun Modifier.reveal(reduced: Boolean): Modifier {
+	if (reduced) return this
+	val progress = remember { Animatable(0f) }
+	LaunchedEffect(Unit) { progress.animateTo(1f, tween(190)) }
+	return graphicsLayer {
+		alpha = progress.value
+		translationY = (1f - progress.value) * 7.dp.toPx()
 	}
 }
 
@@ -194,7 +226,7 @@ internal fun remainingLabel(milliseconds: Long): String? = when {
 }
 
 @Composable
-private fun PauseDetails(media: TransportMedia, position: TransportPosition) {
+private fun PauseDetails(media: TransportMedia, showStrip: Boolean, reduced: Boolean) {
 	val item = media.item
 	val api = koinInject<ApiClient>()
 	// Queue entries can omit the synopsis. Fetch it only on pause and keep it for
@@ -207,24 +239,25 @@ private fun PauseDetails(media: TransportMedia, position: TransportPosition) {
 	val details = media.details ?: item
 	val episode = details.type == BaseItemKind.EPISODE
 	val title = if (episode) details.seriesName ?: media.name else media.name
-	val subtitle = if (episode) details.getDisplayName(LocalContext.current) else details.productionYear?.toString()
-	val caption = listOfNotNull(subtitle, remainingLabel(position.realRemaining)).joinToString("   ·   ")
+	val caption = if (episode) details.getDisplayName(LocalContext.current) else details.productionYear?.toString()
 	Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(
-		0f to Color(0xe008090b), .34f to Color(0xb508090b), .69f to Color.Transparent,
+		0f to Color(0xe5090908), .29f to Color(0xbc090908), .43f to Color(0x94090908), .72f to Color.Transparent,
 	)))
-	Column(Modifier.padding(start = 40.dp, top = 77.dp).width(370.dp),
-		verticalArrangement = Arrangement.spacedBy(8.dp)) {
-		CinemaTitle(title, details, Modifier.width(285.dp).height(66.dp))
-		if (caption.isNotBlank()) Text(caption, color = CinemaIvory,
-			fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+	Column(Modifier.padding(start = 40.dp, top = 82.dp).width(370.dp).reveal(reduced),
+		verticalArrangement = Arrangement.spacedBy(11.dp)) {
+		CinemaTitle(title, details, Modifier.width(318.dp).height(71.dp))
+		if (!caption.isNullOrBlank()) Text(caption, color = CinemaIvory,
+			fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
 		val summary = details.overview?.trim()
 		if (!summary.isNullOrBlank()) Text(summary, color = Color(0xffdeddd8),
-			fontSize = 13.sp, lineHeight = 17.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+			fontSize = 13.sp, lineHeight = 19.sp, maxLines = if (showStrip) 2 else 3, overflow = TextOverflow.Ellipsis)
 	}
 }
 
 @Composable
-private fun PlayerButton(button: TransportButton, focus: TransportButton, paused: Boolean, choose: (TransportButton) -> Unit) {
+private fun PlayerButton(
+	button: TransportButton, focus: TransportButton, paused: Boolean, reduced: Boolean, choose: (TransportButton) -> Unit,
+) {
 	val play = button == TransportButton.PLAY
 	val active = button == focus
 	val glyph = if (play && !paused) R.drawable.wave_pause else button.icon
@@ -234,39 +267,62 @@ private fun PlayerButton(button: TransportButton, focus: TransportButton, paused
 		button == TransportButton.BACK -> 30.dp
 		else -> 35.dp
 	}
-	val fill = when {
-		active -> CinemaIvory
-		play -> Color(0x1cffffff)
-		button == TransportButton.REWIND || button == TransportButton.FORWARD -> Color.Transparent
-		button == TransportButton.BACK -> Color(0x1affffff)
-		else -> Color(0x12ffffff)
+	val surface = when {
+		active -> Modifier.background(CinemaIvory)
+		play -> Modifier.background(CinemaIvory.copy(alpha = .13f))
+		button == TransportButton.BACK || button == TransportButton.CHAPTERS -> Modifier.floatingControls()
+		else -> Modifier
 	}
-	val scale by animateFloatAsState(if (active) 1.08f else 1f, tween(145), label = "Control focus")
-	Box(Modifier.size(size).graphicsLayer { scaleX = scale; scaleY = scale }.clip(CircleShape).background(fill)
+	val scale by animateFloatAsState(if (active && !reduced) 1.06f else 1f, tween(145), label = "Control focus")
+	Box(Modifier.size(size).graphicsLayer { scaleX = scale; scaleY = scale }.clip(CircleShape).then(surface)
 		.semantics { selected = active }.clickable(role = Role.Button) { choose(button) }, contentAlignment = Alignment.Center) {
 		Icon(painterResource(glyph), title, Modifier.size(button.glyph.dp), tint = if (active) Color(0xff111215) else CinemaIvory)
 	}
 }
 
+// Dense chapter lists still navigate at full precision. Only omit ticks too close to distinguish.
+internal inline fun forEachChapterMarker(
+	starts: List<Long>, duration: Long, width: Float, spacing: Float, draw: (Float) -> Unit,
+) {
+	if (duration <= 0) return
+	val ratio = width / duration
+	var last = 0f
+	for (start in starts) {
+		val x = start * ratio
+		if (x - last < spacing || width - x < spacing) continue
+		draw(x)
+		last = x
+	}
+}
+
 @Composable
-private fun Timeline(position: TransportPosition, starts: List<Long>, focused: Boolean, modifier: Modifier) {
-	Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+private fun Timeline(
+	position: TransportPosition, starts: List<Long>, focused: Boolean, seeking: Boolean, reduced: Boolean, modifier: Modifier,
+) {
+	val focus by animateFloatAsState(if (focused) 1f else 0f, tween(if (reduced) 0 else 140), label = "Timeline focus")
+	val progress by animateFloatAsState(
+		(position.time / position.duration.toFloat()).coerceIn(0f, 1f),
+		tween(if (seeking && !reduced) 115 else 0), label = "Seek position",
+	)
+	Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
 		Text(playerTime(position.time), fontWeight = FontWeight.SemiBold, color = CinemaIvory, fontSize = 13.sp)
 		Canvas(Modifier.weight(1f).fillMaxHeight()) {
 			val y = size.height / 2
-			val radius = if (focused) 6.dp.toPx() else 3.5.dp.toPx()
-			val height = if (focused) 4.5.dp.toPx() else 3.dp.toPx()
-			val end = size.width
-			val ratio = end / position.duration.toFloat()
-			val pointer = (position.time * ratio).coerceIn(0f, end)
-			drawLine(Color(0x43ffffff), Offset(0f, y), Offset(end, y), height, StrokeCap.Round)
-			drawLine(CinemaIvory, Offset(0f, y), Offset(pointer, y), height, StrokeCap.Round)
-			for (start in starts) {
-				val x = start * ratio
-				if (x in height..(end - height)) drawLine(Color(0xc4040508),
-					Offset(x, y - height / 2), Offset(x, y + height / 2), 1.5.dp.toPx())
+			val radius = (3.25f + 1.75f * focus).dp.toPx()
+			val height = (1.75f + focus).dp.toPx()
+			val thumb = Offset(progress * size.width, y)
+			drawLine(CinemaIvory.copy(alpha = .33f), Offset(0f, y), Offset(size.width, y), height, StrokeCap.Round)
+			drawLine(CinemaIvory, Offset(0f, y), thumb, height, StrokeCap.Round)
+			val tick = (2.5f + focus).dp.toPx()
+			forEachChapterMarker(starts, position.duration, size.width, 7.dp.toPx()) { x ->
+				val top = Offset(x, y - tick)
+				val bottom = Offset(x, y + tick)
+				drawLine(Color(0xc9080909), top, bottom, 3.5.dp.toPx(), StrokeCap.Round)
+				drawLine(CinemaIvory.copy(alpha = if (x < thumb.x) 1f else .72f), top, bottom, 1.4.dp.toPx(), StrokeCap.Round)
 			}
-			drawCircle(CinemaIvory, radius, Offset(pointer, y))
+			drawCircle(CinemaIvory.copy(alpha = .21f * focus), radius + 4.dp.toPx(), thumb)
+			drawCircle(Color(0xb5080909), radius + 1.dp.toPx(), thumb)
+			drawCircle(CinemaIvory, radius, thumb)
 		}
 		Text("−" + playerTime(position.remaining), fontWeight = FontWeight.SemiBold,
 			color = Color(0xffd1d1d6), fontSize = 13.sp)

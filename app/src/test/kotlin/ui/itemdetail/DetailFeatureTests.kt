@@ -5,6 +5,8 @@ import io.kotest.matchers.shouldBe
 import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.ItemFields
+import org.jellyfin.sdk.model.api.LocationType
+import org.jellyfin.sdk.model.api.PlayAccess
 import org.jellyfin.androidtv.ui.requests.SeasonEpisode
 import java.time.LocalDateTime
 import java.util.UUID
@@ -93,6 +95,18 @@ class DetailFeatureTests : FunSpec({
 		val film = movie.copy(name = "The Lord of the Rings: The Two Towers")
 		val series = film.copy(type = BaseItemKind.SERIES)
 		middleEarthTitles(listOf(series, hobbit, movie, film)) shouldBe listOf(hobbit, film)
+	}
+
+	test("A preview selects one playable local clip and respects the title's access") {
+		val first = movie.copy(type = BaseItemKind.TRAILER, id = UUID.randomUUID())
+		val second = first.copy(id = UUID.randomUUID())
+		val rejected = listOf(movie, first.copy(id = movie.id), first.copy(locationType = LocationType.REMOTE),
+			first.copy(playAccess = PlayAccess.NONE))
+		val trailers = rejected + listOf(first, second, first)
+		movie.trailerQueue(rejected, preview = true) shouldBe emptyList()
+		movie.trailerQueue(trailers, preview = true) shouldBe listOf(first)
+		movie.trailerQueue(trailers, preview = false) shouldBe listOf(first, second)
+		movie.copy(playAccess = PlayAccess.NONE).trailerQueue(trailers, preview = true) shouldBe emptyList()
 	}
 
 	test("External trailer links reject app commands, malformed addresses and credentials") {

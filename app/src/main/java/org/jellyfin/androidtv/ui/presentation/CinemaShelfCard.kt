@@ -39,6 +39,7 @@ import org.jellyfin.androidtv.ui.base.CinemaIvory
 import org.jellyfin.androidtv.ui.base.CinemaText
 import org.jellyfin.androidtv.ui.base.Text
 import org.jellyfin.androidtv.ui.composable.item.ItemCard
+import org.jellyfin.androidtv.ui.home.LocalHomeTint
 import org.jellyfin.androidtv.ui.home.cinemaLogo
 import org.jellyfin.androidtv.ui.home.TitleWordmark
 import org.jellyfin.androidtv.util.apiclient.*
@@ -127,8 +128,9 @@ internal fun CinemaShelfCard(item: BaseItemDto, focused: Boolean, landscape: Boo
 	val image = rememberAsyncImagePainter(still?.getUrl(api, maxWidth = if (landscape) 780 else 510), loader)
 	val imageState by image.state.collectAsState()
 
-	val lift = animateFloatAsState(if (focused) 1f else 0f, tween(if (reduced) 0 else 210), label = "Card lift")
-	Column(Modifier.width(width).graphicsLayer { translationY = if (reduced) 0f else -2.dp.toPx() * lift.value }.semantics(mergeDescendants = true) { contentDescription = title.orEmpty() }) {
+	val ambient = LocalHomeTint.current
+	val lift = animateFloatAsState(if (focused) 1f else 0f, tween(if (reduced) 0 else if (focused) 230 else 170, easing = FastOutSlowInEasing), label = "Card lift")
+	Column(Modifier.width(width).graphicsLayer { translationY = if (reduced) 0f else -2.dp.toPx() * lift.value }.semantics(mergeDescendants = true) { contentDescription = if (hasOptions) "${title.orEmpty()}. Hold OK for options" else title.orEmpty() }) {
 		ItemCard(
 			image = {
 				if (still == null || imageState is AsyncImagePainter.State.Error) {
@@ -138,7 +140,11 @@ internal fun CinemaShelfCard(item: BaseItemDto, focused: Boolean, landscape: Boo
 					val light by pulse.animateFloat(.05f, .14f, infiniteRepeatable(tween(740), RepeatMode.Reverse), label = "Pulse")
 					Box(Modifier.fillMaxSize().drawBehind { drawRect(Color.White.copy(alpha = light)) })
 				}
-				Image(image, null, Modifier.fillMaxSize(), contentScale = if (posterFallback) ContentScale.Fit else ContentScale.Crop)
+				Image(image, null, Modifier.fillMaxSize().graphicsLayer {
+					// Leanback scales the entire tile. Keep this push-in inside the crop.
+					scaleX = if (reduced || posterFallback) 1f else 1f + .026f * lift.value
+					scaleY = scaleX
+				}, contentScale = if (posterFallback) ContentScale.Fit else ContentScale.Crop)
 			},
 			shape = shape,
 			modifier = Modifier
@@ -146,15 +152,17 @@ internal fun CinemaShelfCard(item: BaseItemDto, focused: Boolean, landscape: Boo
 				.height((if (landscape) 112.5.dp else 189.dp) * factor)
 				.drawBehind {
 					if (lift.value > 0f) {
-						for (i in 1..5) {
+						val tint = ambient.value
+						val light = Color(.22f + tint.red * 3f, .22f + tint.green * 3f, .22f + tint.blue * 3f)
+						for (i in 1..7) {
 							val radius = i.dp.toPx()
-							drawRoundRect(CinemaIvory.copy(alpha = .14f * lift.value / i),
+							drawRoundRect(light.copy(alpha = .26f * lift.value / i),
 								Offset(-radius, -radius), Size(size.width + 2 * radius, size.height + 2 * radius),
 								CornerRadius(8.dp.toPx() + radius), style = Stroke(1.3.dp.toPx()))
 						}
 					}
 				}
-				.border(if (focused) 2.dp else 0.6.dp, if (focused) CinemaIvory else Color(0x17FFFFFF), shape),
+				.border(if (focused) 1.4.dp else 0.6.dp, if (focused) CinemaIvory else Color(0x17FFFFFF), shape),
 			overlay = {
 				if (landscape) Box(Modifier.fillMaxSize().background(shade))
 				if (showLogo || still == null || imageState is AsyncImagePainter.State.Error) {
@@ -181,7 +189,7 @@ internal fun CinemaShelfCard(item: BaseItemDto, focused: Boolean, landscape: Boo
 				}
 				if (landscape && progress > 0f) {
 					Box(Modifier.align(Alignment.BottomCenter).padding(horizontal = 10.dp, vertical = 8.5.dp)
-						.fillMaxWidth().height(3.dp).progressSemantics(progress).background(Color(0x49FFFFFF), CircleShape)) {
+						.fillMaxWidth().height(2.dp).progressSemantics(progress).background(Color(0x49FFFFFF), CircleShape)) {
 						Box(Modifier.fillMaxWidth(progress).fillMaxHeight().background(CinemaText, CircleShape))
 					}
 				}
@@ -193,7 +201,7 @@ internal fun CinemaShelfCard(item: BaseItemDto, focused: Boolean, landscape: Boo
 				BaseItemKind.SERIES -> "TV show"
 				else -> if (episode) "Episode" else "Video"
 			}
-			Row(Modifier.padding(start = 1.5.dp, top = 8.dp).height(16.dp),
+			Row(Modifier.padding(start = 1.5.dp, top = 10.dp).height(16.dp),
 				verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
 				Text(label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFE9E9EB),
 					letterSpacing = (-0.2).sp, maxLines = 1)
@@ -204,12 +212,11 @@ internal fun CinemaShelfCard(item: BaseItemDto, focused: Boolean, landscape: Boo
 				}
 			}
 			val subtitle = when {
-				focused && hasOptions -> "Hold OK for options"
 				hide -> "Unwatched episode"
 				item.type == BaseItemKind.MOVIE -> movieCaption(title.orEmpty())
 				else -> item.name?.takeIf { it.isNotBlank() } ?: title.orEmpty()
 			}
-			Text(subtitle, Modifier.width(width).padding(start = 1.5.dp, top = 2.5.dp).height(16.dp),
+			Text(subtitle, Modifier.width(width).padding(start = 1.5.dp, top = 6.dp).height(16.dp),
 				fontSize = 12.sp, letterSpacing = (-0.22).sp, color = if (focused) CinemaText else Color(0xFFA6A8B1),
 				maxLines = 1, overflow = TextOverflow.Ellipsis)
 		}

@@ -11,6 +11,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.res.ResourcesCompat
@@ -68,6 +69,7 @@ import org.koin.android.ext.android.inject
 import timber.log.Timber
 import java.time.LocalDate
 import java.util.Locale
+import java.util.UUID
 
 // FullDetailsFragment keeps this small value across detaching and reattaching its view.
 // Never retain a grid or a view holder after opening a person, another film or a chapter.
@@ -132,7 +134,9 @@ class MovieTabs @JvmOverloads constructor(
 	private val refresh by host.inject<DataRefreshService>()
 	private val episodePresenter by lazy { EpisodePresenter() }
 	private var focusedEpisode by mutableStateOf<BaseItemDto?>(null)
-	internal val episodeHeader get() = focusedEpisode?.let { it to episodePresenter.scores(it) }
+	// Only the header observes scores. Loading them must not rebind the episode strip.
+	private val episodeRatings = mutableStateMapOf<UUID, DetailScores>()
+	internal val episodeHeader get() = focusedEpisode?.let { it to (episodeRatings[it.id] ?: it.episodeScores(emptyList(), emptyMap())) }
 	private var reloadSeason: (() -> Unit)? = null
 	private val companionClient by lazy {
 		host.viewLifecycleOwner.lifecycleScope.async(start = CoroutineStart.LAZY) {
@@ -288,7 +292,7 @@ class MovieTabs @JvmOverloads constructor(
 					var imdb = emptyMap<String, Double>()
 					fun updateRatings() {
 						if (current !== tab || tab.items !== display || host.mBaseItem.id != row.item.id || matches.isEmpty()) return
-						episodePresenter.ratings.putAll(client.rememberEpisodes(matches, guide, imdb))
+						episodeRatings.putAll(client.rememberEpisodes(matches, guide, imdb))
 					}
 					// IMDb uses episode IDs and works even when the show has no TMDB guide.
 					val ratings = launch {

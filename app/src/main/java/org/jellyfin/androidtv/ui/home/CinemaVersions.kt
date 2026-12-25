@@ -86,7 +86,7 @@ internal fun CinemaVersionPicker(items: List<BaseItemDto>, dismiss: () -> Unit, 
 		Column(Modifier.width(398.dp).silkPanel()
 			.verticalScroll(rememberScrollState()).padding(22.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
 			Text(items.first().name.orEmpty(), color = CinemaIvory, fontWeight = FontWeight.SemiBold, fontSize = 21.sp)
-			Text("Choose a version to view details", color = Color(0xFFBCBCC3))
+			Text("Choose a version to view details", Modifier.padding(bottom = 7.dp), color = Color(0xFFBCBCC3))
 			items.forEachIndexed { index, item ->
 				val source = details[item.id]?.mediaSources?.firstOrNull()
 				val streams = source?.mediaStreams.orEmpty()

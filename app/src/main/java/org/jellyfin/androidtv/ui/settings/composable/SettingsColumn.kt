@@ -25,13 +25,13 @@ fun SettingsColumn(content: LazyListScope.() -> Unit) {
 		typography = type.copy(
 			listHeader = type.listHeader.copy(fontSize = 17.sp, lineHeight = 22.sp, letterSpacing = (-.25).sp),
 			listHeadline = type.listHeadline.copy(lineHeight = 20.sp, letterSpacing = (-.15).sp),
-			listCaption = type.listCaption.copy(fontSize = 11.5.sp, lineHeight = 15.sp),
+			listCaption = type.listCaption.copy(fontSize = 11.5.sp, lineHeight = 17.sp),
 		),
 	) {
 		LazyColumn(
-			modifier = Modifier.padding(horizontal = 11.dp),
-			contentPadding = PaddingValues(vertical = 12.dp),
-			verticalArrangement = Arrangement.spacedBy(4.dp),
+			modifier = Modifier.padding(horizontal = 14.dp),
+			contentPadding = PaddingValues(vertical = 16.dp),
+			verticalArrangement = Arrangement.spacedBy(7.dp),
 			content = content,
 		)
 	}

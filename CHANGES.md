@@ -1,3 +1,16 @@
+# Silkfin 2.4.0
+
+25 December 2026
+
+Silkfin 2.4 gives film artwork more room, simplifies browsing and adds Spotlight Mode.
+
+- **Spotlight Mode** fades Home to the selected title, its ratings and one action after 20 seconds of inactivity. Press an arrow or Back to return to the same selection, or OK to use the action shown. Turn it off under **Settings → Silkfin → Spotlight Mode**. Ambient mode can still switch to artwork alone after a minute.
+- **Home** uses smoother artwork transitions, larger title art, a thinner progress line and subtle focus lighting. Hidden Gems and Because You Watched take your genre preferences into account. Hold OK on Continue Watching for options.
+- **Details** uses an edge-to-edge backdrop with a softer left gradient. Play or Resume takes priority. Open More for favorites, trailer previews when available and other actions.
+- **Discover** separates For You from the Movies and TV Shows shelves. Browse collections, see streaming provider logos and use More for additional tools such as filters and the calendar.
+- **Playback** has floating controls, a slimmer timeline, chapter markers, a refined pause screen and smoother audio and subtitle menus. Reduce motion is respected.
+- **Play next** fills once during marked final credits for consecutive episodes. Press OK to advance or Back to cancel autoplay for this episode. The default is seven seconds. When the marker ends before a later scene, the player waits until the end.
+
 # Silkfin 2.3.2
 
 25 December 2026

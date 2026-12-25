@@ -17,5 +17,6 @@
     <string name="detail_playback">Playback</string>
     <string name="detail_play_next">Play %1$s</string>
     <string name="detail_unwatched">%1$d unwatched</string>
-    <string name="detail_trailer">Trailer</string>
+    <string name="detail_trailer">Preview local trailer</string>
+    <string name="detail_play_trailers">Play all trailers</string>
 </resources>

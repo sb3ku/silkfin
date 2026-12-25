@@ -1,7 +1,6 @@
 // Modified for Reelshade on 2026-12-24. See CHANGES.md.
 package org.jellyfin.androidtv.ui.itemdetail
 
-import android.content.ActivityNotFoundException
 import android.view.View
 import android.widget.Toast
 import androidx.core.view.isVisible
@@ -15,9 +14,9 @@ import org.jellyfin.androidtv.data.repository.ItemMutationRepository
 import org.jellyfin.androidtv.data.repository.ItemRepository
 import org.jellyfin.androidtv.ui.navigation.Destinations
 import org.jellyfin.androidtv.ui.navigation.NavigationRepository
+import org.jellyfin.androidtv.ui.settings.SilkfinPrefs
 import org.jellyfin.androidtv.util.apiclient.getSeriesOverview
 import org.jellyfin.androidtv.util.popupMenu
-import org.jellyfin.androidtv.util.sdk.TrailerUtils.getExternalTrailerIntent
 import org.jellyfin.androidtv.util.sdk.canPlay
 import org.jellyfin.androidtv.util.sdk.compat.canResume
 import org.jellyfin.androidtv.util.sdk.compat.copyWithUserData
@@ -132,7 +131,6 @@ fun FullDetailsFragment.toggleFavorite() {
 		)
 		mBaseItem = mBaseItem.copyWithUserData(userData)
 		favButton.isActivated = userData.isFavorite
-		if (mBaseItem.usesCinemaDetails()) updateFavoriteLabel()
 		dataRefreshService.lastFavoriteUpdate = Instant.now()
 	}
 }
@@ -166,36 +164,31 @@ fun FullDetailsFragment.togglePlayed() {
 	}
 }
 
-fun FullDetailsFragment.playTrailers() {
-	val localTrailerCount = mBaseItem.localTrailerCount ?: 0
+@JvmOverloads
+fun FullDetailsFragment.playTrailers(preview: Boolean = false) {
+	val item = mBaseItem
+	val context = requireContext()
+	if (!isResumed || !hasDetailTrailer(context, item)) return
+	if ((item.localTrailerCount ?: 0) < 1) {
+		if (preview) return
+		val intent = item.externalTrailer(context) ?: return
+		openFeature(DetailFeature(item, item.name.orEmpty(), getString(R.string.cinema_remote_trailer), external = intent))
+		return
+	}
 
-	// External trailer
-	if (localTrailerCount < 1) try {
-		val intent = getExternalTrailerIntent(requireContext(), mBaseItem)
-		if (intent != null) startActivity(intent)
-	} catch (exception: ActivityNotFoundException) {
-		Timber.w(exception, "Unable to open external trailer")
-		Toast.makeText(
-			requireContext(),
-			getString(R.string.no_player_message),
-			Toast.LENGTH_LONG
-		).show()
-	} else lifecycleScope.launch {
+	// A delayed preview should never start after Back, a profile switch or a change of title.
+	val profile = SilkfinPrefs.current() ?: return
+	viewLifecycleOwner.lifecycleScope.launch {
 		val api by inject<ApiClient>()
-
-		try {
-			val trailers = withContext(Dispatchers.IO) {
-				api.userLibraryApi.getLocalTrailers(mBaseItem.id).content
-			}
-			play(trailers, 0, false)
-		} catch (exception: ApiClientException) {
-			Timber.e(exception, "Error retrieving trailers for playback")
-			Toast.makeText(
-				requireContext(),
-				getString(R.string.msg_video_playback_error),
-				Toast.LENGTH_LONG
-			).show()
+		val trailers = try {
+			withContext(Dispatchers.IO) { api.userLibraryApi.getLocalTrailers(item.id).content }
+		} catch (_: ApiClientException) {
+			emptyList()
 		}
+		if (!isResumed || mBaseItem.id != item.id || profile != SilkfinPrefs.current()) return@launch
+		val clips = mBaseItem.trailerQueue(trailers, preview)
+		if (clips.isNotEmpty()) play(clips, 0, false)
+		else Toast.makeText(context, R.string.msg_video_playback_error, Toast.LENGTH_LONG).show()
 	}
 }
 

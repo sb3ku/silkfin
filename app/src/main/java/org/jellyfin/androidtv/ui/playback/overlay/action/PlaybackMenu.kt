@@ -13,6 +13,7 @@ import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.Window
+import android.view.animation.DecelerateInterpolator
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -114,6 +115,7 @@ private class PlaybackPicker(context: Context, private val root: PlaybackMenu, v
 		window?.apply {
 			setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
 			setDimAmount(0.22f)
+			if (reduceMotion) setWindowAnimations(0)
 			setGravity(Gravity.END or Gravity.CENTER_VERTICAL)
 			attributes = attributes.apply { x = 36.dp(context) }
 			setLayout(342.dp(context), WRAP_CONTENT)
@@ -152,6 +154,8 @@ private class PlaybackPicker(context: Context, private val root: PlaybackMenu, v
 	}
 
 	private fun render(menu: PlaybackMenu, focused: Int = menu.initialFocus, animate: Boolean = true) {
+		val showingTabs = tabs.isNotEmpty() && history.isEmpty()
+		val fromLeft = showingTabs && menu === tabs.first() && page === tabs.last()
 		page = menu
 		panel.removeAllViews()
 		setTitle(menu.title)
@@ -165,7 +169,7 @@ private class PlaybackPicker(context: Context, private val root: PlaybackMenu, v
 		panel.addView(LinearLayout(context).apply {
 			gravity = Gravity.CENTER_VERTICAL
 			setPadding(padding, padding, padding, padding)
-			if (tabs.isNotEmpty() && history.isEmpty()) {
+			if (showingTabs) {
 				for (tab in tabs) {
 					val active = tab === menu
 					addView(label(tab.title, 16f, if (active) ivory else muted).apply {
@@ -177,7 +181,7 @@ private class PlaybackPicker(context: Context, private val root: PlaybackMenu, v
 						compoundDrawablePadding = 7.dp(context)
 						gravity = Gravity.CENTER
 						setPadding(padding, 8.dp(context), padding, 8.dp(context))
-						if (active) background = surface(0x24ffffff, 12)
+						if (active) background = surface(0x29f9f8f3, 18)
 						isSelected = active
 						setOnClickListener { if (!active) render(tab) }
 						isFocusable = false
@@ -223,11 +227,15 @@ private class PlaybackPicker(context: Context, private val root: PlaybackMenu, v
 		}
 		val width = View.MeasureSpec.makeMeasureSpec(342.dp(context) - 2 * padding, View.MeasureSpec.EXACTLY)
 		rows.measure(width, View.MeasureSpec.UNSPECIFIED)
-		panel.addView(list, MATCH_PARENT, minOf(maxHeight, rows.measuredHeight))
+		// Keep the tabs stationary when one track list is much shorter than the other.
+		val listHeight = if (showingTabs) tabs.maxOf { it.choices.size } * 61.dp(context) else rows.measuredHeight
+		panel.addView(list, MATCH_PARENT, minOf(maxHeight, listHeight))
 		if (animate && !reduceMotion) {
-			list.alpha = 0f
-			list.translationX = 9.dp(context).toFloat()
-			list.animate().alpha(1f).translationX(0f).setDuration(210L).start()
+			list.alpha = .18f
+			val distance = 12.dp(context).toFloat()
+			list.translationX = if (fromLeft) -distance else distance
+			list.animate().alpha(1f).translationX(0f).setDuration(180L)
+				.setInterpolator(DecelerateInterpolator()).start()
 		}
 		// Update only text in-place, preserving D-pad focus and scroll position.
 		menu.refresh?.let { sample ->
@@ -249,6 +257,7 @@ private class PlaybackPicker(context: Context, private val root: PlaybackMenu, v
 		val target = rows.getChildAt(focused)
 		target.requestFocus()
 		list.post {
+			if (!list.isAttachedToWindow || page !== menu) return@post
 			target.requestFocus()
 			list.scrollTo(0, target.top - (list.height - target.height) / 2)
 		}
@@ -258,11 +267,13 @@ private class PlaybackPicker(context: Context, private val root: PlaybackMenu, v
 		gravity = Gravity.CENTER_VERTICAL
 		isFocusable = true
 		isClickable = true
-		minimumHeight = 46.dp(context)
-		val vertical = 8.dp(context)
+		minimumHeight = 50.dp(context)
+		val vertical = 10.dp(context)
 		setPadding(padding, vertical, padding, vertical)
 		val name = label(choice.title, 15f)
-		val info = choice.detail?.let { label(it, 12f, muted, false) }
+		val info = choice.detail?.let {
+			label(it, 12f, muted, false).apply { setPadding(0, 3.dp(context), 0, 0) }
+		}
 		addView(LinearLayout(context).apply {
 			orientation = LinearLayout.VERTICAL
 			addView(name)
@@ -275,7 +286,9 @@ private class PlaybackPicker(context: Context, private val root: PlaybackMenu, v
 		}
 		if (icon != null) {
 			icon.setColorFilter(ivory)
-			addView(icon, 17.dp(context), 17.dp(context))
+			addView(icon, LinearLayout.LayoutParams(17.dp(context), 17.dp(context)).apply {
+				marginStart = 12.dp(context)
+			})
 		}
 		contentDescription = listOfNotNull(choice.title, choice.detail, "Selected".takeIf { choice.selected }).joinToString(", ")
 		background = surface(if (choice.selected) charcoal else Color.TRANSPARENT, 10)

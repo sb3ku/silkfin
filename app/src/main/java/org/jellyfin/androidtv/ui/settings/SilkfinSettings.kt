@@ -71,6 +71,7 @@ internal fun SilkfinSettings() {
 		item { ProfileChoice(CAROUSEL, "Featured films", listOf("Curated", "Recent", "Unwatched", "Favorites", "Pinned"),
 			"Pinned films come first. Add one from Lists & rating. Empty groups fall back to curated films.") }
 		item { ViewingSwitch("Rotate features", "Change films after 18 seconds on the featured banner", ROTATE, false) }
+		item { ViewingSwitch("Spotlight Mode", "After 20 seconds on Home, show the selected title over its artwork. OK plays a film or episode. Use an arrow to return.", SPOTLIGHT_MODE, true) }
 		item { ViewingSwitch("Ambient mode", "Fade to artwork after a minute on Home. Press a button to return.", AMBIENT, false) }
 		item { ProfileChoice(ACCENT, "Accent", accents, "Highlight focused controls and navigation") }
 		item { ProfileChoice(DENSITY, "Spacing", listOf("Standard", "Compact", "Spacious"), "Card size and sidebar spacing") }

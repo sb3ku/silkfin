@@ -1,6 +1,7 @@
 package org.jellyfin.androidtv.ui.requests
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -8,17 +9,32 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil3.ImageLoader
+import coil3.compose.AsyncImagePainter
+import coil3.compose.rememberAsyncImagePainter
+import androidx.compose.foundation.Image
+import androidx.compose.ui.draw.clip
+import org.koin.compose.koinInject
 import kotlinx.coroutines.CancellationException
+import org.jellyfin.androidtv.ui.base.CinemaIvory
 import org.jellyfin.androidtv.ui.base.CinemaMuted
 import org.jellyfin.androidtv.ui.base.CinemaNight
 import org.jellyfin.androidtv.ui.base.CinemaText
 import org.jellyfin.androidtv.ui.base.Text
+import org.jellyfin.androidtv.ui.base.button.ButtonBase
+import org.jellyfin.androidtv.ui.base.button.ButtonDefaults
 import org.jellyfin.androidtv.ui.base.dialog.DialogBase
 import java.time.LocalDate
 import java.time.YearMonth
@@ -27,7 +43,23 @@ import java.util.Locale
 
 internal val calendarDate: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE, MMM d  ·  yyyy", Locale.ENGLISH)
 private val monthLabel = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.ENGLISH)
-private val providers = mapOf(8 to "Netflix", 337 to "Disney+", 9 to "Prime Video", 350 to "Apple TV+", 1899 to "Max", 384 to "HBO Max")
+// Use the same TMDB artwork origin as Discover posters. The name remains visible offline.
+private data class StreamingProvider(val id: Int, val name: String, val accent: Color, val logo: String)
+private val streamingProviders = listOf(
+	StreamingProvider(8, "Netflix", Color(0xFFFF999B), "rK1KljqmbvO9HQa1PBFLILWah72"),
+	StreamingProvider(337, "Disney+", Color(0xFFA3E3E4), "5eZ872CghnHFLB1j8grszbrx0dx"),
+	StreamingProvider(9, "Prime Video", Color(0xFFA3D8FF), "gMZdpavHmxFNnLpMHwVxfqeux2g"),
+	StreamingProvider(350, "Apple TV", CinemaIvory, "v9SnyvYt0U3KGgBH3Sbh3z4yODe"),
+	StreamingProvider(1899, "HBO Max", Color(0xFFD5C6FF), "skypuy7SXuugIQeYg0IglmzoKaS"),
+)
+
+internal fun providerForRegion(id: Int, region: String): Int = when (id) {
+	9 -> if (region in setOf("US", "GB", "DE", "JP")) 9 else 119
+	384 -> 1899
+	else -> id
+}
+
+private val providers = streamingProviders.associate { it.id to it.name }
 private val runtimes = mapOf(
 	"Any" to (0..0), "Under 30 min" to (1..29), "30–59 min" to (30..59), "60–89 min" to (60..89),
 	"90–119 min" to (90..119), "120–149 min" to (120..149), "150+ min" to (150..0),
@@ -44,7 +76,7 @@ internal data class CatalogFilter(
 			put("month", month.toString())
 		} else {
 			if (provider > 0) {
-				put("provider", provider.toString())
+				put("provider", providerForRegion(provider, region).toString())
 				put("region", region)
 			}
 			if (genre > 0) put("genre", genre.toString())
@@ -63,6 +95,39 @@ internal fun upcomingReleases(choices: List<RequestTitle>, today: LocalDate): Li
 		.distinctBy { it.key }.sortedBy { it.releaseDate }
 
 private data class Choice(val title: String, val options: Map<String, String>, val current: String, val choose: (String) -> Unit)
+
+@Composable
+private fun ProviderButton(provider: StreamingProvider, active: Boolean, modifier: Modifier, onClick: () -> Unit) {
+	val logo = rememberAsyncImagePainter("https://image.tmdb.org/t/p/w92/${provider.logo}.png", koinInject<ImageLoader>())
+	val status by logo.state.collectAsState()
+	var focused by remember { mutableStateOf(false) }
+	val shape = RoundedCornerShape(9.dp)
+	val outline = when {
+		focused -> CinemaIvory
+		active -> provider.accent
+		else -> Color(0x25FFFFFF)
+	}
+	ButtonBase(
+		onClick, modifier.height(43.dp).semantics { selected = active }.onFocusChanged { focused = it.isFocused }
+			.border(if (active || focused) 1.5.dp else .7.dp, outline, shape),
+		shape = shape, colors = ButtonDefaults.colors(
+			containerColor = if (active) provider.accent.copy(alpha = .14f) else Color(0xFF202124),
+			focusedContainerColor = CinemaIvory,
+		),
+	) {
+		Row(Modifier.align(Alignment.Center), verticalAlignment = Alignment.CenterVertically,
+			horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+			if (status is AsyncImagePainter.State.Success)
+				Image(logo, null, Modifier.size(24.dp).clip(RoundedCornerShape(5.dp)))
+			Text(
+				provider.name, color = if (focused) CinemaNight else provider.accent,
+				fontWeight = if (provider.id == 350) FontWeight.SemiBold else FontWeight.ExtraBold,
+				letterSpacing = (-.3).sp,
+				fontSize = 13.5.sp, maxLines = 1,
+			)
+		}
+	}
+}
 
 @Composable
 internal fun BrowseCatalog(client: RequestsClient, calendar: Boolean, upcoming: DiscoveryShelf?, tab: FocusRequester, menu: FocusRequester, select: (RequestTitle) -> Unit, streaming: Boolean = false) {
@@ -92,16 +157,17 @@ internal fun BrowseCatalog(client: RequestsClient, calendar: Boolean, upcoming: 
 	val selectedProvider = remember { FocusRequester() }
 	val extra = remember { FocusRequester() }
 	if (streaming) {
-		Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-			providers.forEach { (id, name) ->
-				val anchor = if (provider == id) Modifier.focusRequester(selectedProvider) else Modifier
-				DiscoverAction(name, anchor.focusProperties {
+		Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+			streamingProviders.forEach { service ->
+				val active = provider == service.id
+				val anchor = if (active) Modifier.focusRequester(selectedProvider) else Modifier
+				ProviderButton(service, active, anchor.weight(1f).focusProperties {
 					up = tab
-					if (id == providers.keys.first()) left = menu
-				}, active = provider == id) { provider = id }
+					if (service == streamingProviders.first()) left = menu
+				}) { provider = service.id }
 			}
 		}
-		Spacer(Modifier.height(6.dp))
+		Spacer(Modifier.height(8.dp))
 	}
 	val first = remember { FocusRequester() }
 	Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -144,7 +210,7 @@ internal fun BrowseCatalog(client: RequestsClient, calendar: Boolean, upcoming: 
 		}
 	}
 	if (advanced) {
-		Row(Modifier.fillMaxWidth().padding(top = 5.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+		Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
 			DiscoverAction(if (decade > 0) "${decade}s" else "Decade", Modifier.focusRequester(extra).focusProperties {
 				left = menu
 			}, active = decade > 0, dropdown = true) {
@@ -220,7 +286,7 @@ internal fun BrowseCatalog(client: RequestsClient, calendar: Boolean, upcoming: 
 			calendar -> if (tv) "Series premieres by air date" else "Movies by release date"
 			else -> "By popularity" + if (rating != 0) "   ·   At least 50 ratings" else ""
 		}, color = CinemaMuted, fontSize = 13.sp)
-		Spacer(Modifier.height(9.dp))
+		Spacer(Modifier.height(12.dp))
 		val spotlight = remember(current) {
 			if (!streaming) emptyList() else current?.items.orEmpty().filter { it.backdrop != null }
 				.take(5).map { FeaturePick(it, "Spotlight on ${providers[provider]}") }

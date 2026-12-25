@@ -72,7 +72,7 @@ internal fun CinemaNavigation(
 	val reduced = org.jellyfin.androidtv.ui.settings.SilkfinPrefs.reduceMotion(androidx.compose.ui.platform.LocalContext.current)
 	val tint = org.jellyfin.androidtv.ui.home.LocalHomeTint.current.value
 	val reveal by animateFloatAsState(
-		if (open) 1f else 0f, tween(if (reduced) 0 else if (open) 200 else 145, easing = LinearOutSlowInEasing), label = "Navigation",
+		if (open) 1f else 0f, tween(if (reduced) 0 else if (open) 240 else 180, easing = LinearOutSlowInEasing), label = "Navigation",
 	)
 	Box(modifier.fillMaxHeight().width(lerp(66.5.dp, 201.dp, reveal)).background(RailBackground)) {
 		if (reveal > 0f) {
@@ -96,7 +96,7 @@ internal fun CinemaNavigation(
 			}
 			Column(
 				Modifier.weight(1f).padding(top = lerp(1.dp, 7.dp, reveal)).verticalScroll(rememberScrollState()),
-				verticalArrangement = Arrangement.spacedBy(lerp(listOf(6.dp, 2.dp, 10.dp)[density], listOf(1.5.dp, 0.dp, 4.dp)[density], reveal), Alignment.CenterVertically),
+				verticalArrangement = Arrangement.spacedBy(listOf(6.dp, 2.dp, 10.dp)[density], Alignment.CenterVertically),
 			) {
 				entries(reveal)
 			}
@@ -121,7 +121,7 @@ internal fun MenuEntry(
 	val selected = active != null
 	val filledHome = selected && icon == R.drawable.wave_home
 	val nudge = animateFloatAsState(
-		if (focused && !expanded) 1f else 0f, tween(if (org.jellyfin.androidtv.ui.settings.SilkfinPrefs.reduceMotion(androidx.compose.ui.platform.LocalContext.current)) 0 else 160, easing = LinearOutSlowInEasing), label = "Navigation label",
+		if (focused && !expanded) 1f else 0f, tween(if (org.jellyfin.androidtv.ui.settings.SilkfinPrefs.reduceMotion(androidx.compose.ui.platform.LocalContext.current)) 0 else 195, easing = LinearOutSlowInEasing), label = "Navigation label",
 	)
 	val colors = when {
 		expanded -> navigationColors(Color(0x16FFFFFF), Color.White)
@@ -153,7 +153,7 @@ internal fun MenuEntry(
 					label,
 					Modifier.weight(1f).padding(start = 14.dp, end = 12.dp).graphicsLayer {
 						alpha = reveal
-						translationX = ((reveal - 1f) * 10 + nudge.value * 4).dp.toPx()
+						translationX = ((reveal - 1f) * 10 + nudge.value * 5).dp.toPx()
 					},
 					fontSize = 14.5.sp, letterSpacing = (-0.35).sp, fontWeight = if (focused && !expanded) FontWeight.SemiBold else FontWeight.Medium,
 					maxLines = 1, overflow = TextOverflow.Ellipsis,

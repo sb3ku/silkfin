@@ -11,8 +11,8 @@
     <item>
         <shape>
             <corners android:radius="60dp" />
-            <stroke android:width="0.7dp" android:color="#22FFFFFF" />
-            <gradient android:angle="315" android:startColor="#E6363740" android:endColor="#D326272E" />
+            <stroke android:width="0.7dp" android:color="#65F9F8F3" />
+            <solid android:color="#E13B3B39" />
         </shape>
     </item>
 </selector>

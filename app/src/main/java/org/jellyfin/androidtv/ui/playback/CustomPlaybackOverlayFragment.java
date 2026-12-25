@@ -1,4 +1,4 @@
-// Modified for Reelshade on 2026-12-24. See CHANGES.md.
+// Modified for Silkfin on 2026-12-25. See CHANGES.md.
 package org.jellyfin.androidtv.ui.playback;
 
 import static org.koin.java.KoinJavaComponent.inject;
@@ -506,13 +506,11 @@ public class CustomPlaybackOverlayFragment extends Fragment implements LiveTvGui
                         return true;
                     }
 
-                    // Hide with seek
+                    // Confirm only the visible prompt.
                     if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER) {
                         PlaybackController player = playbackControllerContainer.getValue().getPlaybackController();
-                        Long target = binding.skipOverlay.getTargetPositionMs();
-                        if (player != null && player.getDuration() > 0 && target != null) player.seek(target, true);
                         leanbackOverlayFragment.setShouldShowOverlay(false);
-                        if (binding != null) clearSkipOverlay();
+                        if (player != null && event.getRepeatCount() == 0) binding.skipOverlay.confirmPrompt(player);
                         return true;
                     }
                 }
@@ -1278,7 +1276,7 @@ public class CustomPlaybackOverlayFragment extends Fragment implements LiveTvGui
     }
 
     public void setCurrentTime(long time) {
-        binding.skipOverlay.setCurrentPositionMs(time);
+        binding.skipOverlay.setCurrentPositionMs(time, playbackControllerContainer.getValue().getPlaybackController());
         if (mPopupPanelVisible) updateChapterMarker(time);
         if (usesCinemaTransport()) binding.cinemaTransport.refresh();
         else if (leanbackOverlayFragment != null)
@@ -1395,11 +1393,11 @@ public class CustomPlaybackOverlayFragment extends Fragment implements LiveTvGui
         }
     }
 
-    public void showNextUp(@NonNull UUID id) {
+    public void showNextUp(@NonNull UUID id, int remainingMs) {
         if (navigating) return;
         navigating = true;
 
-        navigationRepository.getValue().navigate(Destinations.INSTANCE.nextUp(id), true);
+        navigationRepository.getValue().navigate(Destinations.INSTANCE.nextUp(id, remainingMs), true);
     }
 
     public void showStillWatching(@NonNull UUID id) {

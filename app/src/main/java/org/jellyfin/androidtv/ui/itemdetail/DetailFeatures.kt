@@ -7,8 +7,10 @@ import android.widget.Toast
 import org.jellyfin.androidtv.R
 import org.jellyfin.androidtv.ui.browsing.BrowsingUtils
 import org.jellyfin.androidtv.ui.home.cinemaGroups
+import org.jellyfin.androidtv.ui.home.isPreviewFor
 import org.jellyfin.androidtv.ui.navigation.Destinations
 import org.jellyfin.androidtv.ui.requests.discoveryCollections
+import org.jellyfin.androidtv.ui.settings.SilkfinPrefs
 import org.jellyfin.androidtv.util.sdk.TrailerUtils
 import org.jellyfin.androidtv.util.sdk.canPlay
 import org.jellyfin.sdk.api.client.ApiClient
@@ -56,6 +58,20 @@ internal fun isWebTrailer(url: String?): Boolean {
 	val uri = url?.let { runCatching { URI(it) }.getOrNull() } ?: return false
 	return uri.scheme in setOf("https", "http") && !uri.host.isNullOrEmpty() && uri.userInfo == null
 }
+
+internal fun BaseItemDto.trailerQueue(clips: List<BaseItemDto>, preview: Boolean): List<BaseItemDto> {
+	if (playAccess == PlayAccess.NONE) return emptyList()
+	val playable = clips.filter { it.isPreviewFor(this) }.distinctBy { it.id }
+	return if (preview) playable.take(1) else playable
+}
+
+internal fun BaseItemDto.externalTrailer(context: Context) = TrailerUtils.getExternalTrailerIntent(
+	context, copy(remoteTrailers = remoteTrailers.orEmpty().filter { isWebTrailer(it.url) }),
+)
+
+fun hasDetailTrailer(context: Context, item: BaseItemDto): Boolean =
+	item.playAccess != PlayAccess.NONE && !SilkfinPrefs.hideEpisode(context, item) &&
+		((item.localTrailerCount ?: 0) > 0 || (!item.remoteTrailers.isNullOrEmpty() && item.externalTrailer(context) != null))
 
 internal suspend fun ApiClient.detailExtras(context: Context, item: BaseItemDto): List<DetailFeature> {
 	if (item.playAccess == PlayAccess.NONE) return emptyList()

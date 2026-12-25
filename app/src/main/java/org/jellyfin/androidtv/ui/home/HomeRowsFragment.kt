@@ -72,6 +72,7 @@ import org.jellyfin.androidtv.ui.presentation.SHELF_HEADER_DP
 import org.jellyfin.androidtv.ui.requests.RequestAccess
 import kotlin.math.roundToInt
 import org.jellyfin.androidtv.ui.shared.toolbar.libraryTitle
+import org.jellyfin.androidtv.util.dp
 import org.jellyfin.androidtv.util.KeyProcessor
 import org.jellyfin.androidtv.util.PlaybackHelper
 import org.jellyfin.playback.core.PlaybackManager
@@ -132,7 +133,7 @@ class HomeRowsFragment : RowsSupportFragment(), AudioEventListener, View.OnKeyLi
 	override fun onCreate(savedInstanceState: Bundle?) {
 		super.onCreate(savedInstanceState)
 
-		adapter = MutableObjectAdapter<Row>(CinemaShelfPresenter())
+		adapter = MutableObjectAdapter<Row>(CinemaShelfPresenter(bottomPadding = 0))
 		val emptyTitle = getString(org.jellyfin.androidtv.R.string.lbl_empty)
 		adapter.registerObserver(object : androidx.leanback.widget.ObjectAdapter.DataObserver() {
 			override fun onChanged() {
@@ -310,6 +311,8 @@ class HomeRowsFragment : RowsSupportFragment(), AudioEventListener, View.OnKeyLi
 			itemAlignmentOffsetPercent = 0f
 			itemAlignmentOffset = 0
 			setItemAlignmentOffsetWithPadding(false)
+			// Keep the next heading clear of captions without taking height from the cards.
+			setVerticalSpacing(50.dp(context))
 			setPadding(0, 0, 0, 0)
 		}
 		backgroundService.homeVisible.value = true

@@ -8,13 +8,22 @@
   </p>
 </div>
 
-![Drive movie page with title artwork, format badges, playback controls and the cast in focus](docs/images/film.png)
+![Spotlight Mode with Drive artwork, ratings and one Play button](docs/images/spotlight.png)
 
 Silkfin brings the film artwork forward and keeps the controls close. Pick a genre in My Library, browse the cast, check the audio mix or jump to a chapter with the same remote you use for playback.
 
 Built on [Jellyfin for Android TV 0.20.2](https://github.com/jellyfin/jellyfin-androidtv/tree/v0.20.2). Silkfin is an independent fork. You bring your own Jellyfin server and media.
 
 [Explore the gallery and installation guide](https://sb3ku.github.io/silkfin/) · [Release history](CHANGES.md)
+
+## New in 2.4 · Spotlight Mode
+
+Leave Home idle for 20 seconds to see the selected title fill the screen. **OK** uses the action shown. Press **Back** or an arrow to return to the same selection. You can turn Spotlight Mode off in **Settings → Silkfin**.
+
+- Larger title artwork and a soft glow follow the selected film. Your ratings help sort Hidden Gems and similar picks.
+- Movie pages use the full screen. Choose **Play** or **Resume** immediately, or open **More** for trailers, favorites and other actions.
+- In Discover, open **Movies** or **TV Shows** to jump straight to posters. **For You** keeps recommendations and collections together.
+- A compact **Play next** button fills during marked final credits. Press **OK** to advance or **Back** to cancel for that episode.
 
 ## New in 2.3.2 · TV and episode ratings
 
@@ -108,7 +117,7 @@ You’ll need **Android TV or Google TV running Android 6.0 or later**, a remote
 On an authorized device, run the following from the directory containing the APK and checksum.
 
 ```sh
-shasum -a 256 -c SHA256SUMS
+grep '  silkfin.apk$' SHA256SUMS | shasum -a 256 -c -
 adb install -r silkfin.apk
 ```
 

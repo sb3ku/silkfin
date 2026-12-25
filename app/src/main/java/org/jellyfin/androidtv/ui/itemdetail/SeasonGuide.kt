@@ -125,6 +125,6 @@ internal fun EpisodeNoticeCard(notice: EpisodeNotice, focused: Boolean) {
 			}
 			Text(notice.episodes, Modifier.padding(top = 9.dp), color = CinemaIvory, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
 		}
-		Text(notice.caption, Modifier.padding(top = 5.dp), color = if (focused) CinemaIvory else CinemaMuted, fontSize = 12.sp)
+		Text(notice.caption, Modifier.padding(top = 7.dp), color = if (focused) CinemaIvory else CinemaMuted, fontSize = 12.sp)
 	}
 }

@@ -25,6 +25,9 @@ import org.jellyfin.androidtv.preference.constant.RefreshRateSwitchingBehavior;
 import org.jellyfin.androidtv.preference.constant.StillWatchingBehavior;
 import org.jellyfin.androidtv.preference.constant.ZoomMode;
 import org.jellyfin.androidtv.ui.InteractionTrackerViewModel;
+import org.jellyfin.androidtv.ui.playback.nextup.CreditsCountdown;
+import org.jellyfin.androidtv.ui.playback.nextup.CreditsCountdownKt;
+import org.jellyfin.androidtv.ui.playback.overlay.SkipOverlayViewKt;
 import org.jellyfin.androidtv.ui.livetv.TvManager;
 import org.jellyfin.androidtv.util.TimeUtils;
 import org.jellyfin.androidtv.util.Utils;
@@ -78,6 +81,7 @@ public class PlaybackController implements PlaybackControllerNotifiable {
     private PlaybackState mPlaybackState = PlaybackState.IDLE;
 
     private StreamInfo mCurrentStreamInfo;
+    @Nullable private CreditsCountdown credits;
 
     private final InteractionTrackerViewModel interactionTracker;
 
@@ -172,6 +176,7 @@ public class PlaybackController implements PlaybackControllerNotifiable {
     }
 
     public void setItems(List<BaseItemDto> items) {
+        credits = null;
         mItems = items;
         mCurrentIndex = 0;
     }
@@ -914,6 +919,7 @@ public class PlaybackController implements PlaybackControllerNotifiable {
     }
 
     public void next() {
+        credits = null;
         Timber.d("Next called.");
         if (mCurrentIndex < mItems.size() - 1) {
             stop();
@@ -927,6 +933,7 @@ public class PlaybackController implements PlaybackControllerNotifiable {
     }
 
     public void prev() {
+        credits = null;
         Timber.d("Prev called.");
         if (mCurrentIndex > 0 && mItems.size() > 0) {
             stop();
@@ -976,13 +983,7 @@ public class PlaybackController implements PlaybackControllerNotifiable {
 
         // Stop playback when the requested seek position is at the end of the video
         if (skipToNext && pos >= (getDuration() - 100)) {
-            // Since we've skipped ahead, set the current position so the PlaybackStopInfo will report the correct end time
-            mCurrentPosition = getDuration();
-            // Make sure we also set the seek positions so mCurrentPosition won't get overwritten in refreshCurrentPosition()
-            currentSkipPos = mCurrentPosition;
-            mSeekPosition = mCurrentPosition;
-            // Finalize item playback
-            itemComplete();
+            finishAtEnd(false);
             return;
         }
 
@@ -1173,15 +1174,64 @@ public class PlaybackController implements PlaybackControllerNotifiable {
         });
     }
 
-    private void itemComplete() {
+    // A remote play command can replace the queue before the previous player has detached.
+    private boolean ownsQueue(VideoQueueManager queue) {
+        return queue.getCurrentVideoQueue() == mItems && queue.getCurrentMediaPosition() == mCurrentIndex;
+    }
+
+    @Nullable
+    public CreditsCountdown creditsFor(long endMs) {
+        VideoQueueManager queue = videoQueueManager.getValue();
+        BaseItemDto current = getCurrentlyPlayingItem();
+        BaseItemDto next = getNextItem();
+        if (!ownsQueue(queue) || current == null || next == null || queue.getShuffled() || queue.getSleepTimer().stopAfterItem()
+                || !CreditsCountdownKt.finalCredits(getDuration(), endMs)
+                || userPreferences.getValue().get(UserPreferences.Companion.getNextUpBehavior()) == NextUpBehavior.DISABLED
+                || interactionTracker.checkAfterEpisode(getDuration())
+                || SkipOverlayViewKt.creditsEpisode(current, next) == null) return null;
+        if (credits == null || !credits.matches(current.getId(), next.getId())) {
+            credits = new CreditsCountdown(current.getId(), next,
+                    userPreferences.getValue().get(UserPreferences.Companion.getNextUpTimeout()));
+        }
+        return credits;
+    }
+
+    public boolean canAdvanceCredits(CreditsCountdown offer, long startMs, long endMs) {
+        return offer == credits && !offer.getDismissed() && mFragment != null && mFragment.isResumed()
+                && isPlaying() && !wasSeeking && currentSkipPos == 0 && mCurrentPosition >= startMs
+                && mCurrentPosition < endMs && ownsQueue(videoQueueManager.getValue());
+    }
+
+    // OK and the last timer tick share a single, revalidated transition on the player thread.
+    public boolean playFromCredits(CreditsCountdown offer, long startMs, long endMs) {
+        if (!canAdvanceCredits(offer, startMs, endMs) || creditsFor(endMs) != offer) return false;
+        finishAtEnd(true);
+        return true;
+    }
+
+    private void finishAtEnd(boolean playNext) {
+        // Report the completed episode, then clear the seek override before reusing the player.
+        mHandler.removeCallbacks(skipRunnable);
+        mCurrentPosition = currentSkipPos = mSeekPosition = getDuration();
+        itemComplete(playNext);
+    }
+
+    private void itemComplete(boolean playNext) {
+        CreditsCountdown offer = credits;
+        credits = null;
         interactionTracker.onEpisodeWatched();
         stop();
+        currentSkipPos = 0;
         resetPlayerErrors();
 
         BaseItemDto nextItem = getNextItem();
         BaseItemDto curItem = getCurrentlyPlayingItem();
         VideoQueueManager queue = videoQueueManager.getValue();
-        if (nextItem == null || curItem == null || queue.getSleepTimer().stopAfterItem()) {
+        if (offer != null && (curItem == null || nextItem == null || !offer.matches(curItem.getId(), nextItem.getId()))) {
+            offer = null;
+        }
+        if (nextItem == null || curItem == null || !ownsQueue(queue) || queue.getSleepTimer().stopAfterItem()
+                || (offer != null && offer.getDismissed())) {
             endPlayback(true);
             return;
         }
@@ -1190,7 +1240,7 @@ public class PlaybackController implements PlaybackControllerNotifiable {
         boolean stillWatchingEnabled = userPreferences.getValue().get(UserPreferences.Companion.getStillWatchingBehavior()) != StillWatchingBehavior.DISABLED
                 && interactionTracker.getShowStillWatching();
         boolean gap = !queue.getShuffled() && PlayerToolsKt.episodeGap(curItem, nextItem) != null;
-        boolean nextUpEnabled = gap || userPreferences.getValue().get(UserPreferences.Companion.getNextUpBehavior()) != NextUpBehavior.DISABLED;
+        boolean nextUpEnabled = gap || (!playNext && userPreferences.getValue().get(UserPreferences.Companion.getNextUpBehavior()) != NextUpBehavior.DISABLED);
         if ((stillWatchingEnabled || nextUpEnabled) && curItem.getType() != BaseItemKind.TRAILER) {
             mCurrentIndex++;
             videoQueueManager.getValue().setCurrentMediaPosition(mCurrentIndex);
@@ -1202,7 +1252,7 @@ public class PlaybackController implements PlaybackControllerNotifiable {
                     mFragment.showStillWatching(nextItem.getId());
                 } else if (nextUpEnabled) {
                     // Show "Next Up" fragment
-                    mFragment.showNextUp(nextItem.getId());
+                    mFragment.showNextUp(nextItem.getId(), offer == null ? -1 : offer.getRemainingMs());
                 }
             }
             endPlayback();
@@ -1287,7 +1337,7 @@ public class PlaybackController implements PlaybackControllerNotifiable {
     @Override
     public void onCompletion() {
         Timber.i("On Completion fired");
-        itemComplete();
+        if (mPlaybackState != PlaybackState.IDLE && mPlaybackState != PlaybackState.BUFFERING) itemComplete(false);
     }
 
     @Override
