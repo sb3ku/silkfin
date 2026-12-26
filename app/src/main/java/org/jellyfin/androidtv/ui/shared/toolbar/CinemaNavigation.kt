@@ -70,14 +70,14 @@ internal fun CinemaNavigation(
 	val open = drawer != CinemaDrawer.Closed
 	val density = androidx.compose.ui.platform.LocalContext.current.spacing()
 	val reduced = org.jellyfin.androidtv.ui.settings.SilkfinPrefs.reduceMotion(androidx.compose.ui.platform.LocalContext.current)
-	val tint = org.jellyfin.androidtv.ui.home.LocalHomeTint.current.value
+	val tint = org.jellyfin.androidtv.ui.home.LocalHomeTint.current
 	val reveal by animateFloatAsState(
-		if (open) 1f else 0f, tween(if (reduced) 0 else if (open) 240 else 180, easing = LinearOutSlowInEasing), label = "Navigation",
+		if (open) 1f else 0f, tween(if (reduced) 0 else if (open) 195 else 150, easing = LinearOutSlowInEasing), label = "Navigation",
 	)
 	Box(modifier.fillMaxHeight().width(lerp(66.5.dp, 201.dp, reveal)).background(RailBackground)) {
 		if (reveal > 0f) {
 			val surface = if (drawer == CinemaDrawer.Genres) Modifier.background(Color(0xFF0B0C11)) else Modifier.background(MenuBackground)
-			Box(Modifier.matchParentSize().graphicsLayer { alpha = reveal }.then(surface).background(tint.copy(alpha = .27f)))
+			Box(Modifier.matchParentSize().graphicsLayer { alpha = reveal }.then(surface).background(tint.value.copy(alpha = .27f)))
 		}
 		Column(
 			Modifier.fillMaxSize().padding(top = lerp(24.5.dp, 31.5.dp, reveal), bottom = lerp(27.5.dp, 26.25.dp, reveal)),

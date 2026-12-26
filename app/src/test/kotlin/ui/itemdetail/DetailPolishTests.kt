@@ -3,8 +3,11 @@ package org.jellyfin.androidtv.ui.itemdetail
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 import org.jellyfin.androidtv.R
+import org.jellyfin.androidtv.ui.itemhandling.BaseItemDtoBaseRowItem
 import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.BaseItemKind
+import org.jellyfin.sdk.model.api.BaseItemPerson
+import org.jellyfin.sdk.model.api.PersonKind
 import org.jellyfin.sdk.model.api.VideoRangeType
 import org.w3c.dom.Element
 import java.io.File
@@ -54,7 +57,51 @@ class DetailPolishTests : FunSpec({
 		episodeProgress(100L, 0L, false) shouldBe 0f
 	}
 
-	test("Season chips keep specials separate from numbered seasons") {
+	test("Series opens the resume season by ID, then season number, before defaulting to regular episodes") {
+		val seasons = (0..12).map { BaseItemDto(id = UUID.randomUUID(), type = BaseItemKind.SEASON, indexNumber = it) }
+		val next = episode.copy(seasonId = seasons[8].id, parentIndexNumber = 9)
+		seasons.startingSeason(null, next) shouldBe seasons[8]
+		seasons.startingSeason(null, next.copy(seasonId = null)) shouldBe seasons[9]
+		seasons.startingSeason(null, next.copy(seasonId = null, parentIndexNumber = 0)) shouldBe seasons[0]
+		seasons.startingSeason(null, null) shouldBe seasons[1]
+		seasons.take(1).startingSeason(null, null) shouldBe seasons[0]
+		emptyList<BaseItemDto>().startingSeason(null, next) shouldBe null
+	}
+
+	test("Manual season and episode survive a reordered season list, tab changes and late guide notices") {
+		val seasons = (1..3).map { BaseItemDto(id = UUID.randomUUID(), type = BaseItemKind.SEASON, indexNumber = it) }
+		val next = episode.copy(seasonId = seasons[2].id, parentIndexNumber = 3)
+		val chosen = seasons[0]
+		val first = BaseItemDtoBaseRowItem(episode.copy(id = UUID.randomUUID(), seasonId = chosen.id, indexNumber = 1))
+		val card = BaseItemDtoBaseRowItem(episode.copy(id = UUID.randomUUID(), seasonId = chosen.id))
+		val selection = MovieTabSelection()
+		selection.chooseSeason(chosen.id)
+		selection.rememberEpisode(chosen.id, card)
+		selection.select(1L)
+		seasons.reversed().startingSeason(selection.seasonId, next) shouldBe chosen
+		selection.episodePosition(listOf(first, card), next) shouldBe 1
+		selection.episodePosition(listOf(first, EpisodeNotice(2, 19), card), next) shouldBe 2
+		selection.chooseSeason(seasons[2].id)
+		selection.episodePosition(listOf(EpisodeNotice(1), BaseItemDtoBaseRowItem(next)), next) shouldBe 1
+	}
+
+	test("First visit targets the exact episode even after an episode gap is inserted") {
+		val selection = MovieTabSelection()
+		val first = BaseItemDtoBaseRowItem(episode.copy(id = UUID.randomUUID(), indexNumber = 1))
+		val cards = listOf(first, EpisodeNotice(2, 19), BaseItemDtoBaseRowItem(episode))
+		selection.episodePosition(cards, episode) shouldBe 2
+		selection.episodePosition(cards, null) shouldBe 0
+		selection.episodePosition(cards.drop(1), null) shouldBe 1
+		selection.episodePosition(emptyList(), null) shouldBe 0
+	}
+
+	test("A focused cast credit keeps the complete name and all roles") {
+		val person = BaseItemPerson(id = UUID.randomUUID(), name = "Mary Ann Jones", role = "Doctor / Narrator", type = PersonKind.ACTOR)
+		person.fullCredit() shouldBe "Mary Ann Jones   ·   Doctor / Narrator"
+		person.copy(type = PersonKind.DIRECTOR, role = null).fullCredit() shouldBe "Mary Ann Jones   ·   Director"
+	}
+
+	test("The season picker keeps specials separate from numbered seasons") {
 		val season = episode.copy(type = BaseItemKind.SEASON)
 		season.copy(indexNumber = 0).seasonLabel() shouldBe "Specials"
 		season.copy(indexNumber = 3, name = "Sezon 3").seasonLabel() shouldBe "Season 3"

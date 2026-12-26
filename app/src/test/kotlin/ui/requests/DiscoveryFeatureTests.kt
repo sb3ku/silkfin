@@ -147,6 +147,25 @@ class DiscoveryFeatureTests : FunSpec({
 		featurePicks(rows, emptyList(), emptyList()).first().reason shouldBe "In the spotlight"
 	}
 
+	test("Reordering the feature carousel retains the selected movie even when a show has the same ID") {
+		val movie = FeaturePick(basic, "In the spotlight")
+		val series = FeaturePick(basic.copy(type = "tv"), "In the spotlight")
+		val rated = movie.copy(item = basic.copy(rating = 8.3), reason = "Because you watched Night")
+		listOf(series, rated).featureIndex(movie.identity) shouldBe 1
+		listOf(rated, series).featureIndex(series.identity) shouldBe 1
+		listOf(series).featureIndex(movie.identity) shouldBe 0
+		listOf(series, rated).featureIndex(null) shouldBe 0
+	}
+
+	test("A refreshed Discover shelf restores the poster by media type and ID, then falls back safely") {
+		val series = basic.copy(type = "tv")
+		val shelf = DiscoveryShelf("trending", "Trending", 1, true, listOf(series, basic.copy(rating = 8.3)))
+		shelf.posterIndex(basic.discoverIdentity) shouldBe 1
+		shelf.posterIndex(series.discoverIdentity) shouldBe 0
+		shelf.copy(items = listOf(series)).posterIndex(basic.discoverIdentity) shouldBe 0
+		shelf.copy(items = emptyList()).posterIndex(basic.discoverIdentity) shouldBe null
+	}
+
 	test("My List saves enough to browse but strips stale authority, history and profile data") {
 		val item = basic.copy(id = 8, status = "Processing", canRequest = true, canDeleteRequest = true, requestedBy = "private",
 			poster = "https://image.tmdb.org/t/p/w342/image.jpg")

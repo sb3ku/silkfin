@@ -20,6 +20,8 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -205,18 +207,20 @@ internal fun PersonalLibrary(shortcuts: @Composable () -> Unit, preview: Boolean
 	val content: @Composable () -> Unit = {
 		Column(Modifier.fillMaxSize().background(CinemaNight).padding(horizontal = 42.dp, vertical = 20.dp)) {
 			Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-				RequestButton("Back", onClick = close)
-				Text("My Library", color = CinemaIvory, fontWeight = FontWeight.SemiBold, fontSize = 26.sp)
+				RequestButton("Back", icon = R.drawable.wave_back, onClick = close)
+				Text("My Library", color = CinemaIvory, fontWeight = FontWeight.SemiBold, fontSize = 34.sp,
+					lineHeight = 41.sp, letterSpacing = (-1.6).sp)
 				Spacer(Modifier.weight(1f))
-				if (page > 0) RequestButton("Previous") { page-- }
-				if (hasMore) RequestButton("Next") { page++ }
+				if (page > 0) RequestButton("Previous", icon = R.drawable.wave_left) { page-- }
+				if (hasMore) RequestButton("Next", icon = R.drawable.wave_right) { page++ }
 			}
 			shortcuts()
 			Spacer(Modifier.height(8.dp))
 			Row(horizontalArrangement = Arrangement.spacedBy(22.dp)) {
 				LazyColumn(Modifier.width(180.dp).padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
 					items(groups) { group ->
-						RequestButton(group, Modifier.fillMaxWidth(), active = section == group) { section = group }
+						val active = section == group
+						RequestButton(group, Modifier.fillMaxWidth().semantics { selected = active }, active = active) { section = group }
 					}
 				}
 				val visible = items.orEmpty()
@@ -248,7 +252,8 @@ internal fun PersonalLibrary(shortcuts: @Composable () -> Unit, preview: Boolean
 												val date = if (history) item.userData?.lastPlayedDate?.format(DateTimeFormatter.ofPattern("d MMM yyyy", java.util.Locale.ENGLISH)) else null
 												val label = listOfNotNull(date, scores[item.id]?.let { "$it ★" }).joinToString("   ·   ")
 												Text(label, Modifier.padding(start = 1.5.dp, top = 2.dp),
-													color = CinemaMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+													color = if (focused) CinemaIvory else CinemaMuted, fontSize = 12.sp,
+													maxLines = 1, overflow = TextOverflow.Ellipsis)
 											}
 										}
 									}

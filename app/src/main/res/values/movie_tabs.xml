@@ -2,6 +2,8 @@
     <string name="movie_tab_more_like_this">Similar Movies</string>
     <string name="movie_tab_details">Details</string>
     <string name="movie_tab_unavailable">No titles available</string>
+    <string name="series_similar">Similar</string>
+    <string name="full_synopsis">Full synopsis</string>
     <string name="series_all_seasons">All Seasons</string>
     <string name="series_resume">Resume %1$s</string>
     <string name="series_episodes_loading">Loading episodes…</string>

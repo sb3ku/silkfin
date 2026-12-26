@@ -2,6 +2,7 @@ package org.jellyfin.androidtv.ui.requests
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -11,9 +12,11 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.selected
@@ -130,7 +133,10 @@ private fun ProviderButton(provider: StreamingProvider, active: Boolean, modifie
 }
 
 @Composable
-internal fun BrowseCatalog(client: RequestsClient, calendar: Boolean, upcoming: DiscoveryShelf?, tab: FocusRequester, menu: FocusRequester, select: (RequestTitle) -> Unit, streaming: Boolean = false) {
+internal fun BrowseCatalog(
+	client: RequestsClient, calendar: Boolean, upcoming: DiscoveryShelf?, tab: FocusRequester, menu: FocusRequester,
+	select: (RequestTitle) -> Unit, streaming: Boolean = false, reload: Int = 0,
+) {
 	val today = remember { YearMonth.now() }
 	var tv by rememberSaveable { mutableStateOf(false) }
 	var region by rememberSaveable { mutableStateOf(Locale.getDefault().country.takeIf { it.length == 2 } ?: "US") }
@@ -157,7 +163,10 @@ internal fun BrowseCatalog(client: RequestsClient, calendar: Boolean, upcoming: 
 	val selectedProvider = remember { FocusRequester() }
 	val extra = remember { FocusRequester() }
 	if (streaming) {
-		Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+		// Down from Streaming returns to the selected service, even after switching sections.
+		Row(Modifier.fillMaxWidth().focusProperties {
+			onEnter = { if (requestedFocusDirection == FocusDirection.Down) selectedProvider.requestFocus() }
+		}.focusGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
 			streamingProviders.forEach { service ->
 				val active = provider == service.id
 				val anchor = if (active) Modifier.focusRequester(selectedProvider) else Modifier
@@ -170,10 +179,12 @@ internal fun BrowseCatalog(client: RequestsClient, calendar: Boolean, upcoming: 
 		Spacer(Modifier.height(8.dp))
 	}
 	val first = remember { FocusRequester() }
-	Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+	// Returning from posters or the spotlight restores the exact filter in each row.
+	Row(Modifier.fillMaxWidth().focusRequester(first).focusRestorer().focusGroup(),
+		horizontalArrangement = Arrangement.spacedBy(3.dp)) {
 		val above = if (streaming) selectedProvider else tab
 		val chip = Modifier.focusProperties { up = above }
-		DiscoverAction(if (tv) "TV Shows" else "Movies", Modifier.focusRequester(first).focusProperties { left = menu; up = above }, active = !library) {
+		DiscoverAction(if (tv) "TV Shows" else "Movies", Modifier.focusProperties { left = menu; up = above }, active = !library) {
 			if (library) personal = false else tv = !tv
 			genre = 0
 		}
@@ -210,8 +221,9 @@ internal fun BrowseCatalog(client: RequestsClient, calendar: Boolean, upcoming: 
 		}
 	}
 	if (advanced) {
-		Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-			DiscoverAction(if (decade > 0) "${decade}s" else "Decade", Modifier.focusRequester(extra).focusProperties {
+		Row(Modifier.fillMaxWidth().padding(top = 8.dp).focusRequester(extra).focusRestorer().focusGroup(),
+			horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+			DiscoverAction(if (decade > 0) "${decade}s" else "Decade", Modifier.focusProperties {
 				left = menu
 			}, active = decade > 0, dropdown = true) {
 				val decades = (today.year / 10 * 10 downTo 1900 step 10).associate { it.toString() to "${it}s" }
@@ -256,7 +268,7 @@ internal fun BrowseCatalog(client: RequestsClient, calendar: Boolean, upcoming: 
 		LibraryCalendar(client, libraryFocus, menu, select)
 		return
 	}
-	key(filter, coming) {
+	key(filter, coming, reload) {
 		var page by remember { mutableIntStateOf(1) }
 		var result by remember { mutableStateOf<DiscoveryShelf?>(null) }
 		var failed by remember { mutableStateOf(false) }

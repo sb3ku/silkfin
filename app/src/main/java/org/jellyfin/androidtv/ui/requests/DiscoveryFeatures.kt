@@ -2,12 +2,14 @@ package org.jellyfin.androidtv.ui.requests
 
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -16,6 +18,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
@@ -28,7 +32,6 @@ import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import org.jellyfin.androidtv.R
 import org.jellyfin.androidtv.ui.base.CinemaIvory
-import org.jellyfin.androidtv.ui.base.CinemaMuted
 import org.jellyfin.androidtv.ui.base.CinemaNight
 import org.jellyfin.androidtv.ui.base.CinemaText
 import org.jellyfin.androidtv.ui.base.Icon
@@ -97,7 +100,15 @@ internal fun DiscoverFacts(title: RequestTitle, library: List<BaseItemDto> = emp
 	}
 }
 
-internal data class FeaturePick(val item: RequestTitle, val reason: String)
+internal val RequestTitle.discoverIdentity get() = "$type/$tmdbId"
+
+internal data class FeaturePick(val item: RequestTitle, val reason: String) {
+	val identity get() = item.discoverIdentity
+}
+
+// Late watch history can reorder recommendations. Keep the title the viewer chose.
+internal fun List<FeaturePick>.featureIndex(identity: String?) =
+	indexOfFirst { it.identity == identity }.coerceAtLeast(0)
 
 internal fun featurePicks(
 	rows: List<DiscoveryShelf>, library: List<BaseItemDto>, history: List<BaseItemDto>,
@@ -138,53 +149,110 @@ internal fun DiscoveryArt(item: RequestTitle, modifier: Modifier) {
 	}
 }
 
+// The art extends behind the toolbar. Fade it out with the scrolling feature, leaving
+// the toolbar and the shelves on the same charcoal surface.
+@Composable
+internal fun DiscoverBackdrop(item: RequestTitle, scroll: ScrollState) {
+	Box(Modifier.fillMaxWidth().height(388.dp).graphicsLayer {
+		alpha = (1f - scroll.value / 220.dp.toPx()).coerceIn(0f, 1f)
+	}) {
+		Crossfade(item, Modifier.fillMaxSize(), tween(motionDuration(180)), label = "Discover backdrop") { title ->
+			Box(Modifier.fillMaxSize()) {
+				if (title.backdrop != null) {
+					AsyncImage(
+						model = title.backdrop, imageLoader = koinInject<ImageLoader>(), contentDescription = null,
+						modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().fillMaxWidth(.74f),
+						contentScale = ContentScale.Crop,
+					)
+				} else if (title.poster != null) {
+					RequestPoster(title, Modifier.align(Alignment.CenterEnd).padding(top = 80.dp, end = 69.dp)
+						.height(238.dp), showBadge = false)
+				}
+			}
+		}
+		Box(Modifier.matchParentSize().background(Brush.horizontalGradient(
+			.27f to CinemaNight, .47f to CinemaNight.copy(alpha = .92f),
+			.59f to CinemaNight.copy(alpha = .66f), .82f to Color.Transparent,
+		)).background(Brush.verticalGradient(
+			0f to CinemaNight.copy(alpha = .9f), .28f to CinemaNight.copy(alpha = .75f),
+			.51f to Color.Transparent, .68f to Color.Transparent, 1f to CinemaNight,
+		)))
+	}
+}
+
 @Composable
 internal fun DiscoveryFeature(
 	picks: List<FeaturePick>, tab: FocusRequester, menu: FocusRequester, focus: FocusRequester, height: Dp,
 	onSelect: (RequestTitle) -> Unit, library: List<BaseItemDto> = emptyList(),
+	backdropSelection: MutableState<String?>? = null,
 ) {
-	var index by remember(picks) { mutableIntStateOf(0) }
-	var focused by remember { mutableStateOf(false) }
-	val shape = RoundedCornerShape(13.dp)
+	val immersive = backdropSelection != null
+	var selection by backdropSelection ?: rememberSaveable { mutableStateOf<String?>(null) }
+	val index = picks.featureIndex(selection)
 	val pick = picks[index]
+	var focused by remember { mutableStateOf(false) }
+	val shape = if (immersive) RectangleShape else RoundedCornerShape(13.dp)
+	val outline = if (immersive) Modifier else Modifier.border(
+		if (focused) 2.dp else .7.dp, if (focused) CinemaIvory else Color(0x17FFFFFF), shape,
+	)
 	ButtonBase(
-		onClick = { onSelect(pick.item) },
-		modifier = Modifier.fillMaxWidth().height(height).focusRequester(focus).onFocusChanged { focused = it.isFocused }
-			.focusProperties { up = tab; left = menu }
+		onClick = { onSelect(picks[picks.featureIndex(selection)].item) },
+		modifier = Modifier.fillMaxWidth().heightIn(min = height).focusRequester(focus).onFocusChanged {
+			focused = it.isFocused
+			if (it.isFocused) selection = pick.identity
+		}.focusProperties { up = tab; left = menu }
 			.onPreviewKeyEvent {
 				if (it.type != KeyEventType.KeyDown) false
-				else when {
-					it.key == Key.DirectionRight && picks.size > 1 -> { index = (index + 1) % picks.size; true }
-					it.key == Key.DirectionLeft && index > 0 -> { index--; true }
-					else -> false
+				else {
+					// Key repeats may arrive before the next composition.
+					val current = picks.featureIndex(selection)
+					when {
+						it.key == Key.DirectionRight && picks.size > 1 -> { selection = picks[(current + 1) % picks.size].identity; true }
+						it.key == Key.DirectionLeft && current > 0 -> { selection = picks[current - 1].identity; true }
+						else -> false
+					}
 				}
-			}
-			.border(if (focused) 2.dp else .7.dp, if (focused) CinemaIvory else Color(0x17FFFFFF), shape),
+			}.then(outline),
 		shape = shape,
-		colors = ButtonDefaults.colors(containerColor = CinemaNight, focusedContainerColor = CinemaNight),
+		colors = ButtonDefaults.colors(containerColor = Color.Transparent, focusedContainerColor = Color.Transparent),
 	) {
-		Crossfade(pick, Modifier.fillMaxSize(), tween(motionDuration(240)), label = "Discover feature") { feature ->
-			val title = feature.item
-			DiscoveryArt(title, Modifier.fillMaxSize())
-			Column(Modifier.fillMaxHeight().fillMaxWidth(.60f).padding(horizontal = 24.dp), verticalArrangement = Arrangement.Center) {
-				Text(feature.reason, color = Color(0xFFE0D4C0), fontSize = 12.sp, letterSpacing = .1.sp,
-					fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-				Spacer(Modifier.height(6.dp))
-				Text(title.title, color = CinemaIvory, fontWeight = FontWeight.Bold, fontSize = 28.sp, lineHeight = 32.sp,
-					letterSpacing = (-1).sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-				Spacer(Modifier.height(8.dp))
-				DiscoverFacts(title, library)
-				if (title.overview.isNotBlank()) Text(movieIntro(null, null, title.overview), Modifier.padding(top = 8.dp), color = CinemaMuted,
-					fontSize = 13.sp, lineHeight = 17.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+		val title = pick.item
+		if (!immersive) DiscoveryArt(title, Modifier.matchParentSize())
+		Column(
+			Modifier.align(Alignment.CenterStart).fillMaxWidth(if (immersive) .56f else .60f)
+				.padding(horizontal = if (immersive) 0.dp else 24.dp, vertical = 7.dp),
+		) {
+			Text(pick.reason, color = Color(0xFFE0D4C0), fontSize = 11.5.sp, letterSpacing = .2.sp,
+				fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+			Spacer(Modifier.height(6.dp))
+			Text(title.title, color = CinemaIvory, fontWeight = FontWeight.Bold,
+				fontSize = if (immersive) 33.sp else 25.sp, lineHeight = if (immersive) 37.sp else 29.sp,
+				letterSpacing = (-1).sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+			Spacer(Modifier.height(8.dp))
+			// Facts keep their left edge when the ratings cache fills.
+			Row(Modifier.heightIn(min = 21.dp), verticalAlignment = Alignment.CenterVertically,
+				horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+				Text(title.facts, Modifier.weight(1f, fill = false), color = CinemaText, fontSize = 12.5.sp,
+					maxLines = 1, overflow = TextOverflow.Ellipsis)
+				RatingBadges(title.visibleScores(library))
+			}
+			if (title.overview.isNotBlank()) Text(movieIntro(null, null, title.overview),
+				Modifier.padding(top = 8.dp), color = Color(0xFFE0E0E2), fontSize = if (immersive) 14.sp else 13.sp,
+				lineHeight = if (immersive) 19.sp else 17.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+			if (immersive) {
+				Spacer(Modifier.height(12.dp))
+				Text("View details", Modifier.background(if (focused) CinemaIvory else Color(0xFF292A2E), CircleShape)
+					.padding(horizontal = 16.dp, vertical = 7.dp), fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+					color = if (focused) CinemaNight else CinemaIvory)
 			}
 		}
-		Row(Modifier.align(Alignment.BottomEnd).padding(17.dp), verticalAlignment = Alignment.CenterVertically,
-			horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+		if (picks.size > 1) Row(Modifier.align(Alignment.BottomEnd).padding(17.dp),
+			verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
 			picks.indices.forEach { i ->
 				Box(Modifier.height(4.dp).width(if (index == i) 18.dp else 4.dp)
 					.background(if (index == i) CinemaIvory else Color(0x66FFFFFF), CircleShape))
 			}
-			if (picks.size > 1) Icon(painterResource(R.drawable.wave_right), "Next feature", Modifier.size(13.dp), CinemaIvory)
+			Icon(painterResource(R.drawable.wave_right), "Next feature", Modifier.size(13.dp), CinemaIvory)
 		}
 	}
 	Spacer(Modifier.height(18.dp))

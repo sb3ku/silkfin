@@ -115,6 +115,8 @@ internal fun CinemaShell(
 	libraryId: String? = null,
 	selectedGenre: String? = null,
 	restoreShortcut: FocusRequester? = null,
+	onRemoteInput: () -> Unit = {},
+	returningToCard: Boolean = false,
 	spotlightItem: BaseItemDto? = null,
 	content: @Composable (FocusRequester) -> Unit,
 ) {
@@ -215,9 +217,7 @@ internal fun CinemaShell(
 	fun enterShelf(target: RailTarget, genre: String? = null, navigate: () -> Unit) {
 		val host = activity as? org.jellyfin.androidtv.ui.browsing.MainActivity
 		if (host != null && !personal && (target == highlighted || genre != null)) {
-			val frame = rendered.value?.takeIf { it.target == target && it.genre == genre }
-				?: RailFrame(target, genre, null, items)
-			host.railHandoff.show(frame)
+			host.railHandoff.show(rendered.value.forSelection(target, genre, items))
 			backgrounds.clearBackgrounds()
 		}
 		navigate()
@@ -225,10 +225,7 @@ internal fun CinemaShell(
 	fun highlight(section: CinemaPage, library: BaseItemDto? = null): (Boolean) -> Unit {
 		val target = RailTarget(section, library)
 		return { focused ->
-			if (focused) {
-				if (highlighted != target) rendered.value = null
-				highlighted = target
-			}
+			if (focused) highlighted = target
 			else if (highlighted == target) highlighted = null
 		}
 	}
@@ -269,14 +266,17 @@ internal fun CinemaShell(
 			null -> Unit
 		}
 	}
-	val arrival = remember(page, libraryId, selectedGenre) { androidx.compose.animation.core.Animatable(0f) }
-	LaunchedEffect(arrival, reduceMotion) { if (reduceMotion) arrival.snapTo(1f) else arrival.animateTo(1f, tween(220, easing = LinearOutSlowInEasing)) }
+	val arrival = remember(page, libraryId, selectedGenre) {
+		androidx.compose.animation.core.Animatable(if (reduceMotion) 1f else 0f)
+	}
+	LaunchedEffect(arrival, reduceMotion) { if (reduceMotion) arrival.snapTo(1f) else arrival.animateTo(1f, tween(if (returningToCard) 140 else 185, easing = LinearOutSlowInEasing)) }
 	Box(Modifier.fillMaxSize().graphicsLayer {
-		alpha = .45f + .55f * arrival.value
-		translationY = (1f - arrival.value) * 6.dp.toPx()
+		alpha = 1f - (1f - arrival.value) * (if (returningToCard) .12f else .33f)
+		translationY = if (returningToCard) 0f else (1f - arrival.value) * 4.dp.toPx()
 	}.onPreviewKeyEvent {
 		if (ambient?.handle(it, ::activate) == true) return@onPreviewKeyEvent true
 		if (it.type == KeyEventType.KeyDown) {
+			onRemoteInput()
 			receivedInput = true
 			if (returning != null) opener.pending = null
 		}
@@ -475,7 +475,7 @@ internal fun CinemaShell(
 			drawer == CinemaDrawer.Menu -> highlighted?.takeIf { it.needsPreview(page, libraryId) }
 			else -> null
 		}
-		if (preview != null) key(preview, previewGenre) {
+		if (preview != null) key(avatarKey) {
 			CompositionLocalProvider(LocalRequestAccess provides access) {
 				RailPreview(preview, items, previewGenre.takeIf { genres }, reduceMotion, onFrame = { rendered.value = it }) {
 					if (shortcuts.isNotEmpty()) Row(
@@ -520,8 +520,10 @@ internal fun CinemaShell(
 		AnimatedVisibility(
 			visible = genres,
 			modifier = Modifier.padding(start = 201.dp),
-			enter = fadeIn(tween(160)) + slideInHorizontally(tween(210, easing = LinearOutSlowInEasing)) { -it / 8 },
-			exit = fadeOut(tween(130)) + slideOutHorizontally(tween(130)) { -it / 12 },
+			enter = if (reduceMotion) androidx.compose.animation.EnterTransition.None
+				else fadeIn(tween(160)) + slideInHorizontally(tween(210, easing = LinearOutSlowInEasing)) { -it / 8 },
+			exit = if (reduceMotion) androidx.compose.animation.ExitTransition.None
+				else fadeOut(tween(130)) + slideOutHorizontally(tween(130)) { -it / 12 },
 		) {
 			CinemaGenres(
 				visible = genres,

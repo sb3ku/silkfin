@@ -26,7 +26,6 @@ import coil3.request.ImageRequest
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
 import org.jellyfin.androidtv.ui.settings.SilkfinPrefs
-import org.jellyfin.androidtv.ui.settings.CinemaTransition
 import org.jellyfin.androidtv.ui.presentation.cinemaCardImage
 import org.jellyfin.androidtv.util.apiclient.getUrl
 import org.jellyfin.sdk.model.api.BaseItemKind
@@ -382,7 +381,7 @@ class HomeRowsFragment : RowsSupportFragment(), AudioEventListener, View.OnKeyLi
 
 	private fun rememberCard(media: BaseItemDto, row: ListRow?) {
 		(parentFragment as? HomeFragment)?.returnCard = HomeFragment.ReturnCard(
-			SilkfinPrefs.current(), row?.headerItem?.name, media.id, column,
+			SilkfinPrefs.current() ?: return, row?.headerItem?.name, media, column, landscapeRow,
 		)
 	}
 
@@ -392,24 +391,34 @@ class HomeRowsFragment : RowsSupportFragment(), AudioEventListener, View.OnKeyLi
 		if (target.profile != SilkfinPrefs.current()) return
 		restoration?.cancel()
 		restoration = viewLifecycleOwner.lifecycleScope.launch {
-			// Leanback adds shelves and their contents separately. Match stable IDs across a reorder.
-			repeat(36) {
-				delay(80)
-				if (parent.returnCard != target || !isResumed) return@launch
+			// Try immediately on a warm return. On a cold return the shelf, its items and
+			// their holders attach separately. Never leave a selection task queued after input.
+			repeat(31) { attempt ->
+				if (attempt > 0) delay(40)
+				if (parent.returnCard !== target || !isResumed) return@launch
+				if (emptyLibrary || target.profile != SilkfinPrefs.current()) {
+					parent.returnCard = null
+					return@launch
+				}
 				for (i in 0 until adapter.size()) {
 					val row = adapter[i] as? ListRow ?: continue
 					if (row.headerItem?.name != target.shelf) continue
 					val items = row.adapter as? ItemRowAdapter ?: continue
-					val column = items.indexOfFirst { (it as? BaseRowItem)?.baseItem?.id == target.id }
-					if (column < 0 && items.size() <= target.column && items.size() > 0) {
-						items.loadMoreItemsIfNeeded(items.size() - 1)
+					val loaded = items.totalItems > 0 && items.itemsLoaded >= items.totalItems
+					val position = target.restoreColumn(items.size(), loaded || attempt >= 28) {
+						(items[it] as? BaseRowItem)?.baseItem?.id
+					}
+					if (position == null) {
+						if (items.size() in 1..target.column) items.loadMoreItemsIfNeeded(items.size() - 1)
 						continue
 					}
-					if (column < 0) continue
+					if (selectedPosition != i) setSelectedPosition(i, false)
+					val grid = (findRowViewHolderByPosition(i) as? ListRowPresenter.ViewHolder)?.gridView ?: break
+					if (grid.selectedPosition != position) grid.selectedPosition = position
+					val card = grid.findViewHolderForAdapterPosition(position)?.itemView ?: break
+					if (!card.requestFocus()) break
+					if (currentItem?.baseItem?.id != (items[position] as? BaseRowItem)?.baseItem?.id) break
 					parent.returnCard = null
-					setSelectedPosition(i, false, ListRowPresenter.SelectItemViewHolderTask(column).apply {
-						setSmoothScroll(false)
-					})
 					return@launch
 				}
 			}
@@ -471,7 +480,7 @@ class HomeRowsFragment : RowsSupportFragment(), AudioEventListener, View.OnKeyLi
 					return
 				}
 				if (item !is CinemaVersions && media.type in setOf(BaseItemKind.MOVIE, BaseItemKind.SERIES, BaseItemKind.EPISODE))
-					itemViewHolder?.view?.let { CinemaTransition.capture(it, media.id) }
+					backgroundService.setBackground(media)
 			}
 			if (item is CinemaVersions) {
 				versions = item.choices

@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import org.jellyfin.androidtv.ui.shared.toolbar.LocalCinemaNotice
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -22,7 +23,6 @@ import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
@@ -65,12 +65,21 @@ internal fun spotlightSelection(items: List<BaseItemDto>): List<BaseItemDto> = i
 
 internal fun featureCandidates(
 	movies: List<BaseItemDto>, pinned: List<BaseItemDto>, ignored: Set<String>, mode: Int,
+	scores: Map<java.util.UUID, Int> = emptyMap(), day: Int = 0,
 ): List<BaseItemDto> {
 	fun valid(item: BaseItemDto) = item.type == BaseItemKind.MOVIE && item.canPlay() &&
 		!item.name.isNullOrBlank() && item.id.toString() !in ignored
 	val available = movies.filter(::valid)
 	val ordered = if (mode == 0) spotlightSelection(available) else available
-	return (pinned.filter(::valid) + ordered).distinctBy { (it.originalTitle ?: it.name) to it.productionYear }.take(5)
+	fun identity(item: BaseItemDto) = (item.originalTitle ?: item.name) to item.productionYear
+	val pins = pinned.filter(::valid).distinctBy(::identity)
+	val selection = (pins + ordered).distinctBy(::identity).take(5)
+	// Use one place in the default rotation for an unwatched film. Never displace a pin.
+	if (mode != 0 || pins.size >= 5 || selection.size < 5) return selection
+	val fixed = selection.take(4)
+	val picks = tonightPicks(available, emptyList(), scores, ignored, null, null)
+		.filter { film -> fixed.none { identity(it) == identity(film) } && !film.backdropImageTags.isNullOrEmpty() }
+	return if (picks.isEmpty()) selection else fixed + picks[day % picks.size]
 }
 
 internal suspend fun ApiClient.featuredMovies(profile: android.content.SharedPreferences): List<BaseItemDto> = withContext(Dispatchers.IO) {
@@ -78,7 +87,9 @@ internal suspend fun ApiClient.featuredMovies(profile: android.content.SharedPre
 		val mode = profile.getInt(org.jellyfin.androidtv.ui.settings.CAROUSEL, 0)
 		val ignored = profile.members(MUTED)
 		val pins = profile.members(FEATURED).sorted().mapNotNull { runCatching { java.util.UUID.fromString(it) }.getOrNull() }
-		val cacheKey = listOf(mode, pins, ignored.sorted()).joinToString("|")
+		val scores = profile.scores()
+		val today = java.util.Calendar.getInstance().get(java.util.Calendar.DAY_OF_YEAR)
+		val cacheKey = listOf(mode, pins, ignored.sorted(), today, scores.hashCode()).joinToString("|")
 		suspend fun expand(ids: List<java.util.UUID>): List<BaseItemDto> {
 			if (ids.isEmpty()) return emptyList()
 			val expanded = itemsApi.getItems(
@@ -109,8 +120,8 @@ internal suspend fun ApiClient.featuredMovies(profile: android.content.SharedPre
 			imageTypeLimit = 1, enableTotalRecordCount = false,
 		).content.items
 		val films = if (mode == 4 || pinned.size >= 5) emptyList() else candidates(mode)
-		val selection = featureCandidates(films, pinned, ignored, mode).ifEmpty {
-			if (mode == 0) emptyList() else featureCandidates(candidates(0), emptyList(), ignored, 0)
+		val selection = featureCandidates(films, pinned, ignored, mode, scores, today).ifEmpty {
+			if (mode == 0) emptyList() else featureCandidates(candidates(0), emptyList(), ignored, 0, scores, today)
 		}
 		val ids = selection.map { it.id }
 		val result = if (ids.all { it in pins }) selection else expand(ids)
@@ -129,7 +140,7 @@ internal suspend fun ApiClient.featuredMovies(profile: android.content.SharedPre
 @Composable
 internal fun SpotlightControls(
 	item: BaseItemDto, index: Int, total: Int,
-	start: FocusRequester, rows: FocusRequester, menu: FocusRequester, shelfTop: Dp,
+	start: FocusRequester, rows: FocusRequester, menu: FocusRequester,
 	onStep: (Int) -> Unit, onDown: () -> Unit,
 ) {
 	val navigation = koinInject<NavigationRepository>()
@@ -152,7 +163,7 @@ internal fun SpotlightControls(
 	val resume = (item.userData?.playbackPositionTicks ?: 0) > 0L
 	Row(
 		modifier = Modifier
-			.offset(87.dp, 243.5.dp)
+			.padding(start = 87.dp, top = 243.5.dp, end = 38.dp).fillMaxWidth()
 			.onPreviewKeyEvent {
 				if (it.type == KeyEventType.KeyDown && it.key == Key.DirectionDown) {
 					if (rows.requestFocus()) onDown()
@@ -160,7 +171,8 @@ internal fun SpotlightControls(
 				} else false
 			}
 			.focusGroup(),
-		horizontalArrangement = Arrangement.spacedBy(12.dp),
+		horizontalArrangement = Arrangement.spacedBy(11.dp),
+		verticalAlignment = Alignment.CenterVertically,
 	) {
 		HeroButton(
 			if (resume) "Resume" else "Play", R.drawable.wave_play,
@@ -173,7 +185,7 @@ internal fun SpotlightControls(
 		val label = if (favorite) "Remove from favorites" else "Add to favorites"
 		ButtonBase(
 			modifier = Modifier.size(38.dp).focusRequester(heart)
-				.focusProperties { left = info; right = dice }
+				.focusProperties { left = info; right = if (total > 1) previous else dice }
 				.border(.7.dp, Color(0x24FFFFFF), CircleShape),
 			shape = CircleShape, colors = navigationColors(Color(0xC62A2B2F)),
 			onClick = {
@@ -197,49 +209,37 @@ internal fun SpotlightControls(
 			Icon(ImageVector.vectorResource(if (favorite) R.drawable.wave_heart_active else R.drawable.wave_heart),
 				label, Modifier.align(Alignment.Center).size(16.5.dp))
 		}
-		HeroButton("Tonight’s Pick", R.drawable.ic_shuffle,
-			Modifier.focusRequester(dice).focusProperties {
-				left = heart
-				right = if (total > 1) previous else FocusRequester.Cancel
-			},
-		) { picking = true }
-	}
-	if (total > 1) {
-		Row(
-			Modifier.fillMaxWidth().padding(end = 37.5.dp, top = shelfTop - 1.dp).focusGroup(),
-			horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
-			verticalAlignment = Alignment.CenterVertically,
-		) {
+		Spacer(Modifier.weight(1f))
+		if (total > 1) {
 			fun change(delta: Int) { onStep((index + delta + total) % total) }
 			FeatureArrow(true, Modifier.focusRequester(previous).focusProperties {
-				left = dice
+				left = heart
 				right = next
-				up = start
-				down = rows
-			}.onPreviewKeyEvent {
-				if (it.type == KeyEventType.KeyDown && it.key == Key.DirectionDown) {
-					if (rows.requestFocus()) onDown()
-					true
-				} else false
 			}) { change(-1) }
-			Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+			Row(Modifier.semantics { contentDescription = "Feature " + (index + 1) + " of $total" },
+				horizontalArrangement = Arrangement.spacedBy(5.dp)) {
 				repeat(total) {
-					val emphasis by animateFloatAsState(if (index == it) 1f else 0f, tween(if (reduced) 0 else 240), label = "Feature indicator")
+					val emphasis by animateFloatAsState(if (index == it) 1f else 0f, tween(if (reduced) 0 else 145), label = "Feature indicator")
 					Box(Modifier.size((4.5f + 11f * emphasis).dp, 4.5.dp)
-						.background(CinemaIvory.copy(alpha = .38f + .62f * emphasis), CircleShape))
+						.background(CinemaIvory.copy(alpha = .46f + .54f * emphasis), CircleShape))
 				}
 			}
 			FeatureArrow(false, Modifier.focusRequester(next).focusProperties {
 				left = previous
-				right = FocusRequester.Cancel
-				up = start
-				down = rows
-			}.onPreviewKeyEvent {
-				if (it.type == KeyEventType.KeyDown && it.key == Key.DirectionDown) {
-					if (rows.requestFocus()) onDown()
-					true
-				} else false
+				right = dice
 			}) { change(1) }
+		}
+		var shuffleFocused by remember { mutableStateOf(false) }
+		Box(Modifier.size(30.dp), contentAlignment = Alignment.CenterEnd) {
+			if (shuffleFocused) Text("Tonight’s Pick", Modifier.wrapContentSize(Alignment.CenterEnd, unbounded = true).offset(y = (-30).dp),
+				color = CinemaIvory, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+			ButtonBase(
+				modifier = Modifier.size(30.dp).focusRequester(dice).onFocusChanged { shuffleFocused = it.isFocused }
+					.focusProperties { left = if (total > 1) next else heart; right = FocusRequester.Cancel },
+				shape = CircleShape, colors = navigationColors(Color(0xB3222327)), onClick = { picking = true },
+			) {
+				Icon(ImageVector.vectorResource(R.drawable.ic_shuffle), "Tonight’s Pick", Modifier.align(Alignment.Center).size(15.dp))
+			}
 		}
 	}
 }
@@ -247,10 +247,10 @@ internal fun SpotlightControls(
 @Composable
 private fun FeatureArrow(previous: Boolean, modifier: Modifier, onClick: () -> Unit) {
 	ButtonBase(
-		onClick = onClick, modifier = modifier.size(25.dp).semantics {
+		onClick = onClick, modifier = modifier.size(30.dp).semantics {
 			contentDescription = if (previous) "Previous feature" else "Next feature"
 		},
-		shape = CircleShape, colors = navigationColors(Color(0xA32B303A)),
+		shape = CircleShape, colors = navigationColors(Color(0xB3222327)),
 	) {
 		Icon(ImageVector.vectorResource(if (previous) R.drawable.wave_left else R.drawable.wave_right), null,
 			Modifier.align(Alignment.Center).size(13.dp))

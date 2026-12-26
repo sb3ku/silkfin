@@ -55,7 +55,7 @@ internal fun discoverySections(filters: Boolean, advanced: Boolean) = DiscoveryS
 @Composable
 internal fun DiscoverHeader(
 	section: DiscoverySection, sections: List<DiscoverySection>, tab: FocusRequester, menu: FocusRequester,
-	onSection: (DiscoverySection) -> Unit, onSearch: () -> Unit, onRequests: () -> Unit, onActivity: () -> Unit,
+	onSection: (DiscoverySection) -> Unit, onSearch: () -> Unit, onRequests: () -> Unit,
 ) {
 	val search = remember { FocusRequester() }
 	val genres = remember { FocusRequester() }
@@ -68,12 +68,23 @@ internal fun DiscoverHeader(
 	) {
 		Text("Discover", Modifier.weight(1f), color = CinemaText, fontSize = 34.5.sp, fontWeight = FontWeight.SemiBold,
 			lineHeight = 41.sp, letterSpacing = (-1.6).sp)
+		// The title absorbs the width of the read-only status. Both buttons stay anchored.
+		val downloads = LocalRequestProgress.current.activeDownloads()
+		if (downloads.isNotEmpty()) {
+			Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+				Icon(painterResource(R.drawable.wave_download), "Downloading", Modifier.size(15.dp), CinemaText)
+				val more = if (downloads.size == 1) "" else "  +${downloads.size - 1}"
+				Text("${downloads.first()}%$more", color = CinemaText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+			}
+		}
 		DiscoverAction(
-			"Search library & Seerr", Modifier.focusRequester(search).focusProperties { left = menu; down = tab },
+			"Requests", Modifier.focusProperties { left = menu; down = tab },
+			icon = R.drawable.wave_request, onClick = onRequests,
+		)
+		DiscoverAction(
+			"Search", Modifier.focusRequester(search).focusProperties { down = tab },
 			icon = R.drawable.wave_search, onClick = onSearch,
 		)
-		DiscoverAction("Activity", Modifier.focusProperties { down = tab }, icon = R.drawable.wave_download, onClick = onActivity)
-		DiscoverAction("Requests", Modifier.focusProperties { down = tab }, icon = R.drawable.wave_request, onClick = onRequests)
 	}
 	Spacer(Modifier.height(17.5.dp))
 	Row(
@@ -143,34 +154,31 @@ internal fun DiscoverAction(
 	label: String, modifier: Modifier, active: Boolean = false, icon: Int? = null, dropdown: Boolean = false, onClick: () -> Unit,
 ) {
 	var focused by remember { mutableStateOf(false) }
-	val search = icon == R.drawable.wave_search
 	val color = when {
 		focused -> CinemaNight
-		active || icon == R.drawable.wave_request -> CinemaText
-		search -> Color(0xFFC5C6CF)
+		active || icon != null -> CinemaText
 		else -> Color(0xFFCCCED4)
 	}
 	val fill = when {
 		focused -> CinemaText
 		active -> Color(0x25FFFFFF)
-		icon != null -> Color(0x0DFFFFFF)
+		icon != null -> Color(0xB32B2C2F)
 		else -> Color.Transparent
 	}
 	ButtonBase(
 		onClick = onClick,
-		modifier = modifier.height(if (icon != null) 31.5.dp else 29.5.dp)
-			.then(if (search) Modifier.width(181.5.dp) else Modifier)
+		modifier = modifier.heightIn(min = if (icon != null) 31.5.dp else 29.5.dp)
 			.onFocusChanged { focused = it.isFocused }
 			.then(if (icon == null) Modifier else Modifier.border(.7.dp, Color(0x18FFFFFF), CircleShape)),
 		colors = ButtonDefaults.colors(containerColor = fill, focusedContainerColor = CinemaText),
 	) {
 		Row(
-			Modifier.fillMaxHeight().padding(horizontal = if (icon == null) 12.dp else 13.5.dp),
+			Modifier.align(Alignment.Center).padding(horizontal = if (icon == null) 12.dp else 13.5.dp, vertical = 5.dp),
 			verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (dropdown) 4.5.dp else 7.dp),
 		) {
 			if (icon != null) Icon(painterResource(icon), null, Modifier.size(15.dp), color)
-			Text(label, color = color, fontWeight = if (search) FontWeight.Normal else FontWeight.SemiBold,
-				fontSize = if (search) 12.sp else if (icon != null) 12.5.sp else 13.sp,
+			Text(label, color = color, fontWeight = FontWeight.SemiBold,
+				fontSize = 13.sp,
 				letterSpacing = (-.25).sp, maxLines = 1)
 			if (dropdown) Icon(painterResource(R.drawable.wave_down), null, Modifier.size(11.dp), color)
 		}

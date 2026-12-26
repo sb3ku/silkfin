@@ -77,6 +77,14 @@ internal enum class ActivityFilter(val label: String, val filter: String? = null
 internal data class RequestProgress(private val rows: List<Row>? = null) {
 	internal data class Row(val id: Int, val type: String, val tmdbId: Int, val is4k: Boolean, val badge: DownloadBadge)
 
+	// Progress is per transfer. Never average unrelated downloads or count the same file twice.
+	fun activeDownloads(): List<Int> = rows.orEmpty().asSequence()
+		.filter { ActivityFilter.Processing.matches(it.badge.status) && it.badge.transferState == null &&
+			it.badge.remainingBytes != 0L && it.badge.downloadPercent in 0..99 }
+		.distinctBy { Triple(it.type, it.tmdbId, it.is4k) }
+		.mapNotNull { it.badge.downloadPercent }
+		.toList()
+
 	// Track pending approvals that move to a new state while Activity is open. No cached
 	// management rights travel with a changed card. Opening it fetches fresh details.
 	fun activityCard(item: RequestTitle): RequestTitle {
@@ -122,13 +130,13 @@ internal fun JsonObject.requestProgress() = RequestProgress(getValue("items").js
 })
 
 @Composable
-internal fun rememberRequestProgress(client: RequestsClient, origin: RequestPage, revision: Int): RequestProgress {
+internal fun rememberRequestProgress(client: RequestsClient, origin: RequestPage, revision: Int, immediate: Boolean): RequestProgress {
 	val owner = LocalLifecycleOwner.current
 	var progress by remember(client, origin, revision) { mutableStateOf(RequestProgress()) }
-	LaunchedEffect(client, owner, origin, revision) {
+	LaunchedEffect(client, owner, origin, revision, immediate) {
 		owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+			if (!immediate) delay(15_000)
 			while (isActive) {
-				delay(15_000)
 				progress = try {
 					client.progress(origin)
 				} catch (cancelled: CancellationException) {
@@ -137,6 +145,7 @@ internal fun rememberRequestProgress(client: RequestsClient, origin: RequestPage
 					// Clear stale percentages and retry quietly without disturbing navigation.
 					RequestProgress(emptyList())
 				}
+				delay(15_000)
 			}
 		}
 	}

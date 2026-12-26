@@ -112,11 +112,10 @@ fun FullDetailsFragment.showMovieBackdrop(showArtwork: Boolean) {
 		val charcoal = Color(0xff101113)
 		val reduced = SilkfinPrefs.reduceMotion(root.context)
 		Box(Modifier.fillMaxSize().background(charcoal)) {
-			// CinemaTransition handles the opening poster. Keep the still edge-to-edge
-			// throughout the fade, including when a slideshow changes the artwork.
+			// Keep the still edge-to-edge when a slideshow changes the artwork.
 			Crossfade(
 				if (enabled) image else null, modifier = Modifier.fillMaxSize(),
-				animationSpec = tween(if (reduced) 0 else 260), label = "Movie backdrop",
+				animationSpec = tween(if (reduced) 0 else 205), label = "Movie backdrop",
 			) { still ->
 				if (still != null) Image(still, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
 			}
@@ -154,6 +153,9 @@ internal fun ViewRowDetailsBinding.bindMovie(row: MyDetailsOverviewRow, navigati
 			column.removeView(fdMovieCredit)
 			column.addView(fdMovieCredit, column.indexOfChild(fdActions))
 		}
+		// Reserve the same line for the focused actor, even without a director or history.
+		fdMovieCredit.maxWidth = 580.dp(context)
+		fdMovieCredit.minLines = 1
 		fdMovieCredit.textSize = 12f
 		fdMovieCredit.includeFontPadding = false
 		fdMovieCredit.updateLayoutParams<LinearLayout.LayoutParams> { topMargin = 10.dp(context) }
@@ -257,27 +259,29 @@ internal fun ViewRowDetailsBinding.bindMovie(row: MyDetailsOverviewRow, navigati
 // when all four sources arrive. Truncate long genre lists before format badges.
 @Composable
 internal fun DetailMetadataRow(facts: String, scores: DetailScores?, badges: List<String>) {
-	Column(Modifier.widthIn(max = 492.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+	Column(Modifier.widthIn(max = 492.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
 		if (facts.isNotBlank() || badges.isNotEmpty()) ComposeRow(
-			Modifier.heightIn(min = 18.dp), verticalAlignment = Alignment.CenterVertically,
-			horizontalArrangement = Arrangement.spacedBy(6.dp),
+			Modifier.heightIn(min = 19.dp), verticalAlignment = Alignment.CenterVertically,
+			horizontalArrangement = Arrangement.spacedBy(5.dp),
 		) {
 			if (facts.isNotBlank()) Text(
-				facts, Modifier.weight(1f, fill = false).padding(end = 4.dp),
+				facts, Modifier.weight(1f, fill = false).padding(end = 5.dp),
 				color = CinemaIvory, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold,
 				letterSpacing = (-.15).sp, overflow = TextOverflow.Ellipsis, maxLines = 1,
 			)
 			val shape = RoundedCornerShape(4.dp)
-			for (label in badges) Text(
-				label, Modifier.background(Color(0x99101113), shape).border(.7.dp, Color(0x66F9F8F3), shape)
-					.padding(horizontal = 5.dp, vertical = 2.dp),
-				color = CinemaIvory, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold,
-				letterSpacing = (-.1).sp, maxLines = 1,
-			)
+			for (label in badges) Box(
+				Modifier.heightIn(min = 18.dp).background(Color(0x99101113), shape)
+					.border(.7.dp, Color(0x66F9F8F3), shape).padding(horizontal = 5.dp),
+				contentAlignment = Alignment.Center,
+			) {
+				Text(label, color = CinemaIvory, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold,
+					letterSpacing = (-.1).sp, maxLines = 1)
+			}
 		}
 		if (scores != null && scores != DetailScores()) ComposeRow(
 			Modifier.heightIn(min = 20.dp), verticalAlignment = Alignment.CenterVertically,
-			horizontalArrangement = Arrangement.spacedBy(13.dp),
+			horizontalArrangement = Arrangement.spacedBy(15.dp),
 		) { RatingBadges(scores) }
 	}
 }
@@ -303,7 +307,11 @@ internal fun ViewRowDetailsBinding.bindCredits(row: MyDetailsOverviewRow, endTim
 		row.infoItem1?.let { add(it) }
 	}
 	val history = row.item.viewingHistory()
-	fdMovieCredit.isVisible = credits.isNotEmpty() || history != null
+	fdMovieCredit.visibility = when {
+		credits.isNotEmpty() || history != null -> View.VISIBLE
+		row.movieTabs != null -> View.INVISIBLE
+		else -> View.GONE
+	}
 	fdMovieCredit.text = buildSpannedString {
 		credits.forEachIndexed { index, credit ->
 			if (index > 0) append("     ")
@@ -399,11 +407,11 @@ fun FullDetailsFragment.loadNextUpLabel() {
 }
 
 internal fun FullDetailsFragment.applyNextUpLabel(next: BaseItemDto?) {
+	seriesNextEpisode = next
 	val resume = mResumeButton ?: return
 	val originalPlay = playButton ?: return
 	val moveFocus = originalPlay.hasFocus() || resume.hasFocus()
 	val position = next?.userData?.playbackPositionTicks ?: 0L
-	seriesNextEpisode = next
 	resume.isVisible = next != null && (mBaseItem.userData?.played != true || position > 0L)
 	if (next != null) {
 		val duration = next.runTimeTicks ?: 0L
@@ -421,7 +429,9 @@ fun FullDetailsFragment.updateFocusedShelf(holder: RowPresenter.ViewHolder?, row
 	val dim = shelf != null
 	if (shade.isSelected != dim) {
 		shade.isSelected = dim
-		shade.animate().alpha(if (dim) 1f else 0f).setDuration(180).start()
+		val target = if (dim) 1f else 0f
+		if (SilkfinPrefs.reduceMotion(shade.context)) shade.alpha = target
+		else shade.animate().alpha(target).setDuration(180).start()
 	}
 	val media = (selected as? BaseRowItem)?.baseItem ?: return
 	val header = holder?.headerViewHolder?.view as? TextView ?: return

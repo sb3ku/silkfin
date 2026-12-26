@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -44,6 +45,7 @@ import org.jellyfin.androidtv.ui.base.Text
 import org.jellyfin.androidtv.ui.itemhandling.BaseItemPersonBaseRowItem
 import org.jellyfin.androidtv.ui.itemhandling.BaseRowItem
 import org.jellyfin.androidtv.ui.presentation.cinemaCardImage
+import org.jellyfin.androidtv.ui.settings.SilkfinPrefs
 import org.jellyfin.androidtv.util.apiclient.getUrl
 import org.jellyfin.androidtv.util.apiclient.primaryImage
 import org.jellyfin.androidtv.util.getActivity
@@ -55,6 +57,12 @@ import org.koin.compose.koinInject
 
 // Jellyfin can return directors first. Retain the server's billing order within each group.
 fun castFirst(people: List<BaseItemPerson>) = people.sortedBy { it.type != PersonKind.ACTOR }
+
+internal fun BaseItemPerson.fullCredit(): String {
+	val job = role?.trim()?.takeIf(String::isNotEmpty)
+		?: type?.name?.lowercase()?.replace('_', ' ')?.replaceFirstChar { it.uppercase() }
+	return listOfNotNull(name?.trim()?.takeIf(String::isNotEmpty), job).joinToString("   ·   ")
+}
 
 /** Preserve the standard click and long-press actions of each Leanback item. */
 abstract class DetailCardPresenter<T : Any> : Presenter() {
@@ -141,7 +149,7 @@ private fun Portrait(person: BaseItemPerson, focused: Boolean) {
 				} else Image(painterResource(R.drawable.cinema_person), null, Modifier.size(30.dp))
 			}
 		}
-		val caption = if (focused) Modifier.basicMarquee() else Modifier
+		val caption = if (focused && !SilkfinPrefs.reduceMotion(LocalContext.current)) Modifier.basicMarquee() else Modifier
 		Text(
 			person.name.orEmpty(), caption.padding(top = 7.dp), color = CinemaIvory, fontSize = 11.sp,
 			fontWeight = FontWeight.SemiBold, letterSpacing = (-.19).sp, overflow = TextOverflow.Ellipsis, maxLines = 1,
@@ -216,7 +224,8 @@ private fun MoviePhotoCard(url: String?, name: String, caption: String?, focused
 			}
 		}
 		val width = if (portrait) 99.dp else 190.dp
-		val label = Modifier.width(width).then(if (focused) Modifier.basicMarquee() else Modifier)
+		val scroll = focused && !portrait && !SilkfinPrefs.reduceMotion(LocalContext.current)
+		val label = Modifier.width(width).then(if (scroll) Modifier.basicMarquee() else Modifier)
 		Column(Modifier.align(Alignment.BottomStart).padding(start = 8.5.dp, bottom = 7.5.dp)) {
 			Text(
 				name, label, color = Color(0xfff9f8f3), fontSize = if (portrait && name.length >= 16) 10.5.sp else 11.5.sp,

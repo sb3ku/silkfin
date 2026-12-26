@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -15,6 +16,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -31,6 +34,7 @@ import kotlinx.coroutines.withContext
 import org.jellyfin.androidtv.R
 import org.jellyfin.androidtv.data.repository.ItemRepository
 import org.jellyfin.androidtv.ui.base.CinemaIvory
+import org.jellyfin.androidtv.ui.base.Icon
 import org.jellyfin.androidtv.ui.base.Text
 import org.jellyfin.androidtv.ui.browsing.BrowsingUtils
 import org.jellyfin.androidtv.ui.home.cinemaRuntime
@@ -38,6 +42,7 @@ import org.jellyfin.androidtv.ui.itemhandling.BaseRowItem
 import org.jellyfin.androidtv.ui.itemhandling.ItemRowAdapter
 import org.jellyfin.androidtv.ui.presentation.MutableObjectAdapter
 import org.jellyfin.androidtv.ui.presentation.cinemaCardImage
+import org.jellyfin.androidtv.ui.settings.SilkfinPrefs
 import org.jellyfin.androidtv.util.apiclient.getUrl
 import org.jellyfin.androidtv.util.apiclient.itemImages
 import org.jellyfin.sdk.api.client.ApiClient
@@ -99,7 +104,8 @@ class EpisodePresenter : DetailCardPresenter<Any>() {
 	override fun Card(item: Any, focused: Boolean) {
 		if (item is EpisodeNotice) return EpisodeNoticeCard(item, focused)
 		if (item !is BaseItemDto) return
-		val hidden = org.jellyfin.androidtv.ui.settings.SilkfinPrefs.hideEpisode(androidx.compose.ui.platform.LocalContext.current, item)
+		val context = LocalContext.current
+		val hidden = SilkfinPrefs.hideEpisode(context, item)
 		val still = if (hidden) null else item.itemImages[ImageType.PRIMARY] ?: item.cinemaCardImage(true)
 		val image = rememberAsyncImagePainter(still?.getUrl(koinInject<ApiClient>(), maxWidth = 720), koinInject<ImageLoader>())
 		val state by image.state.collectAsState()
@@ -118,16 +124,22 @@ class EpisodePresenter : DetailCardPresenter<Any>() {
 					Text(item.detailNumber().orEmpty(), Modifier.align(Alignment.Center), fontSize = 20.sp, color = CinemaIvory)
 				}
 				Box(Modifier.fillMaxSize().background(episodeShade))
+				if (item.userData?.played == true) {
+					Box(Modifier.align(Alignment.TopEnd).padding(8.dp).size(18.dp).background(Color(0xd8101113), CircleShape),
+						contentAlignment = Alignment.Center) {
+						Icon(painterResource(R.drawable.wave_check), "Watched", Modifier.size(13.dp), CinemaIvory)
+					}
+				}
 				if (duration != null) Text(
 					duration, Modifier.align(Alignment.BottomEnd).padding(end = 10.dp, bottom = 16.dp),
 					color = CinemaIvory, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
 				)
-				if (progress > 0f) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp)
+				if (progress > 0f && progress < 1f) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp)
 					.height(2.5.dp).clip(RoundedCornerShape(2.dp)).background(Color(0x50ffffff))) {
 					Box(Modifier.fillMaxWidth(progress).fillMaxHeight().background(CinemaIvory))
 				}
 			}
-			Text(title, Modifier.padding(top = 7.dp).then(if (focused) Modifier.basicMarquee() else Modifier),
+			Text(title, Modifier.padding(top = 7.dp).then(if (focused && !SilkfinPrefs.reduceMotion(context)) Modifier.basicMarquee() else Modifier),
 				fontSize = 12.sp, color = if (focused) CinemaIvory else Color(0xffc7c7cf), fontWeight = FontWeight.SemiBold,
 				letterSpacing = (-.2).sp, overflow = TextOverflow.Ellipsis, maxLines = 1)
 		}

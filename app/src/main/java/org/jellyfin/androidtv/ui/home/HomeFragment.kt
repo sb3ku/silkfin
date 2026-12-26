@@ -70,8 +70,15 @@ class HomeFragment : Fragment() {
 
 	// This fragment is detached while its grid is open. The returning view must restore
 	// focus after Leanback has attached its first card, even if the rail focused Home first.
-	internal data class ReturnCard(val profile: String?, val shelf: String?, val id: java.util.UUID, val column: Int)
-	internal var returnCard: ReturnCard? = null
+	internal data class ReturnCard(
+		val profile: String, val shelf: String?, val item: BaseItemDto, val column: Int, val landscape: Boolean,
+	) {
+		inline fun restoreColumn(size: Int, loaded: Boolean, idAt: (Int) -> java.util.UUID?): Int? {
+			for (i in 0 until size) if (idAt(i) == item.id) return i
+			return if (loaded && size > 0) column.coerceIn(0, size - 1) else null
+		}
+	}
+	internal var returnCard by mutableStateOf<ReturnCard?>(null, referentialEqualityPolicy())
 	private var returnToLibraryAction = false
 	private var restoringGrid by mutableStateOf(false)
 
@@ -91,6 +98,10 @@ class HomeFragment : Fragment() {
 		container: ViewGroup?,
 		savedInstanceState: Bundle?
 	) = content {
+		// Read once per new view. Saving a card as we leave must not hide the outgoing shelf.
+		val returning = remember { returnCard?.takeIf { it.profile == SilkfinPrefs.current() } }
+		val restoring = returning?.takeIf { it === returnCard }
+		var interrupted by remember { mutableStateOf(false) }
 		val rowsFocusRequester = remember { FocusRequester() }
 		val heroFocus = remember { FocusRequester() }
 		var heroFocused by remember { mutableStateOf(false) }
@@ -116,7 +127,7 @@ class HomeFragment : Fragment() {
 		val selections = features.orEmpty()
 		val selected = selections.indexOfFirst { it.id.toString() == featureId }.takeIf { it >= 0 }
 			?: index.coerceIn(0, selections.lastIndex.coerceAtLeast(0))
-		val spotlight = selections.getOrNull(selected).takeIf { preferHero }
+		val spotlight = selections.getOrNull(selected).takeIf { preferHero && restoring == null }
 		val libraries = rowsSupportFragment?.libraries.orEmpty()
 		val section = libraries.firstOrNull { it.id.toString() == libraryId }
 		val gridFocus = remember { FocusRequester() }
@@ -157,6 +168,11 @@ class HomeFragment : Fragment() {
 			CinemaShell(
 				page, activeFocus, libraries, libraryId, genre,
 				restoreShortcut = gridFocus.takeIf { restoringGrid && section != null },
+				returningToCard = returning != null,
+				onRemoteInput = {
+					if (returning != null) interrupted = true
+					returnCard = null
+				},
 				spotlightItem = if (versions.isNotEmpty() || rowsSupportFragment?.continuing != null) null
 					else if (heroFocused) spotlight
 					else if (spotlight == null) rowsSupportFragment?.currentItem?.takeUnless { it is CinemaVersions }?.baseItem
@@ -171,13 +187,13 @@ class HomeFragment : Fragment() {
 				}
 				val drawer = LocalCinemaDrawer.current
 				val open = drawer != CinemaDrawer.Closed
-				val current = rowsSupportFragment?.currentItem
+				val current = rowsSupportFragment?.currentItem.takeIf { restoring == null }
 				val handoff = (activity as? org.jellyfin.androidtv.ui.browsing.MainActivity)?.railHandoff
 				val entering = handoff?.current?.takeIf { it.matches(page, libraryId, genre) }
 				if (entering != null && (spotlight != null || current != null || empty)) {
 					SideEffect { handoff.arrived(page, libraryId, genre) }
 				}
-				val initialTitle = entering?.titles?.firstOrNull()?.takeIf { !empty && current == null && spotlight == null }
+				val initialTitle = restoring?.item ?: entering?.titles?.firstOrNull()?.takeIf { !empty && current == null && spotlight == null }
 				val ambient = LocalCinemaAmbient.current
 				val view = androidx.compose.ui.platform.LocalView.current
 				val loader = org.koin.compose.koinInject<coil3.ImageLoader>()
@@ -204,7 +220,9 @@ class HomeFragment : Fragment() {
 					}
 				}
 				// Leanback can take focus when it attaches the first card after the feature has loaded.
-				LaunchedEffect(activeFocus, features != null, current != null, section?.id, restoringGrid) {
+				LaunchedEffect(activeFocus, features != null, current != null, section?.id, restoringGrid, restoring) {
+					if (restoring != null) return@LaunchedEffect
+					if (activeFocus == rowsFocusRequester && (interrupted || rowsSupportFragment?.view?.hasFocus() == true)) return@LaunchedEffect
 					if (!restoringGrid && !open && features != null) activeFocus.requestFocus()
 				}
 				// On return from details, Leanback can restore its own child after Compose has
@@ -217,20 +235,22 @@ class HomeFragment : Fragment() {
 						preferHero = false
 					}
 				}
-				key(appearance) {
-					CinemaBackdrop(
-						spotlight ?: current?.baseItem ?: initialTitle, drawer, spotlight != null,
-						allowPreview = !ambient && heroFocused && versions.isEmpty() && !open,
-						column = rowsSupportFragment?.column ?: 0,
-					)
+				val stage = key(appearance) { rememberHomeStage(current, spotlight ?: initialTitle, spotlight != null) }
+				if (current != null || empty || (spotlight != null && stage.image != null)) {
+					LaunchedEffect(Unit) {
+						withFrameNanos { }
+						(activity as? org.jellyfin.androidtv.ui.browsing.MainActivity)?.revealHome()
+					}
 				}
+				CinemaBackdrop(stage, drawer, spotlight != null,
+					allowPreview = !ambient && heroFocused && versions.isEmpty() && !open)
 				Box(Modifier.fillMaxSize()) {
 					val featureMode = spotlight != null
-					val wide = page == CinemaPage.Home && rowsSupportFragment?.landscapeRow != false
+					val wide = page == CinemaPage.Home && (restoring?.landscape ?: rowsSupportFragment?.landscapeRow) != false
 					val shelfTop = shelfTopDp(wide, LocalDensity.current.fontScale).dp
 					val inset = if (open) 242.5.dp else 87.dp
 					val heading = section?.libraryTitle(libraries) ?: genre ?: "Favorites".takeIf { page == CinemaPage.Favorites }
-					if (page == CinemaPage.Home && features == null && current == null && !open) {
+					if (page == CinemaPage.Home && features == null && current == null && initialTitle == null && !open) {
 						Column(Modifier.padding(start = inset, end = 39.dp, top = 58.dp)) {
 							Column(Modifier.width(235.dp)) { LoadingShelf(65.dp, 1) }
 							Column(Modifier.width(354.dp)) { LoadingShelf(15.dp, 1); LoadingShelf(15.dp, 1) }
@@ -244,7 +264,7 @@ class HomeFragment : Fragment() {
 						fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
 					)
 					if (!empty) Box(Modifier.padding(start = inset, top = if (featureMode) 26.dp else 58.dp)) {
-						key(cards) { CinemaPreview(current, spotlight ?: initialTitle, featureMode) }
+						key(cards) { CinemaPreview(stage.row, stage.header, featureMode) }
 					}
 					if (section != null) {
 						val music = section.collectionType == CollectionType.MUSIC
@@ -280,16 +300,27 @@ class HomeFragment : Fragment() {
 							.onFocusChanged { heroFocused = it.hasFocus; if (!it.hasFocus) interacted = false }
 							.onPreviewKeyEvent { if (it.type == KeyEventType.KeyDown) interacted = true; false }
 							.focusGroup()) {
-							SpotlightControls(spotlight, selected, selections.size, heroFocus, rowsFocusRequester, menu, shelfTop,
+							SpotlightControls(spotlight, selected, selections.size, heroFocus, rowsFocusRequester, menu,
 								onStep = { index = it; featureId = selections[it].id.toString() }, onDown = { preferHero = false })
 						}
+					}
+					// Leanback adds empty audio and live rows before the first video results.
+					// Avoid flashing these transient headings during a cold start.
+					var starting by remember(layout, cards) { mutableStateOf(page == CinemaPage.Home && returning == null) }
+					LaunchedEffect(layout, cards, current != null, shelfFocused) {
+						if (starting && current == null && !shelfFocused) delay(1500)
+						starting = false
+					}
+					val waiting = starting && current == null && !shelfFocused
+					if (waiting && featureMode && !open) {
+						Column(Modifier.padding(start = inset, top = shelfTop + 29.dp, end = 38.dp)) { LoadingShelf(105.dp, 4) }
 					}
 					key(layout, cards) {
 						AndroidFragment<HomeRowsFragment>(
 							arguments = arguments ?: Bundle.EMPTY,
 							modifier = Modifier
 								.padding(start = inset - 16.dp, top = shelfTop, end = if (featureMode) 32.dp else 0.dp)
-								.graphicsLayer { alpha = if (empty) 0f else 1f }
+								.graphicsLayer { alpha = if (empty || restoring != null || waiting) 0f else 1f }
 								.focusProperties { canFocus = !empty }
 								.onFocusChanged { shelfFocused = it.hasFocus }
 								.focusGroup()
@@ -297,7 +328,6 @@ class HomeFragment : Fragment() {
 								.onPreviewKeyEvent {
 									val rows = rowsSupportFragment
 									if (it.type == KeyEventType.KeyDown) {
-										returnCard = null
 										if (it.key != Key.DirectionUp) preferHero = false
 									}
 									when {

@@ -71,6 +71,31 @@ class RequestsTests : FunSpec({
 		updates.resolve(downloading.copy(status = "Pending")) shouldBe DownloadBadge("Pending", null)
 	}
 
+	test("Discover shows actual transfer progress once per title and quality without blending downloads") {
+		val updates = progress("""
+			{"type":"tv","tmdbId":9,"id":1,"is4k":false,"status":"Partial","downloadPercent":0},
+			{"type":"tv","tmdbId":9,"id":2,"is4k":false,"status":"Partial","downloadPercent":0},
+			{"type":"tv","tmdbId":9,"id":3,"is4k":true,"status":"Processing","downloadPercent":27},
+			{"type":"movie","tmdbId":9,"id":4,"is4k":false,"status":"Processing","downloadPercent":99}
+		""")
+		updates.activeDownloads() shouldBe listOf(0, 27, 99)
+	}
+
+	test("Discover hides missing progress, finished downloads and transfers that stopped moving") {
+		val key = """"type":"movie","tmdbId":9,"id":15,"is4k":false"""
+		for (state in listOf("queued", "paused", "stalled", "import", "attention")) {
+			progress("""{$key,"status":"Processing","downloadPercent":60,"transferState":"$state"}""")
+				.activeDownloads() shouldBe emptyList()
+		}
+		for (status in listOf("Available", "Pending", "Failed", "Deleted", "Declined", "Blocked")) {
+			progress("""{$key,"status":"$status","downloadPercent":60}""").activeDownloads() shouldBe emptyList()
+		}
+		progress("""{$key,"status":"Processing","downloadPercent":100}""").activeDownloads() shouldBe emptyList()
+		progress("""{$key,"status":"Processing","remainingBytes":0,"downloadPercent":99}""").activeDownloads() shouldBe emptyList()
+		progress("""{$key,"status":"Partial"}""").activeDownloads() shouldBe emptyList()
+		RequestProgress().activeDownloads() shouldBe emptyList()
+	}
+
 	test("Finished, missing and stopped downloads clear the previous percentage") {
 		val key = """"type":"movie","tmdbId":9,"id":15,"is4k":false"""
 		progress("""{$key,"status":"Available","downloadPercent":100}""").resolve(downloading) shouldBe DownloadBadge("Available", null)

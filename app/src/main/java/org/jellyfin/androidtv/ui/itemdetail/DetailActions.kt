@@ -135,6 +135,12 @@ internal fun FullDetailsFragment.showCinemaMenu(anchor: View, media: BaseItemDto
 		shuffleButton?.let { action(R.string.lbl_shuffle_all, R.drawable.ic_shuffle) { it.performClick() } }
 		if (mPrevItemId != null) mPrevButton?.let { action(R.string.lbl_previous_episode, R.drawable.ic_previous_episode) { it.performClick() } }
 	}
+	if (media.type == BaseItemKind.MOVIE || media.type == BaseItemKind.SERIES) {
+		val summary = view?.findViewById<org.jellyfin.androidtv.ui.ExpandableTextView>(R.id.fdSummaryText)
+		if (summary != null && !summary.text.isNullOrBlank()) {
+			action(R.string.full_synopsis, R.drawable.wave_info) { summary.performClick() }
+		}
+	}
 	heading(R.string.detail_manage)
 	favButton?.let {
 		val label = if (it.isActivated) R.string.lbl_remove_favorite else R.string.lbl_add_favorite

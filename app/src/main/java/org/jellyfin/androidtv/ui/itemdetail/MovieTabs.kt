@@ -46,6 +46,7 @@ import org.jellyfin.androidtv.databinding.MovieTabsBinding
 import org.jellyfin.androidtv.databinding.ViewRowDetailsBinding
 import org.jellyfin.androidtv.ui.home.cinemaRange
 import org.jellyfin.androidtv.ui.home.movieIntro
+import org.jellyfin.androidtv.ui.itemhandling.BaseItemPersonBaseRowItem
 import org.jellyfin.androidtv.ui.itemhandling.BaseRowItem
 import org.jellyfin.androidtv.ui.itemhandling.ItemRowAdapter
 import org.jellyfin.androidtv.ui.navigation.Destinations
@@ -78,6 +79,38 @@ class MovieTabSelection {
 		private set
 	var card = 0
 	var restoreCard = false
+	internal var seasonId: UUID? = null
+		private set
+	private var episodeId: UUID? = null
+	private var notice: Int? = null
+
+	internal fun chooseSeason(id: UUID) {
+		if (seasonId == id) return
+		seasonId = id
+		episodeId = null
+		notice = null
+		restoreCard = false
+		card = 0
+	}
+
+	internal fun rememberEpisode(season: UUID, item: Any?) {
+		seasonId = season
+		episodeId = (item as? BaseRowItem)?.itemId
+		notice = (item as? EpisodeNotice)?.start
+	}
+
+	// Guide notices are inserted after playback rows arrive. Positions alone go stale.
+	internal fun episodePosition(cards: List<Any>, next: BaseItemDto?): Int {
+		if (notice != null) {
+			val gap = cards.indexOfFirst { it is EpisodeNotice && it.start == notice }
+			if (gap >= 0) return gap
+		}
+		for (target in listOfNotNull(episodeId, next?.id)) {
+			val match = cards.indexOfFirst { it is BaseRowItem && it.itemId == target }
+			if (match >= 0) return match
+		}
+		return cards.indexOfFirst { it is BaseRowItem }.coerceAtLeast(0)
+	}
 
 	fun select(id: Long) {
 		if (section == id) return
@@ -87,6 +120,7 @@ class MovieTabSelection {
 	}
 }
 
+private const val EPISODES = -5L
 private const val CAST = 1L
 private const val CHAPTERS = 2L
 private const val SIMILAR = 5L
@@ -104,7 +138,7 @@ internal fun movieTabOrder(id: Long) = when (id) {
 	else -> 6 // Additional parts, all seasons and optional media stream diagnostics.
 }
 
-private class Tab(val id: Long, val label: String, var items: ObjectAdapter?, val season: BaseItemDto? = null) {
+private class Tab(val id: Long, val label: String, var items: ObjectAdapter?, var season: BaseItemDto? = null) {
 	// Keep non-playable notices out of the media adapter and playback queue.
 	var episodeSource: ItemRowAdapter? = null
 	var guidePending = false
@@ -128,7 +162,7 @@ class MovieTabs @JvmOverloads constructor(
 	private val host: FullDetailsFragment,
 	rows: MutableObjectAdapter<Row>,
 	private val selection: MovieTabSelection,
-	seasons: List<BaseItemDto> = emptyList(),
+	private val seasons: List<BaseItemDto> = emptyList(),
 ) {
 	private val api by host.inject<ApiClient>()
 	private val refresh by host.inject<DataRefreshService>()
@@ -157,14 +191,17 @@ class MovieTabs @JvmOverloads constructor(
 
 	fun refreshEpisodes() = reloadSeason?.invoke()
 
-	private val tabs = seasons.mapIndexed { index, season ->
-		Tab(-1000L - index, season.seasonLabel(), null, season)
-	} + buildList {
+	private val episodesTab = seasons.startingSeason(selection.seasonId, host.seriesNextEpisode)?.let {
+		Tab(EPISODES, host.getString(R.string.lbl_episodes), null, it)
+	}
+	private val tabs = listOfNotNull(episodesTab) + buildList {
 		rows.filterIsInstance<ListRow>().forEachIndexed { index, row ->
 			val header = row.headerItem ?: return@forEachIndexed
 			if (row.adapter is ItemRowAdapter || (host.mBaseItem.type == BaseItemKind.MOVIE && row.adapter.size() > 0)) {
 				val id = header.id.takeIf { it >= 0 } ?: (100L + index)
-				add(Tab(id, header.name.orEmpty(), row.adapter))
+				val label = if (id == SIMILAR && host.mBaseItem.type == BaseItemKind.SERIES)
+					host.getString(R.string.series_similar) else header.name.orEmpty()
+				add(Tab(id, label, row.adapter))
 			}
 		}
 		add(Tab(DETAILS, host.getString(R.string.movie_tab_details), null))
@@ -200,6 +237,7 @@ class MovieTabs @JvmOverloads constructor(
 		var failed = false
 		var enterWhenLoaded = false
 		fun currentButton() = current?.let { ui.tabRow.getChildAt(tabs.indexOf(it)) }
+		fun focusCard(): Boolean = grid.layoutManager?.findViewByPosition(grid.selectedPosition)?.requestFocus() == true || grid.requestFocus()
 		fun enterSection(): Boolean {
 			if (current?.season != null && current?.items == null) {
 				enterWhenLoaded = true
@@ -207,7 +245,7 @@ class MovieTabs @JvmOverloads constructor(
 				return true
 			}
 			if (ui.filmInfo.isVisible) return ui.filmInfo.requestFocus()
-			return bridge.itemCount > 0 && grid.requestFocus()
+			return bridge.itemCount > 0 && focusCard()
 		}
 		fun updateVisibility() {
 			val populated = current?.items != null && bridge.itemCount > 0
@@ -222,9 +260,9 @@ class MovieTabs @JvmOverloads constructor(
 			})
 			ui.filmInfo.isVisible = !season && current?.items == null
 			if (selection.restoreCard && populated) {
-				grid.selectedPosition = selection.card.coerceIn(0, bridge.itemCount - 1)
+				if (!season) grid.selectedPosition = selection.card.coerceIn(0, bridge.itemCount - 1)
 				grid.post {
-					if (selection.restoreCard && grid.isAttachedToWindow && grid.requestFocus()) {
+					if (selection.restoreCard && grid.isAttachedToWindow && focusCard()) {
 						selection.restoreCard = false
 					}
 				}
@@ -250,7 +288,7 @@ class MovieTabs @JvmOverloads constructor(
 					updateVisibility()
 					return@launch
 				}
-				if (tab !== current || host.mBaseItem.id != row.item.id) return@launch
+				if (tab !== current || tab.season?.id != season.id || host.mBaseItem.id != row.item.id) return@launch
 				val available = episodes.filter { it.locationType != LocationType.VIRTUAL }
 				val source = ItemRowAdapter(context, available, episodePresenter, null, true)
 				source.Retrieve()
@@ -263,18 +301,16 @@ class MovieTabs @JvmOverloads constructor(
 						val index = cards.indexOfFirst { ((it as? BaseRowItem)?.baseItem?.indexNumber ?: 0) > gap.start }
 						if (index < 0) cards.add(gap) else cards.add(index, gap)
 					}
+					val target = selection.episodePosition(cards, host.seriesNextEpisode)
 					display.replaceAll(cards)
 					if (tab.items !== display) {
 						tab.items = display
 						bridge.setAdapter(display)
 					}
-					if (cards.isNotEmpty() && !selection.restoreCard && !grid.hasFocus()) {
-						val target = host.seriesNextEpisode?.id
-						grid.selectedPosition = cards.indexOfFirst { it is BaseRowItem && it.itemId == target }.coerceAtLeast(0)
-					}
+					if (cards.isNotEmpty()) grid.selectedPosition = target
 					updateVisibility()
 					if (enterWhenLoaded && cards.isNotEmpty()) grid.post {
-						if (tab === current && currentButton()?.hasFocus() == true) grid.requestFocus()
+						if (tab === current && tab.items === display && currentButton()?.hasFocus() == true) focusCard()
 						enterWhenLoaded = false
 					}
 				}
@@ -312,7 +348,7 @@ class MovieTabs @JvmOverloads constructor(
 						val show = row.item.tmdbNumber() ?: return@launch
 						val year = row.item.productionYear ?: return@launch
 						val preview = client.seasonPreview(show, year) ?: return@launch
-						val latestSeason = tabs.mapNotNull { it.season?.indexNumber }.maxOrNull()
+						val latestSeason = seasons.mapNotNull { it.indexNumber }.maxOrNull()
 						val premiere = preview.upcomingSeasons.firstOrNull { it.number > number && number == latestSeason }
 						guide = client.episodes(show, number)
 						if (current === tab && tab.items === display && host.mBaseItem.id == row.item.id) {
@@ -333,7 +369,7 @@ class MovieTabs @JvmOverloads constructor(
 		}
 
 		reloadSeason = {
-			tabs.filter { it.season != null && it !== current }.forEach { it.items = null }
+			if (current !== episodesTab) episodesTab?.items = null
 			current?.let { fetchSeason(it) }
 		}
 
@@ -347,17 +383,25 @@ class MovieTabs @JvmOverloads constructor(
 				var seriesSummary: CharSequence? = null
 				var summaryVisible = false
 				var seriesCredit: CharSequence? = null
+				var creditVisibility = View.GONE
 				card.setOnFocusChangeListener { view, hasFocus ->
 					presenterFocus?.onFocusChange(view, hasFocus)
 					if (hasFocus) {
 						host.mCurrentItem = holder.item as? BaseRowItem
 						selection.card = holder.bindingAdapterPosition.coerceAtLeast(0)
+						current?.season?.let { selection.rememberEpisode(it.id, holder.item) }
+						val person = (holder.item as? BaseItemPersonBaseRowItem)?.person
 						val episode = host.mCurrentItem?.baseItem
+						if (person != null || episode?.type == BaseItemKind.EPISODE) {
+							seriesCredit = overview.fdMovieCredit.text
+							creditVisibility = overview.fdMovieCredit.visibility
+							overview.fdMovieCredit.isVisible = true
+						}
+						if (person != null) overview.fdMovieCredit.text = person.fullCredit()
 						if (row.item.type == BaseItemKind.SERIES && episode?.type == BaseItemKind.EPISODE) {
 							focusedEpisode = episode
 							summaryVisible = overview.fdSummaryText.isVisible
 							seriesSummary = overview.fdSummaryText.text
-							seriesCredit = overview.fdMovieCredit.text
 							val hidden = SilkfinPrefs.hideEpisode(context, episode)
 							overview.fdMovieCredit.text = listOfNotNull(
 								if (hidden) "Unwatched episode" else episode.name, episode.viewingHistory(),
@@ -370,7 +414,10 @@ class MovieTabs @JvmOverloads constructor(
 					} else {
 						if (focusedEpisode?.id == (holder.item as? BaseRowItem)?.itemId) focusedEpisode = null
 						if (host.mCurrentItem === holder.item) host.mCurrentItem = null
-						seriesCredit?.let { overview.fdMovieCredit.text = it }
+						seriesCredit?.let {
+							overview.fdMovieCredit.text = it
+							overview.fdMovieCredit.visibility = creditVisibility
+						}
 						seriesSummary?.let {
 							overview.fdSummaryText.text = it
 							overview.fdSummaryText.isVisible = summaryVisible
@@ -441,10 +488,10 @@ class MovieTabs @JvmOverloads constructor(
 				bridge.setAdapter(tab.items)
 				if (tab.season == null) tab.items?.registerObserver(observer)
 				else if (tab.items == null) fetchSeason(tab)
-				if (!selection.restoreCard && bridge.itemCount > 0) {
-					val resume = host.seriesNextEpisode?.id
-					grid.selectedPosition = if (tab.season == null || resume == null) 0 else
-						(0 until bridge.itemCount).firstOrNull { (tab.items?.get(it) as? BaseRowItem)?.itemId == resume } ?: 0
+				if ((!selection.restoreCard || tab.season != null) && bridge.itemCount > 0) {
+					val cards = tab.items as? MutableObjectAdapter<*>
+					grid.selectedPosition = if (tab.season != null && cards != null)
+						selection.episodePosition(cards.toList(), host.seriesNextEpisode) else 0
 				}
 				updateVisibility()
 			}
@@ -506,6 +553,44 @@ class MovieTabs @JvmOverloads constructor(
 				ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT,
 			).apply { if (index > 0) marginStart = 7.dp(context) })
 		}
+		episodesTab?.let { tab ->
+			ui.seasonPicker.apply {
+				isVisible = true
+				text = tab.season?.seasonLabel()
+				val arrow = context.getDrawable(R.drawable.wave_down)?.mutate()
+				arrow?.setBounds(0, 0, 15.dp(context), 15.dp(context))
+				setCompoundDrawablesRelative(null, null, arrow, null)
+				compoundDrawableTintList = textColors
+				setOnFocusChangeListener { _, focused -> if (focused) activate(tab) }
+				setOnClickListener {
+					activate(tab)
+					val active = tab.season ?: return@setOnClickListener
+					host.showSeasonPicker(seasons, active) { choice ->
+						if (choice.id != active.id) {
+							selection.chooseSeason(choice.id)
+							text = choice.seasonLabel()
+							tab.season = choice
+							tab.episodeSource = null
+							tab.items = null
+							bridge.setAdapter(null)
+							fetchSeason(tab)
+						}
+						currentButton()?.requestFocus()
+						enterSection()
+					}
+				}
+				setOnKeyListener { _, code, event ->
+					event.action == KeyEvent.ACTION_DOWN && when (code) {
+						KeyEvent.KEYCODE_DPAD_DOWN -> {
+							currentButton()?.requestFocus()
+							enterSection()
+						}
+						KeyEvent.KEYCODE_DPAD_UP -> overview.fdButtonRow.requestFocus()
+						else -> false
+					}
+				}
+			}
+		}
 		// Avoid empty tabs on servers without a collection, trailer or bonus clips.
 		// Never move focus as a late response arrives. Restore focus only on a return.
 		tabs.forEachIndexed { index, tab ->
@@ -564,11 +649,7 @@ class MovieTabs @JvmOverloads constructor(
 		for (button in row.actions) button.setOnKeyListener { _, code, event ->
 			event.action == KeyEvent.ACTION_DOWN && code == KeyEvent.KEYCODE_DPAD_DOWN && currentButton()?.requestFocus() == true
 		}
-		val nextSeason = host.seriesNextEpisode?.seasonId
-		activate(tabs.firstOrNull { it.id == selection.section }
-			?: tabs.firstOrNull { nextSeason != null && it.season?.id == nextSeason }
-			?: tabs.firstOrNull { it.season != null && it.season.indexNumber != 0 }
-			?: tabs.first())
+		activate(tabs.firstOrNull { it.id == selection.section } ?: tabs.first())
 		currentButton()?.let { button ->
 			ui.tabRow.post {
 				val scroll = ui.tabRow.parent as android.widget.HorizontalScrollView

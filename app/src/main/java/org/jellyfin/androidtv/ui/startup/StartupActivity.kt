@@ -42,6 +42,7 @@ import org.jellyfin.androidtv.ui.playback.MediaManager
 import org.jellyfin.androidtv.ui.startup.fragment.SelectServerFragment
 import org.jellyfin.androidtv.ui.startup.fragment.ServerFragment
 import org.jellyfin.androidtv.ui.startup.fragment.SplashFragment
+import org.jellyfin.androidtv.ui.startup.fragment.EXTRA_HOME_REVEAL
 import org.jellyfin.androidtv.ui.startup.fragment.StartupToolbarFragment
 import org.jellyfin.androidtv.util.applyTheme
 import org.jellyfin.androidtv.util.createBundle
@@ -95,7 +96,7 @@ class StartupActivity : FragmentActivity() {
 		binding.screensaver.isVisible = false
 		setContentView(binding.root)
 
-		if (!intent.getBooleanExtra(EXTRA_HIDE_SPLASH, false)) showSplash()
+		showSplash()
 
 		// Ensure basic permissions
 		networkPermissionsRequester.launch(arrayOf(Manifest.permission.INTERNET, Manifest.permission.ACCESS_NETWORK_STATE))
@@ -178,18 +179,28 @@ class StartupActivity : FragmentActivity() {
 			else -> null
 		}
 
+		val splash = (supportFragmentManager.findFragmentById(R.id.content_view) as? SplashFragment)
+			?.takeIf { destination == null && !intent.getBooleanExtra(EXTRA_HIDE_SPLASH, false) }
+		splash?.awaitReveal()
 		navigationRepository.reset(destination, true)
 
 		val intent = Intent(this, MainActivity::class.java)
+		if (splash != null) intent.putExtra(EXTRA_HOME_REVEAL, true)
 		// Clear navigation history
 		intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_TASK_ON_HOME)
 		Timber.i("Opening next activity $intent")
-		startActivity(intent)
-		finishAfterTransition()
+		if (splash != null) {
+			startActivity(intent, android.app.ActivityOptions.makeCustomAnimation(this, 0, 0).toBundle())
+			finish()
+		} else {
+			startActivity(intent)
+			finishAfterTransition()
+		}
 	}
 
 	// Fragment switching
 	private fun showSplash() {
+		if (intent.getBooleanExtra(EXTRA_HIDE_SPLASH, false)) return
 		// Prevent progress bar flashing
 		if (supportFragmentManager.findFragmentById(R.id.content_view) is SplashFragment) return
 

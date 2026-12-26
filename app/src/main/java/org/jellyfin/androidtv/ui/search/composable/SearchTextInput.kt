@@ -8,7 +8,9 @@ import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -76,11 +78,13 @@ fun SearchTextInput(
 				Row(
 					verticalAlignment = Alignment.CenterVertically,
 					modifier = Modifier
-						.background(JellyfinTheme.colorScheme.background.copy(alpha = 0.83f), JellyfinTheme.shapes.large)
-						.border(2.dp, color.first, JellyfinTheme.shapes.large)
-						.padding(12.dp)
+						.heightIn(min = 48.dp)
+						.background(JellyfinTheme.colorScheme.surface, JellyfinTheme.shapes.large)
+						.border(if (focused) 2.dp else .75.dp, if (focused) color.first else color.second.copy(alpha = .17f),
+							JellyfinTheme.shapes.large)
+						.padding(horizontal = 16.dp, vertical = 12.dp)
 				) {
-					Icon(ImageVector.vectorResource(R.drawable.cinema_search), contentDescription = null)
+					Icon(ImageVector.vectorResource(R.drawable.wave_search), null, Modifier.size(22.dp))
 					Spacer(Modifier.width(12.dp))
 					Box {
 						if (query.isBlank()) Text(placeholder, color = color.second.copy(alpha = 0.72f))

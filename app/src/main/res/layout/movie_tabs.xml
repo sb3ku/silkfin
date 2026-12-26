@@ -14,18 +14,42 @@
             android:layout_height="0.5dp"
             android:layout_gravity="bottom"
             android:background="#21FFFFFF" />
-        <HorizontalScrollView
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:focusable="false"
-            android:scrollbars="none"
-            android:overScrollMode="never">
-            <LinearLayout
-                android:id="@+id/tabRow"
+            android:orientation="horizontal">
+            <TextView
+                android:id="@+id/seasonPicker"
                 android:layout_width="wrap_content"
                 android:layout_height="match_parent"
-                android:orientation="horizontal" />
-        </HorizontalScrollView>
+                android:layout_marginEnd="8dp"
+                android:background="@drawable/movie_detail_action"
+                android:drawablePadding="6dp"
+                android:ellipsize="end"
+                android:focusable="true"
+                android:fontFamily="@font/inter_600"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:maxWidth="164dp"
+                android:paddingStart="12dp"
+                android:paddingEnd="9dp"
+                android:textColor="@drawable/button_default_text"
+                android:textSize="14sp"
+                android:visibility="gone" />
+            <HorizontalScrollView
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:focusable="false"
+                android:scrollbars="none"
+                android:overScrollMode="never">
+                <LinearLayout
+                    android:id="@+id/tabRow"
+                    android:layout_width="wrap_content"
+                    android:layout_height="match_parent"
+                    android:orientation="horizontal" />
+            </HorizontalScrollView>
+        </LinearLayout>
     </FrameLayout>
 
     <FrameLayout

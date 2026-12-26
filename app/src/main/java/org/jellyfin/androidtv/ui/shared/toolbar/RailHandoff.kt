@@ -11,7 +11,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import org.jellyfin.androidtv.ui.base.CinemaNight
@@ -30,6 +29,11 @@ internal class RailFrame(
 	fun matches(page: CinemaPage, libraryId: String?, genre: String?) =
 		!target.needsPreview(page, libraryId) && this.genre == genre
 }
+
+// Right/OK can arrive before the debounce ends. Never carry the previous section into this one.
+internal fun RailFrame?.forSelection(target: RailTarget, genre: String?, libraries: List<BaseItemDto>) =
+	if (this != null && this.target == target && this.genre == genre) this
+	else RailFrame(target, genre, null, libraries)
 
 internal class RailHandoff {
 	var current by mutableStateOf<RailFrame?>(null)
@@ -57,11 +61,8 @@ internal class RailHandoff {
 			val start = if (frame.genre == null) 242.5f else 441f
 			val inset = remember { Animatable(if (reduced) 87f else start) }
 			LaunchedEffect(frame) {
-				if (!reduced) inset.animateTo(87f, tween(240))
-			}
-			LaunchedEffect(frame) {
-				// Cover the platform fragment fade as well as late or empty rows.
-				delay(context.resources.getInteger(android.R.integer.config_mediumAnimTime).toLong())
+				if (!reduced) inset.animateTo(87f, tween(195))
+				// This overlay owns the only transition. Reveal the destination as soon as it binds.
 				withTimeoutOrNull(1800) { snapshotFlow { frame.ready }.first { it } }
 				withFrameNanos { }
 				withFrameNanos { }
@@ -70,7 +71,7 @@ internal class RailHandoff {
 			}
 			Box(Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha.value }
 				.background(CinemaNight).clearAndSetSemantics { }) {
-				DrawerPreview(frame.titles, frame.target, frame.genre, frame.libraries, inset.value.dp)
+				DrawerPreview(frame.titles, frame.target, frame.genre, frame.libraries, 87.dp) { inset.value - 87f }
 			}
 		}
 	}

@@ -202,23 +202,19 @@ internal fun CinemaShelfCard(item: BaseItemDto, focused: Boolean, landscape: Boo
 				BaseItemKind.SERIES -> "TV show"
 				else -> if (episode) "Episode" else "Video"
 			}
-			Row(Modifier.padding(start = 1.5.dp, top = 10.dp).heightIn(min = 16.dp),
-				verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-				Text(label, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFE9E9EB),
-					letterSpacing = (-0.2).sp, maxLines = 1)
-				if (remaining.isNotBlank()) {
-					Box(Modifier.size(2.dp).background(Color(0xB8C9CBD1), CircleShape))
-					Text(remaining, color = Color(0xFFBDBEC5), fontSize = 12.sp, lineHeight = 16.sp,
-						letterSpacing = (-0.2).sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-				}
-			}
-			val subtitle = when {
+			val name = when {
 				hide -> "Unwatched episode"
 				item.type == BaseItemKind.MOVIE -> movieCaption(title.orEmpty())
-				else -> item.name?.takeIf { it.isNotBlank() } ?: title.orEmpty()
+				else -> item.name?.takeIf(String::isNotBlank) ?: title.orEmpty()
 			}
-			Text(subtitle, Modifier.width(width).padding(start = 1.5.dp, top = 6.dp).heightIn(min = 16.dp),
-				fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = (-0.22).sp, color = if (focused) CinemaText else Color(0xFFA6A8B1),
+			Text(name, Modifier.width(width).padding(start = 1.5.dp, top = 10.dp).heightIn(min = 16.dp),
+				fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold,
+				letterSpacing = (-0.24).sp, color = if (focused) CinemaText else Color(0xFFE9E9EB),
+				maxLines = 1, overflow = TextOverflow.Ellipsis)
+			Text(if (remaining.isBlank()) label else "$label  ·  $remaining",
+				Modifier.width(width).padding(start = 1.5.dp, top = 5.dp).heightIn(min = 16.dp),
+				fontSize = 11.5.sp, lineHeight = 16.sp, letterSpacing = (-0.14).sp,
+				color = if (focused) Color(0xFFD1D2D7) else Color(0xFFB5B6C0),
 				maxLines = 1, overflow = TextOverflow.Ellipsis)
 		}
 	}

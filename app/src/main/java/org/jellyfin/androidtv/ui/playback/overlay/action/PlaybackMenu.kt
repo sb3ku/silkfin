@@ -28,6 +28,14 @@ import org.jellyfin.androidtv.ui.playback.overlay.VideoPlayerAdapter
 import org.jellyfin.androidtv.ui.settings.SilkfinPrefs
 import org.jellyfin.androidtv.util.dp
 
+private const val PANEL_WIDTH = 342
+private const val PANEL_EDGE = 36
+
+// Reserve only the part of the subtitle canvas under the end panel, including
+// the gap beside it. Pillarboxed video can already have an inset on that side.
+internal fun captionEndPadding(width: Int, gap: Int, panel: Int, saved: Int): Int =
+	maxOf(saved, (panel - gap).coerceIn(0, width.coerceAtLeast(0) / 2))
+
 internal data class PlaybackChoice(
 	val title: String,
 	val detail: String? = null,
@@ -79,14 +87,27 @@ internal abstract class PlaybackMenuAction(
 			is SelectAudioAction -> captionMenu(playbackController, context)
 			else -> null
 		}?.takeIf { it.choices.isNotEmpty() }
+		val captions = video?.subtitleView
+		val originalEnd = captions?.paddingEnd ?: 0
+		fun endInset(pixels: Int) {
+			captions?.run { setPaddingRelative(paddingStart, paddingTop, pixels, paddingBottom) }
+		}
 		popup = PlaybackPicker(context, menu, video?.videoSurfaceView as? SurfaceView, peer).apply {
 			setOnDismissListener {
 				if (popup === this) {
 					popup = null
+					endInset(originalEnd)
 					if (overlay.view != null) overlay.setFading(true)
 				}
 			}
 			show()
+			captions?.run {
+				val position = IntArray(2)
+				getLocationInWindow(position)
+				val gap = if (layoutDirection == View.LAYOUT_DIRECTION_RTL) position[0]
+					else rootView.width - position[0] - width
+				endInset(captionEndPadding(width, gap, (PANEL_WIDTH + PANEL_EDGE + 12).dp(context), originalEnd))
+			}
 		}
 	}
 
@@ -99,7 +120,7 @@ internal abstract class PlaybackMenuAction(
 private class PlaybackPicker(context: Context, private val root: PlaybackMenu, video: SurfaceView?, peer: PlaybackMenu?) : Dialog(context) {
 	private val ivory = 0xfff9f8f3.toInt()
 	private val muted = 0xffc7c7cf.toInt()
-	private val charcoal = 0xff222220.toInt()
+	private val charcoal = 0xff202126.toInt()
 	private val padding = 12.dp(context)
 	private val reduceMotion = SilkfinPrefs.reduceMotion(context)
 	private val tabs = if (peer == null) emptyList() else if (root.title == "Audio") listOf(peer, root) else listOf(root, peer)
@@ -114,11 +135,11 @@ private class PlaybackPicker(context: Context, private val root: PlaybackMenu, v
 		setContentView(panel)
 		window?.apply {
 			setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-			setDimAmount(0.22f)
+			setDimAmount(0.06f)
 			if (reduceMotion) setWindowAnimations(0)
 			setGravity(Gravity.END or Gravity.CENTER_VERTICAL)
-			attributes = attributes.apply { x = 36.dp(context) }
-			setLayout(342.dp(context), WRAP_CONTENT)
+			attributes = attributes.apply { x = PANEL_EDGE.dp(context) }
+			setLayout(PANEL_WIDTH.dp(context), WRAP_CONTENT)
 		}
 		panel.playbackGlass(window, video)
 		panel.setPadding(padding)
@@ -191,7 +212,7 @@ private class PlaybackPicker(context: Context, private val root: PlaybackMenu, v
 				addView(ImageView(context).apply {
 					setImageResource(glyph)
 					setColorFilter(ivory)
-				}, 21.dp(context), 21.dp(context))
+				}, 20.dp(context), 20.dp(context))
 				addView(label(menu.title, 20f).apply {
 					letterSpacing = -.025f
 					setPadding(10.dp(context), 0, 0, 0)
@@ -225,16 +246,16 @@ private class PlaybackPicker(context: Context, private val root: PlaybackMenu, v
 				topMargin = 3.dp(context)
 			})
 		}
-		val width = View.MeasureSpec.makeMeasureSpec(342.dp(context) - 2 * padding, View.MeasureSpec.EXACTLY)
+		val width = View.MeasureSpec.makeMeasureSpec(PANEL_WIDTH.dp(context) - 2 * padding, View.MeasureSpec.EXACTLY)
 		rows.measure(width, View.MeasureSpec.UNSPECIFIED)
 		// Keep the tabs stationary when one track list is much shorter than the other.
 		val listHeight = if (showingTabs) tabs.maxOf { it.choices.size } * 61.dp(context) else rows.measuredHeight
 		panel.addView(list, MATCH_PARENT, minOf(maxHeight, listHeight))
 		if (animate && !reduceMotion) {
-			list.alpha = .18f
-			val distance = 12.dp(context).toFloat()
+			list.alpha = .57f
+			val distance = 8.dp(context).toFloat()
 			list.translationX = if (fromLeft) -distance else distance
-			list.animate().alpha(1f).translationX(0f).setDuration(180L)
+			list.animate().alpha(1f).translationX(0f).setDuration(145L)
 				.setInterpolator(DecelerateInterpolator()).start()
 		}
 		// Update only text in-place, preserving D-pad focus and scroll position.
@@ -258,7 +279,7 @@ private class PlaybackPicker(context: Context, private val root: PlaybackMenu, v
 		target.requestFocus()
 		list.post {
 			if (!list.isAttachedToWindow || page !== menu) return@post
-			target.requestFocus()
+			if (rows.findFocus() !== target) return@post
 			list.scrollTo(0, target.top - (list.height - target.height) / 2)
 		}
 	}
@@ -295,7 +316,7 @@ private class PlaybackPicker(context: Context, private val root: PlaybackMenu, v
 		setOnFocusChangeListener { _, focused ->
 			val ink = if (focused) charcoal else ivory
 			if (!reduceMotion) {
-				getChildAt(0).animate().translationX(if (focused) 4.dp(context).toFloat() else 0f).setDuration(180L).start()
+				getChildAt(0).animate().translationX(if (focused) 4.dp(context).toFloat() else 0f).setDuration(145L).start()
 			}
 			(background as GradientDrawable).setColor(when {
 				focused -> ivory

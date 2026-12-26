@@ -263,11 +263,11 @@ internal fun CinemaPreview(row: BaseRowItem?, spotlight: BaseItemDto?, feature: 
 		targetState = Triple(item, title, summary),
 		contentKey = { it.first?.id ?: it.second },
 		transitionSpec = {
-			if (reduced) fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+			(if (reduced) fadeIn(tween(0)) togetherWith fadeOut(tween(0))
 			else if (feature) {
-				(fadeIn(tween(300, 100)) + slideInVertically(tween(320, 80)) { it / 22 }) togetherWith
-					(fadeOut(tween(140)) + slideOutVertically(tween(160)) { -it / 34 })
-			} else fadeIn(tween(230, 85)) togetherWith fadeOut(tween(115))
+				(fadeIn(tween(160, 50)) + slideInVertically(tween(180, 30)) { it / 40 }) togetherWith
+					(fadeOut(tween(90)) + slideOutVertically(tween(100)) { -it / 48 })
+			} else fadeIn(tween(135, 45)) togetherWith fadeOut(tween(85))).using(null)
 		},
 		label = "Title preview",
 	) { (media, name, synopsis) ->

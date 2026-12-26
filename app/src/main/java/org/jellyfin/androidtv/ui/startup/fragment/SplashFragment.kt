@@ -1,96 +1,86 @@
 // Modified for Reelshade on 2026-12-24. See CHANGES.md.
 package org.jellyfin.androidtv.ui.startup.fragment
 
+import android.content.Context
+import android.graphics.drawable.Animatable2
+import android.graphics.drawable.AnimatedVectorDrawable
+import android.graphics.drawable.Drawable
 import android.os.Bundle
+import android.view.Gravity
 import android.view.LayoutInflater
+import android.view.View
 import android.view.ViewGroup
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.LinearOutSlowInEasing
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.size
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
+import android.widget.FrameLayout
+import android.widget.ImageView
+import androidx.core.view.doOnPreDraw
 import androidx.fragment.app.Fragment
-import androidx.fragment.compose.content
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import org.jellyfin.androidtv.R
 import org.jellyfin.androidtv.auth.repository.ServerRepository
 import org.jellyfin.androidtv.data.service.BackgroundService
-import org.jellyfin.androidtv.ui.background.AppBackground
-import org.jellyfin.androidtv.ui.base.JellyfinTheme
-import org.koin.compose.koinInject
+import org.jellyfin.androidtv.ui.settings.SilkfinPrefs
+import org.jellyfin.androidtv.util.dp
+import org.koin.android.ext.android.inject
 
-@Composable
-fun SplashScreen() {
-	val serverRepository = koinInject<ServerRepository>()
-	val backgroundService = koinInject<BackgroundService>()
-	val currentServer by serverRepository.currentServer.collectAsState()
+internal const val EXTRA_HOME_REVEAL = "silkfin.showHomeReveal"
 
-	LaunchedEffect(currentServer) {
-		if (currentServer != null) backgroundService.setBackground(currentServer!!)
-		else backgroundService.clearBackgrounds()
-	}
+internal fun launchWordmark(context: Context, still: Boolean = true) = ImageView(context).apply {
+	contentDescription = context.getString(R.string.app_name)
+	setImageResource(if (still) R.drawable.btr_nav_wordmark else R.drawable.silkfin_arrival)
+}
 
-	AppBackground()
-	val reduced = org.jellyfin.androidtv.ui.settings.SilkfinPrefs.reduceMotion(androidx.compose.ui.platform.LocalContext.current)
-	val reveal = remember { Animatable(if (reduced) 1f else 0f) }
-	LaunchedEffect(Unit) { if (!reduced) reveal.animateTo(1f, tween(640, easing = LinearEasing)) }
-
-	// The vector already contains the mark. Split in the empty gap between
-	// the ribbons and the lettering so both settle at their original positions.
-	val artwork = painterResource(R.drawable.btr_nav_wordmark)
-	val dimensions = Modifier.size(244.dp, 66.5.dp)
-	val gap = .30f
-	Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-		Image(
-			painter = artwork, contentDescription = null,
-			modifier = dimensions.graphicsLayer {
-				val progress = LinearOutSlowInEasing.transform((reveal.value / .82f).coerceIn(0f, 1f))
-				transformOrigin = TransformOrigin(.153f, .5f)
-				alpha = .35f + .65f * progress
-				scaleX = .87f + .13f * progress
-				scaleY = scaleX
-				translationX = size.width * .347f * (1f - progress)
-			}.drawWithContent {
-				clipRect(right = size.width * gap) { this@drawWithContent.drawContent() }
-			},
-		)
-		Image(
-			painter = artwork, contentDescription = stringResource(R.string.app_name),
-			modifier = dimensions.graphicsLayer {
-				val progress = LinearOutSlowInEasing.transform(((reveal.value - .27f) / .73f).coerceIn(0f, 1f))
-				alpha = progress
-				translationX = 12.dp.toPx() * (1f - progress)
-			}.drawWithContent {
-				clipRect(left = size.width * gap) { this@drawWithContent.drawContent() }
-			},
-		)
-	}
+internal fun launchFrame(context: Context, wordmark: ImageView) = FrameLayout(context).apply {
+	layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+	addView(wordmark, FrameLayout.LayoutParams(244.dp(context), 67.dp(context), Gravity.CENTER))
 }
 
 class SplashFragment : Fragment() {
-	override fun onCreateView(
-		inflater: LayoutInflater,
-		container: ViewGroup?,
-		savedInstanceState: Bundle?
-	) = content {
-		JellyfinTheme {
-			SplashScreen()
+	private val serverRepository by inject<ServerRepository>()
+	private val backgroundService by inject<BackgroundService>()
+	private val finished = CompletableDeferred<Unit>()
+	private var logo: AnimatedVectorDrawable? = null
+
+	override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
+		val context = inflater.context
+		val still = savedInstanceState != null || SilkfinPrefs.reduceMotion(context)
+		val wordmark = launchWordmark(context, still)
+		// One vector, one draw surface. Android can animate its ribbons while
+		// the main thread prepares the library. Never replay on recreation.
+		val motion = wordmark.drawable as? AnimatedVectorDrawable
+		logo = motion
+		if (motion == null) finished.complete(Unit)
+		else wordmark.doOnPreDraw {
+			motion.registerAnimationCallback(object : Animatable2.AnimationCallback() {
+				override fun onAnimationEnd(drawable: Drawable?) { finished.complete(Unit) }
+			})
+			motion.start()
 		}
+		return launchFrame(context, wordmark)
+	}
+
+	override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+		// StartupActivity already owns the full-screen background.
+		viewLifecycleOwner.lifecycleScope.launch {
+			serverRepository.currentServer.collect { server ->
+				if (server != null) backgroundService.setBackground(server)
+				else backgroundService.clearBackgrounds()
+			}
+		}
+	}
+
+	suspend fun awaitReveal() {
+		// Do not block sign-in if a device suppresses drawable callbacks.
+		withTimeoutOrNull(775) { finished.await() }
+	}
+
+	override fun onDestroyView() {
+		logo?.clearAnimationCallbacks()
+		logo?.stop()
+		logo = null
+		finished.complete(Unit)
+		super.onDestroyView()
 	}
 }

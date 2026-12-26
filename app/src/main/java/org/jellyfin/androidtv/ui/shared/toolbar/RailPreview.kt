@@ -33,15 +33,28 @@ internal fun RailPreview(
 	target: RailTarget, libraries: List<BaseItemDto>, genre: String?, reduced: Boolean,
 	onFrame: (RailFrame?) -> Unit, shortcuts: @Composable () -> Unit,
 ) {
-	// This composition is keyed by destination. Moving on cancels work for the old section.
-	val fade = remember { Animatable(0f) }
-	var settled by remember { mutableStateOf(false) }
-	LaunchedEffect(Unit) {
+	// Keep the last preview mounted while the D-pad repeats. Only the settled
+	// destination gets a new composition, and Right/OK still use live focus.
+	var shown by remember { mutableStateOf<Pair<RailTarget, String?>?>(null) }
+	LaunchedEffect(target, genre) {
 		delay(125)
-		settled = true
+		shown = target to genre
+	}
+	val visible = shown ?: return
+	val fade = remember { Animatable(if (reduced) 1f else 0f) }
+	LaunchedEffect(reduced) {
 		if (reduced) fade.snapTo(1f) else fade.animateTo(1f, tween(145))
 	}
-	if (!settled) return
+	key(visible) {
+		RailPreviewContent(visible.first, libraries, visible.second, { fade.value }, onFrame, shortcuts)
+	}
+}
+
+@Composable
+private fun RailPreviewContent(
+	target: RailTarget, libraries: List<BaseItemDto>, genre: String?, opacity: () -> Float,
+	onFrame: (RailFrame?) -> Unit, shortcuts: @Composable () -> Unit,
+) {
 	val client = LocalRequestAccess.current.client
 	val page = target.page
 	val inset = when (page) {
@@ -49,7 +62,7 @@ internal fun RailPreview(
 		CinemaPage.Personal -> 201.dp
 		else -> 0.dp
 	}
-	Box(Modifier.fillMaxSize().graphicsLayer { alpha = fade.value }.background(CinemaNight)
+	Box(Modifier.fillMaxSize().graphicsLayer { alpha = opacity() }.background(CinemaNight)
 		.focusProperties { onEnter = { cancelFocusChange() } }.focusGroup().clearAndSetSemantics { }) {
 		Box(Modifier.fillMaxSize().graphicsLayer {
 			transformOrigin = TransformOrigin(0f, .5f)
@@ -67,11 +80,8 @@ internal fun RailPreview(
 					if (client != null) Text("Type to browse your library. Submit a title to include Seerr results.",
 						Modifier.padding(top = 18.dp), color = CinemaText, fontSize = 15.sp)
 				}
-				CinemaPage.Requests -> if (client != null) Column(
-					Modifier.fillMaxSize().padding(start = 87.dp, end = 37.5.dp, top = 22.dp),
-				) {
-					DiscoverRows(client, remember { FocusRequester() }, FocusRequester.Cancel, {}, {}, {}, {})
-				}
+				CinemaPage.Requests -> if (client != null)
+					DiscoverRows(client, remember { FocusRequester() }, FocusRequester.Cancel, {}, {}, {})
 				else -> {
 					val titles = drawerItems(target, genre)
 					DisposableEffect(target, genre, titles, libraries) {

@@ -116,10 +116,10 @@ internal fun CinemaPlayer(
 	val chapters = TransportButton.CHAPTERS
 	val bottom = Color(0xdf080909)
 	val backdrop = if (showStrip) Brush.verticalGradient(
-		.0f to Color(0x9a000000), .18f to Color.Transparent, .37f to Color.Transparent, .50f to Color(0x22020204),
+		.0f to Color(0x9a000000), .18f to Color.Transparent, .54f to Color.Transparent, .57f to Color(0x14020204),
 		.69f to Color(0xbd080909), .86f to bottom, 1f to bottom,
 	) else Brush.verticalGradient(
-		.0f to Color(0xad000000), .18f to Color.Transparent, .56f to Color.Transparent,
+		.0f to Color(0xad000000), .18f to Color.Transparent, .675f to Color.Transparent,
 		.76f to Color(0xac080909), 1f to bottom,
 	)
 	Box(Modifier.fillMaxSize().background(backdrop)) {
@@ -240,17 +240,20 @@ private fun PauseDetails(media: TransportMedia, showStrip: Boolean, reduced: Boo
 	val episode = details.type == BaseItemKind.EPISODE
 	val title = if (episode) details.seriesName ?: media.name else media.name
 	val caption = if (episode) details.getDisplayName(LocalContext.current) else details.productionYear?.toString()
-	Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(
-		0f to Color(0xe5090908), .29f to Color(0xbc090908), .43f to Color(0x94090908), .72f to Color.Transparent,
-	)))
-	Column(Modifier.padding(start = 40.dp, top = 82.dp).width(370.dp).reveal(reduced),
-		verticalArrangement = Arrangement.spacedBy(11.dp)) {
-		CinemaTitle(title, details, Modifier.width(318.dp).height(71.dp))
+	// Media3 draws text below this view. End the scrim above its caption band,
+	// including three-line cues wrapped to the side of the audio picker.
+	Box(Modifier.fillMaxWidth().height(if (showStrip) 193.dp else 266.dp)
+		.background(Brush.verticalGradient(
+			0f to Color(0x96080909), .67f to Color(0xA9080909), 1f to Color.Transparent,
+		)))
+	Column(Modifier.padding(start = 40.dp, top = 72.dp).width(370.dp).reveal(reduced),
+		verticalArrangement = Arrangement.spacedBy(8.dp)) {
+		CinemaTitle(title, details, Modifier.width(318.dp).height(if (showStrip) 54.dp else 66.dp))
 		if (!caption.isNullOrBlank()) Text(caption, color = CinemaIvory,
 			fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
 		val summary = details.overview?.trim()
-		if (!summary.isNullOrBlank()) Text(summary, color = Color(0xffdeddd8),
-			fontSize = 13.sp, lineHeight = 19.sp, maxLines = if (showStrip) 2 else 3, overflow = TextOverflow.Ellipsis)
+		if (!showStrip && !summary.isNullOrBlank()) Text(summary, color = Color(0xfff2f1eb),
+			fontSize = 13.sp, lineHeight = 19.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
 	}
 }
 

@@ -173,11 +173,11 @@ class SearchFragment : Fragment() {
 					)
 					if (canRequest) {
 						ButtonBase(
-							modifier = Modifier.height(45.dp).focusRequester(requestFocus),
+							modifier = Modifier.height(48.dp).focusRequester(requestFocus),
 							colors = navigationColors(Color(0xFF2A2B30)),
 							onClick = ::submit,
 						) {
-							Text("Search all", Modifier.padding(horizontal = 16.dp).align(Alignment.Center))
+							Text("Search all", Modifier.padding(horizontal = 16.dp).align(Alignment.Center), fontWeight = FontWeight.SemiBold)
 						}
 					}
 				}
@@ -187,7 +187,7 @@ class SearchFragment : Fragment() {
 						Modifier.padding(start = 56.dp, top = 20.dp), color = CinemaMuted, fontSize = 14.sp)
 				}
 				if (query.text.isNotBlank() && results.isNotEmpty() && results.all { it.items.isEmpty() }) {
-					Text("No matches in your library", Modifier.padding(start = 56.dp, top = 20.dp), fontSize = 15.sp)
+					Text("No matches in your library", Modifier.padding(start = 56.dp, top = 20.dp), color = CinemaMuted, fontSize = 14.sp)
 				}
 				// The leanback code has its own awful focus handling that doesn't work properly with Compose view inteop to workaround this
 				// issue we add custom behavior that only allows focus exit when the current selected row is the first one. Additionally when

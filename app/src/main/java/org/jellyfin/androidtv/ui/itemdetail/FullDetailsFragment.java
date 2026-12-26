@@ -211,9 +211,8 @@ public class FullDetailsFragment extends Fragment implements RecordingIndicatorV
             return null;
         });
 
+        backgroundService.getValue().prepareDetails(mItemId);
         loadItem(mItemId);
-
-        org.jellyfin.androidtv.ui.settings.CinemaTransition.enter(binding.getRoot(), mItemId);
         return binding.getRoot();
     }
 
@@ -270,14 +269,17 @@ public class FullDetailsFragment extends Fragment implements RecordingIndicatorV
                             mBaseItem = item;
                             if (mResumeButton != null) {
                                 boolean resumeVisible = (mBaseItem.getType() == BaseItemKind.SERIES && !mBaseItem.getUserData().getPlayed()) || JavaCompat.getCanResume(mBaseItem);
+                                // The refresh can finish after the viewer has moved to a tab or episode.
+                                boolean updateFocus = isResumed() && mCurrentItem == null && (mResumeButton.hasFocus()
+                                        || (playButton != null && playButton.hasFocus()) || requireActivity().getCurrentFocus() == null);
                                 mResumeButton.setVisibility(resumeVisible ? View.VISIBLE : View.GONE);
                                 if (JavaCompat.getCanResume(mBaseItem)) {
                                     mResumeButton.setLabel(getString(R.string.lbl_resume_from, TimeUtils.formatMillis(Math.max(0L, mBaseItem.getUserData().getPlaybackPositionTicks() / 10000 - getResumePreroll()))));
                                 }
                                 showMoreButtonIfNeeded();
-                                if (resumeVisible) {
+                                if (updateFocus && resumeVisible) {
                                     mResumeButton.requestFocus();
-                                } else if (playButton != null && ViewKt.isVisible(playButton)) {
+                                } else if (updateFocus && playButton != null && ViewKt.isVisible(playButton)) {
                                     playButton.requestFocus();
                                 }
                             }

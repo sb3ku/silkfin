@@ -19,6 +19,14 @@ class CinemaSpotlightTests : FunSpec({
 		backdropImageTags = listOf("still"),
 	)
 
+	test("A daily pick uses only the last unpinned slot in the default rotation") {
+		val films = (1..7).map { movie("Film $it") }
+		val low = mapOf(films.last().id to 1)
+		featureCandidates(films, emptyList(), emptySet(), 0, low, 1) shouldBe films.take(4) + films[5]
+		featureCandidates(films, emptyList(), emptySet(), 0, low, 2) shouldBe films.take(5)
+		featureCandidates(films, films.take(5), emptySet(), 0, low, 1) shouldBe films.take(5)
+		featureCandidates(films, emptyList(), emptySet(), 1, low, 1) shouldBe films.take(5)
+	}
 	test("The design feature leads only if a playable copy with full artwork exists") {
 		val first = movie("La La Land", 2016)
 		val feature = movie("Drive", 2011)

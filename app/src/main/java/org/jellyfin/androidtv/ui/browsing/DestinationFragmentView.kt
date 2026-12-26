@@ -14,7 +14,11 @@ import androidx.fragment.app.FragmentContainerView
 import androidx.fragment.app.FragmentManager
 import androidx.fragment.app.FragmentTransaction
 import org.jellyfin.androidtv.R
+import org.jellyfin.androidtv.ui.home.HomeFragment
 import org.jellyfin.androidtv.ui.navigation.NavigationAction
+import org.jellyfin.androidtv.ui.requests.RequestsFragment
+import org.jellyfin.androidtv.ui.search.SearchFragment
+import org.jellyfin.androidtv.ui.settings.SilkfinPrefs
 import org.jellyfin.androidtv.util.createBundle
 import timber.log.Timber
 import java.util.Stack
@@ -145,7 +149,11 @@ class DestinationFragmentView @JvmOverloads constructor(
 		transaction.apply {
 			// Set options
 			setReorderingAllowed(true)
-			setCustomAnimations(R.anim.fade_in, R.anim.fade_out, R.anim.fade_in, R.anim.fade_out)
+			// The sidebar shell already owns its entrance, including Back from Details.
+			if (fragment !is HomeFragment && fragment !is SearchFragment && fragment !is RequestsFragment &&
+				!SilkfinPrefs.reduceMotion(context)) {
+				setCustomAnimations(R.anim.fade_in, R.anim.fade_out)
+			}
 
 			// Detach current fragment
 			fragmentManager.findFragmentByTag(FRAGMENT_TAG_CONTENT)?.let(::detach)

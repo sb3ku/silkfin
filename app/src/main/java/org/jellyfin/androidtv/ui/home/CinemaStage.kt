@@ -47,6 +47,7 @@ import org.jellyfin.androidtv.R
 import org.jellyfin.androidtv.data.repository.ItemRepository
 import org.jellyfin.androidtv.data.service.BackgroundService
 import org.jellyfin.androidtv.ui.base.CinemaNight
+import org.jellyfin.androidtv.ui.itemhandling.BaseRowItem
 import org.jellyfin.androidtv.ui.base.CinemaText
 import org.jellyfin.androidtv.ui.base.Icon
 import org.jellyfin.androidtv.ui.base.Text
@@ -107,20 +108,48 @@ internal fun artworkTint(pixels: IntArray): Color {
 
 internal val LocalHomeTint = compositionLocalOf { mutableStateOf(CinemaNight) }
 
+internal data class HomeStage(val row: BaseRowItem?, val header: BaseItemDto?, val image: ImageBitmap?)
+
+// Keep the last complete pair while the remote crosses a shelf. A slow or absent
+// image must never delay an action, or put another film's art behind a new title.
 @Composable
-internal fun CinemaBackdrop(item: BaseItemDto?, drawer: CinemaDrawer, feature: Boolean, allowPreview: Boolean, column: Int = 0) {
+internal fun rememberHomeStage(row: BaseRowItem?, header: BaseItemDto?, feature: Boolean): HomeStage {
+	val item = header ?: row?.baseItem
 	val context = LocalContext.current
 	val reduced = SilkfinPrefs.reduceMotion(context)
-	val adaptive = SilkfinPrefs.adaptive(context)
 	val hide = item?.let { SilkfinPrefs.hideEpisode(context, it) } == true
 	val service = koinInject<BackgroundService>()
 	val owner = LocalLifecycleOwner.current
 	LaunchedEffect(item?.id, owner, hide) {
 		owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-			service.setBackground(if (hide) item?.copy(backdropImageTags = emptyList(), imageTags = emptyMap()) else item)
+			service.setBackground(item)
 		}
 	}
-	val background by service.currentBackground.collectAsState()
+	val frame by service.currentFrame.collectAsState()
+	val matched = frame.id == item?.id && item != null
+	val ready = matched || item == null || reduced || hide || feature || header != null
+	var expired by remember(item?.id) { mutableStateOf(false) }
+	LaunchedEffect(item?.id, ready) {
+		if (!ready) {
+			kotlinx.coroutines.delay(190)
+			expired = true
+		}
+	}
+	val target = HomeStage(row, header, frame.image.takeIf { matched && !hide })
+	var previous by remember(feature, owner) { mutableStateOf<HomeStage?>(null) }
+	if (!ready && !expired) previous?.let { return it }
+	SideEffect { previous = target }
+	return target
+}
+
+@Composable
+internal fun CinemaBackdrop(stage: HomeStage, drawer: CinemaDrawer, feature: Boolean, allowPreview: Boolean) {
+	val item = stage.header
+	val context = LocalContext.current
+	val reduced = SilkfinPrefs.reduceMotion(context)
+	val adaptive = SilkfinPrefs.adaptive(context)
+	val service = koinInject<BackgroundService>()
+	val background = stage.image
 	val blur by service.blurBackground.collectAsState()
 	val tint by produceState(CinemaNight, background, adaptive) {
 		val image = background
@@ -128,17 +157,16 @@ internal fun CinemaBackdrop(item: BaseItemDto?, drawer: CinemaDrawer, feature: B
 			try { ambientColor(image) } catch (_: RuntimeException) { CinemaNight }
 		}
 	}
-	val ambient by animateColorAsState(tint, tween(if (reduced) 0 else 640), label = "Ambient color")
+	val ambient by animateColorAsState(tint, tween(if (reduced) 0 else 225), label = "Ambient color")
 	val shared = LocalHomeTint.current
 	SideEffect { shared.value = ambient }
-	val motion = if (reduced) 0 else 300
+	val motion = if (reduced) 0 else 210
 	val wide = drawer == CinemaDrawer.Closed
 	val sub = drawer == CinemaDrawer.Genres
 	val featured = wide && feature
-	val artWidth = if (featured) 960 else if (wide) 738 else 690
-	val left = if (featured) 0 else if (wide) 237 else if (sub) 379 else 329
-	val offset = if (wide && !featured && !reduced) column.coerceIn(0, 6) * 1.65f else 0f
-	val artLeft = animateDpAsState((left - offset).dp, tween(motion), label = "Artwork position")
+	val artWidth = if (featured) 960 else if (wide) 762 else 690
+	val left = if (featured) 0 else if (wide) 213 else if (sub) 379 else 329
+	val artLeft = animateDpAsState(left.dp, tween(motion), label = "Artwork position")
 	val artTop = animateDpAsState(if (featured) 0.dp else (-12).dp, tween(motion), label = "Artwork top")
 	val frameWidth by animateDpAsState(artWidth.dp, tween(motion), label = "Artwork width")
 	val clear = CinemaNight.copy(alpha = 0f)
@@ -146,7 +174,7 @@ internal fun CinemaBackdrop(item: BaseItemDto?, drawer: CinemaDrawer, feature: B
 		// Keep the previous frame underneath until the new one covers it. Crossfading both
 		// alpha channels at once creates a dark pulse between bright images.
 		AnimatedContent(background, modifier = Modifier.fillMaxSize(), transitionSpec = {
-			val duration = if (reduced) 0 else if (featured) 560 else 320
+			val duration = if (reduced) 0 else if (featured) 235 else 185
 			if (targetState == null) fadeIn(snap()) togetherWith fadeOut(tween(duration))
 			else fadeIn(tween(duration)) togetherWith fadeOut(snap(delayMillis = duration))
 		}, label = "Feature artwork") { image ->
@@ -154,8 +182,8 @@ internal fun CinemaBackdrop(item: BaseItemDto?, drawer: CinemaDrawer, feature: B
 				val zoom = remember(image) { Animatable(1f) }
 				LaunchedEffect(image, featured, reduced) {
 					if (reduced) zoom.snapTo(1f)
-					else if (featured) zoom.animateTo(1.052f, tween(23000, easing = LinearEasing))
-					else zoom.animateTo(1f, tween(320))
+					else if (featured) zoom.animateTo(1.03f, tween(23000, easing = LinearEasing))
+					else zoom.animateTo(1f, tween(motion))
 				}
 				Image(
 					image, null, contentScale = ContentScale.Crop,
@@ -241,6 +269,7 @@ internal fun drawerItems(target: RailTarget, genre: String?): List<BaseItemDto>?
 internal fun DrawerPreview(
 	items: List<BaseItemDto>?, target: RailTarget, genre: String?, libraries: Collection<BaseItemDto>,
 	offset: androidx.compose.ui.unit.Dp = if (genre != null) 441.dp else 242.5.dp,
+	slide: () -> Float = { 0f },
 ) {
 	val api = koinInject<ApiClient>()
 	val loader = koinInject<ImageLoader>()
@@ -260,18 +289,21 @@ internal fun DrawerPreview(
 				.55f to CinemaNight.copy(alpha = .8f), .85f to CinemaNight.copy(alpha = 0f)))
 			.background(Brush.verticalGradient(.32f to CinemaNight.copy(alpha = 0f), .72f to CinemaNight)))
 	}
-	Text(label, Modifier.padding(start = offset, top = 25.dp, end = 58.dp), color = CinemaText,
+	// Place the preview once. The handoff moves its text and posters without
+	// measuring every image again on each frame or panning the backdrop.
+	val content = Modifier.offset { androidx.compose.ui.unit.IntOffset(slide().dp.roundToPx(), 0) }
+	Text(label, content.padding(start = offset, top = 25.dp, end = 58.dp), color = CinemaText,
 		fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
 	if (items == null || head == null) {
 		Text(if (items == null) "Loading…" else "No titles to preview",
-			Modifier.padding(start = offset, top = 102.dp), color = CinemaText, fontSize = 16.sp)
+			content.padding(start = offset, top = 102.dp), color = CinemaText, fontSize = 16.sp)
 		return
 	}
 	val heading = if (home) "Featured" else if (library != null) "New in $label" else "Recently added"
-	Box(Modifier.padding(start = offset, top = 58.dp, end = 32.dp)) {
+	Box(content.padding(start = offset, top = 58.dp, end = 32.dp)) {
 		CinemaPreview(null, head, feature = home)
 	}
-	Column(Modifier.padding(start = offset, top = 289.dp)) {
+	Column(content.padding(start = offset, top = 289.dp)) {
 		Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
 			Text(
 				heading, color = CinemaText, fontSize = 17.5.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.6).sp,

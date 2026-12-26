@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -30,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
 import org.jellyfin.androidtv.R
 import org.jellyfin.androidtv.data.service.BackgroundService
+import org.jellyfin.androidtv.ui.settings.SilkfinPrefs
 import org.koin.compose.koinInject
 
 @Composable
@@ -70,11 +72,15 @@ fun AppBackground() {
 	val homeVisible by backgroundService.homeVisible.collectAsState()
 	val detailsVisible by backgroundService.detailsVisible.collectAsState()
 
-	if (enabled) {
+	val reduced = SilkfinPrefs.reduceMotion(LocalContext.current)
+	// Discard any outgoing fade when Details takes over. Its own backdrop handles
+	// late artwork, and a previous card must not show through the detail scrim.
+	if (enabled) key(homeVisible, detailsVisible, reduced) {
 		AnimatedContent(
 			targetState = currentBackground,
 			transitionSpec = {
-				val duration = (BackgroundService.TRANSITION_DURATION.inWholeMilliseconds / 2).toInt()
+				val duration = if (reduced || detailsVisible || homeVisible) 0
+				else (BackgroundService.TRANSITION_DURATION.inWholeMilliseconds / 2).toInt()
 				fadeIn(tween(durationMillis = duration)) togetherWith fadeOut(snap(delayMillis = duration))
 			},
 			label = "BackgroundTransition",

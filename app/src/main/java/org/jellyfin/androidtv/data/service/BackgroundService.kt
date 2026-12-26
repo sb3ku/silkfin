@@ -28,8 +28,11 @@ import org.jellyfin.sdk.api.client.extensions.imageApi
 import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.ImageType
+import java.util.UUID
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+
+internal data class BackgroundFrame(val id: UUID?, val image: ImageBitmap?)
 
 class BackgroundService(
 	private val context: Context,
@@ -47,6 +50,7 @@ class BackgroundService(
 	private val scope = MainScope()
 	private var loadBackgroundsJob: Job? = null
 	private var requestedUrls = emptyList<String>()
+	private var requestedId: UUID? = null
 	private var currentUrl: String? = null
 
 	// Current background data
@@ -58,7 +62,26 @@ class BackgroundService(
 		_detailsVisible.value = visible
 	}
 
-	private var _currentBackground = MutableStateFlow<ImageBitmap?>(null)
+	private val _currentBackground = MutableStateFlow<ImageBitmap?>(null)
+	private val _currentFrame = MutableStateFlow(BackgroundFrame(null, null))
+	internal val currentFrame = _currentFrame.asStateFlow()
+
+	// Keep the identity and decoded image together, including titles with no usable artwork.
+	private fun display(id: UUID?, image: ImageBitmap?) {
+		_currentFrame.value = BackgroundFrame(id, image)
+		_currentBackground.value = image
+	}
+
+	// Details can open before the new card's backdrop has finished loading.
+	// Retain a matching frame or request, never the previous card's image.
+	fun prepareDetails(id: UUID?) {
+		if (id == null || requestedId != id) return clearBackgrounds()
+		if (currentFrame.value.id != id) {
+			currentUrl = null
+			display(null, null)
+		}
+	}
+
 	private var _blurBackground = MutableStateFlow(false)
 	private var _enabled = MutableStateFlow(true)
 	val currentBackground get() = _currentBackground.asStateFlow()
@@ -74,7 +97,7 @@ class BackgroundService(
 		// Check if item is set and backgrounds are enabled
 		if (baseItem == null || backdropBehavior == BackdropBehavior.DISABLED ||
 			org.jellyfin.androidtv.ui.settings.SilkfinPrefs.hideEpisode(context, baseItem))
-			return clearBackgrounds()
+			return clearBackgrounds(baseItem?.id)
 
 		// Enable blur for backdrops
 		_blurBackground.value = backdropBehavior == BackdropBehavior.BACKDROP_WITH_BLUR
@@ -91,7 +114,7 @@ class BackgroundService(
 			.map { it.getUrl(api, maxWidth = context.resources.displayMetrics.widthPixels.coerceIn(1280, 1920)) }
 			.toSet()
 
-		loadBackgrounds(backdropUrls)
+		loadBackgrounds(backdropUrls, baseItem.id)
 	}
 
 	/**
@@ -118,18 +141,19 @@ class BackgroundService(
 		loadBackgrounds(setOf(splashscreenUrl))
 	}
 
-	private fun loadBackgrounds(backdropUrls: Set<String>) {
-		if (backdropUrls.isEmpty()) return clearBackgrounds()
+	private fun loadBackgrounds(backdropUrls: Set<String>, id: UUID? = null) {
+		if (backdropUrls.isEmpty()) return clearBackgrounds(id)
 
 		_enabled.value = true
 		val urls = backdropUrls.toList()
 		// The same item can be rebound after a metadata update or a focus change.
 		// Compare ordered URL values, including the server and image tag.
-		if (urls == requestedUrls && (loadBackgroundsJob?.isActive == true ||
+		if (id == requestedId && urls == requestedUrls && (loadBackgroundsJob?.isActive == true ||
 				(currentUrl != null && (homeVisible.value || urls.size == 1)))) return
 
 		loadBackgroundsJob?.cancel()
 		requestedUrls = urls
+		requestedId = id
 		loadBackgroundsJob = scope.launch {
 			// Display the first frame immediately. Debounce only when replacing
 			// an existing home image during rapid remote navigation.
@@ -150,7 +174,10 @@ class BackgroundService(
 					val frame = result.image.toBitmap().asImageBitmap()
 					coroutineContext.ensureActive()
 					currentUrl = url
-					_currentBackground.value = frame
+					display(id, frame)
+				} else {
+					// Different episodes and editions can share the same backdrop.
+					display(id, _currentBackground.value)
 				}
 				// Home changes with focus. On other screens defer each slide
 				// until needed and let Coil manage the decoded image cache.
@@ -161,17 +188,20 @@ class BackgroundService(
 			}
 			// Every candidate failed. Allow a later selection to retry.
 			currentUrl = null
-			_currentBackground.value = null
+			display(id, null)
 			requestedUrls = emptyList()
 		}
 	}
 
-	fun clearBackgrounds() {
+	fun clearBackgrounds() = clearBackgrounds(null)
+
+	private fun clearBackgrounds(id: UUID?) {
+		requestedId = id
 		loadBackgroundsJob?.cancel()
 		loadBackgroundsJob = null
 		requestedUrls = emptyList()
 		currentUrl = null
-		_currentBackground.value = null
+		display(id, null)
 		_enabled.value = true
 	}
 
@@ -179,6 +209,7 @@ class BackgroundService(
 	 * Disable the showing of backgrounds until any function manipulating the backgrounds is called.
 	 */
 	fun disable() {
+		requestedId = null
 		loadBackgroundsJob?.cancel()
 		requestedUrls = emptyList()
 		_enabled.value = false

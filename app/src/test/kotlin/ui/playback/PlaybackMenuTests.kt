@@ -2,6 +2,7 @@ package org.jellyfin.androidtv.ui.playback
 
 import android.content.SharedPreferences
 import io.kotest.core.spec.style.FunSpec
+import org.jellyfin.androidtv.ui.playback.overlay.action.captionEndPadding
 import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.mockk
@@ -18,6 +19,12 @@ import org.jellyfin.sdk.model.api.MediaStream
 import org.jellyfin.sdk.model.api.MediaStreamType
 
 class PlaybackMenuTests : FunSpec({
+	test("Side menus keep captions in the open part of the picture and respect existing margins") {
+		captionEndPadding(960, 0, 390, 8) shouldBe 390
+		captionEndPadding(760, 100, 390, 8) shouldBe 290
+		captionEndPadding(480, 0, 390, 0) shouldBe 240
+		captionEndPadding(640, 420, 390, 12) shouldBe 12
+	}
 	test("Quick focus on a search action never marks it as the playing track") {
 		val items = listOf(
 			org.jellyfin.androidtv.ui.playback.overlay.action.PlaybackChoice("Find Polish"),

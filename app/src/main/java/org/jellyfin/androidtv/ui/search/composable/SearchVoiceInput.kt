@@ -9,6 +9,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.runtime.Composable
@@ -26,6 +27,7 @@ import org.jellyfin.androidtv.ui.base.Icon
 import org.jellyfin.androidtv.ui.base.JellyfinTheme
 import org.jellyfin.androidtv.ui.base.button.IconButton
 import org.jellyfin.androidtv.ui.base.button.IconButtonDefaults
+import org.jellyfin.androidtv.ui.settings.SilkfinPrefs
 import org.jellyfin.androidtv.util.speech.SpeechRecognizerStatus
 import org.jellyfin.androidtv.util.speech.rememberSpeechRecognizer
 
@@ -67,7 +69,7 @@ fun SearchVoiceInput(
 
 	Box(modifier = modifier.wrapContentSize(), contentAlignment = Alignment.Center) {
 		// Draw pulsing background
-		if (recognizer.status is SpeechRecognizerStatus.Listening) {
+		if (recognizer.status is SpeechRecognizerStatus.Listening && !SilkfinPrefs.reduceMotion(context)) {
 			val infiniteTransition = rememberInfiniteTransition()
 			val scale by infiniteTransition.animateFloat(
 				initialValue = 1f,
@@ -103,6 +105,7 @@ fun SearchVoiceInput(
 			enabled = recognizer.status !is SpeechRecognizerStatus.Unavailable &&
 				recognizer.status != SpeechRecognizerStatus.PermissionDenied(false),
 			colors = colors,
+			contentPadding = PaddingValues(13.dp),
 			modifier = Modifier.onFocusChanged {
 				// Stop on blur
 				if (!it.isFocused && recognizer.status is SpeechRecognizerStatus.Listening) recognizer.stopListening()
@@ -110,8 +113,8 @@ fun SearchVoiceInput(
 		) {
 			Icon(
 				imageVector = ImageVector.vectorResource(R.drawable.ic_microphone),
-				contentDescription = null,
-				modifier = Modifier.size(28.dp)
+				contentDescription = if (recognizer.status is SpeechRecognizerStatus.Listening) "Stop voice search" else "Voice search",
+				modifier = Modifier.size(22.dp)
 			)
 		}
 	}

@@ -31,6 +31,17 @@ class RailNavigationTests : FunSpec({
 		handoff.dismiss()
 		handoff.current shouldBe null
 	}
+	test("Fast Right and OK enter the live selection without carrying a stale preview") {
+		val frame = RailFrame(movies, null, listOf(movieView), listOf(movieView))
+		frame.forSelection(movies, null, listOf(movieView)) shouldBe frame
+		val shows = RailTarget(CinemaPage.Library, movieView.copy(id = UUID.randomUUID()))
+		val pending = frame.forSelection(shows, null, listOf(movieView))
+		pending.target shouldBe shows
+		pending.titles shouldBe null
+		val genres = RailTarget(CinemaPage.Genres)
+		val drama = RailFrame(genres, "Drama", listOf(movieView), emptyList())
+		drama.forSelection(genres, "Comedy", emptyList()).titles shouldBe null
+	}
 	test("Right invokes the highlighted action once and leaves other keys to normal navigation") {
 		var entries = 0
 		fun press(key: Key, down: Boolean = true, repeats: Int = 0) = railRight(key, down, repeats) { entries++ }

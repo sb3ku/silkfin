@@ -16,6 +16,18 @@ Built on [Jellyfin for Android TV 0.20.2](https://github.com/jellyfin/jellyfin-a
 
 [Explore the gallery and installation guide](https://sb3ku.github.io/silkfin/) · [Release history](CHANGES.md)
 
+## New in 2.5 · From Home to the next episode
+
+Silkfin 2.5 makes the TV remote easier to follow from the first poster to the next episode.
+
+- **Startup**. The ivory ribbons and gold accent settle into one wordmark. Reduce Motion shows the finished logo immediately.
+- **Navigation**. Pause on a sidebar entry to preview it. Press Right or OK to enter. A new direction takes priority over an unfinished preview or focus restore.
+- **Home**. Play or Resume, More Info and Favorites stay together. The featured controls include Tonight’s Pick under the shuffle icon. The default rotation can include a different unwatched film each day. Continue Watching puts the title above the time remaining.
+- **Movies**. Opening details keeps matching artwork in view. Choose More → Full synopsis for the complete description. Focus a cast member to see their name and role together.
+- **TV shows**. The first visit follows Resume or Next Up. Choose a season beside Episodes. Your selection stays in place when you return. Checks mark finished episodes and thin bars show partial progress.
+- **Discover**. Browse a wider featured image, follow download progress beside Requests and open Activity inside Requests. Returning from View all restores a poster on the same shelf.
+- **Player and menus**. Playback menus leave space for subtitles and keep the pause shading clear of the dialogue. Search, My Library and the profile menu share the charcoal panels and ivory focus treatment. Reduce Motion also applies to the voice search indicator.
+
 ## New in 2.4.2 · Smoother library switching
 
 Use **Up** and **Down** in the sidebar to preview a section. Press **Right** or **OK** to enter it. **Back** closes the sidebar and keeps you on your original page. When you switch between Movies and TV Shows, the preview stays in view while the new shelf loads. The focus outline also fits around the full Cast & Crew and season tabs.

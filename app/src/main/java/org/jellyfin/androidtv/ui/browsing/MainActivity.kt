@@ -4,6 +4,11 @@ import android.content.Intent
 import android.os.Bundle
 import android.view.KeyEvent
 import android.view.View
+import android.view.ViewGroup
+import org.jellyfin.androidtv.ui.startup.fragment.EXTRA_HOME_REVEAL
+import org.jellyfin.androidtv.ui.startup.fragment.launchWordmark
+import org.jellyfin.androidtv.ui.startup.fragment.launchFrame
+import org.jellyfin.androidtv.ui.settings.SilkfinPrefs
 import android.view.WindowManager
 import androidx.activity.compose.setContent
 import androidx.fragment.app.Fragment
@@ -81,6 +86,30 @@ class MainActivity : FragmentActivity() {
 				}
 			}
 		}
+		// Carry the final still across the activity boundary until Home can draw.
+		// It never takes focus. Slow or offline servers must still reveal their UI.
+		if (savedInstanceState == null && intent.getBooleanExtra(EXTRA_HOME_REVEAL, false)) {
+			intent.removeExtra(EXTRA_HOME_REVEAL)
+			val cover = launchFrame(this, launchWordmark(this)).apply {
+				setBackgroundColor(0xff08090c.toInt())
+				foreground = getDrawable(org.jellyfin.androidtv.R.drawable.cinema_startup_glow)
+				importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+			}
+			launchCover = cover
+			addContentView(cover, cover.layoutParams)
+			cover.postDelayed({ revealHome() }, 1950L)
+		}
+	}
+
+	private var launchCover: View? = null
+
+	internal fun revealHome(immediate: Boolean = false) {
+		val cover = launchCover ?: return
+		launchCover = null
+		fun remove() { (cover.parent as? ViewGroup)?.removeView(cover) }
+		if (immediate || SilkfinPrefs.reduceMotion(this)) remove()
+		else cover.animate().alpha(0f).setDuration(175L).withEndAction { remove() }.start()
+
 	}
 
 	override fun onResume() {
@@ -123,7 +152,10 @@ class MainActivity : FragmentActivity() {
 	}
 
 	override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-		if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) railHandoff.dismiss()
+		if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+			revealHome(immediate = true)
+			railHandoff.dismiss()
+		}
 		return super.dispatchKeyEvent(event)
 	}
 

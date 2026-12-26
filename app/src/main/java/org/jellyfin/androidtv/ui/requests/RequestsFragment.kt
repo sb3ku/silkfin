@@ -4,9 +4,11 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.ViewGroup
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -15,11 +17,7 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -35,6 +33,7 @@ import androidx.fragment.compose.content
 import kotlinx.coroutines.CancellationException
 import org.jellyfin.androidtv.R
 import org.jellyfin.androidtv.ui.base.CinemaMuted
+import org.jellyfin.androidtv.ui.base.CinemaNight
 import org.jellyfin.androidtv.ui.base.CinemaText
 import org.jellyfin.androidtv.ui.base.Text
 import org.jellyfin.androidtv.ui.home.cinemaGroups
@@ -49,6 +48,8 @@ import org.koin.compose.koinInject
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+
+internal val requestScreen = Modifier.fillMaxSize().padding(start = 87.dp, end = 37.5.dp, top = 22.dp)
 
 class RequestsFragment : Fragment() {
 	companion object {
@@ -78,25 +79,8 @@ class RequestsFragment : Fragment() {
 			LaunchedEffect(access) {
 				if (!open) start.requestFocus()
 			}
-			Column(
-				Modifier.fillMaxSize()
-					.drawBehind {
-						val origin = Offset(size.width * .36f, size.height * .25f)
-						val radius = size.width * (1250f / 1920f)
-						drawRect(Color(0xFF090A0D))
-						clipRect {
-							scale(1f, 680f / 1250f, origin) {
-								drawCircle(Brush.radialGradient(
-									0f to Color(0xFF26292B), .43f to Color(0xFF17191D),
-									.78f to Color(0xFF0B0C10), 1f to Color(0xFF090A0D),
-									center = origin, radius = radius,
-								), radius, origin)
-							}
-						}
-					}
-					.padding(start = 87.dp, end = 37.5.dp, top = 22.dp),
-			) {
-				if (access.client == null) {
+			Box(Modifier.fillMaxSize().background(CinemaNight)) {
+				if (access.client == null) Column(requestScreen) {
 					RequestHeading("Requests")
 					RequestButton("Back", Modifier.focusRequester(start).focusProperties { left = menu }, onClick = ::goBack)
 					Text(
@@ -179,52 +163,55 @@ private fun RequestBrowser(
 
 	val searchFocus = remember(query, revision) { SearchResultFocus() }
 	if (drawerOpen || searching || selected != null) SideEffect { searchFocus.cancel() }
-	if (view == RequestView.Search && !direct) {
-		Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-			Text("Search", Modifier.weight(1f), color = CinemaText, fontSize = 34.sp, letterSpacing = (-1.6).sp, fontWeight = FontWeight.SemiBold)
-			RequestButton("Edit search", Modifier.focusRequester(start).focusProperties { left = menu }
-				.onPreviewKeyEvent {
-					if (it.type == KeyEventType.KeyDown) searchFocus.cancel()
-					false
-				}, icon = R.drawable.wave_search) {
-				searching = true
-			}
-			RequestButton("Refresh") { revision++ }
-		}
-	} else if (view != RequestView.Discover) {
-		RequestHeading(if (direct) "Requests" else view.heading)
-		Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-			for (tab in RequestView.entries) {
-				val active = view == tab
-				val marker = if (!active) Modifier else Modifier.focusRequester(start).drawBehind {
-					val y = size.height + 5.dp.toPx()
-					drawLine(CinemaText, Offset(size.width * .32f, y), Offset(size.width * .68f, y), 2.dp.toPx(), StrokeCap.Round)
-				}
-				RequestButton(
-					tab.label,
-					marker.semantics { this.selected = active }
-						.focusProperties { if (tab == RequestView.Discover) left = menu },
-					active = active, icon = R.drawable.wave_search.takeIf { tab == RequestView.Search },
-				) {
-					if (tab == RequestView.Search) searching = true else show(tab)
-				}
-			}
-			Spacer(Modifier.weight(1f))
-			RequestButton("Refresh") { revision++ }
-		}
-	}
-
 	val origin = RequestPage(page, view == RequestView.Pending,
 		if (view == RequestView.Activity && client.libraryTools) activityFilter.filter else null)
 	// Calendar cards may come from a different page than the surrounding Discover view.
 	val progressPage = selected?.takeIf { it.id != null }?.origin ?: origin
-	CompositionLocalProvider(LocalRequestProgress provides rememberRequestProgress(client, progressPage, revision)) {
-		if (!direct) key(revision, origin.page) {
-			if (view == RequestView.Discover) {
+	val discoverState = rememberSaveableStateHolder()
+	val progress = rememberRequestProgress(client, progressPage, revision, immediate = view == RequestView.Discover)
+	CompositionLocalProvider(LocalRequestProgress provides progress) {
+		if (view == RequestView.Discover) {
+			discoverState.SaveableStateProvider(client.listKey) {
 				DiscoverRows(client, start, menu, onSearch = { searching = true }, onRequests = {
 					show(RequestView.Recent)
-				}, onActivity = { show(RequestView.Activity) }, onSelect = ::select)
+				}, onSelect = ::select)
+			}
+		} else Column(requestScreen) {
+			if (view == RequestView.Search && !direct) {
+				Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+					Text("Search", Modifier.weight(1f), color = CinemaText, fontSize = 34.sp, letterSpacing = (-1.6).sp, fontWeight = FontWeight.SemiBold)
+					RequestButton("Edit search", Modifier.focusRequester(start).focusProperties { left = menu }
+						.onPreviewKeyEvent {
+							if (it.type == KeyEventType.KeyDown) searchFocus.cancel()
+							false
+						}, icon = R.drawable.wave_search) {
+						searching = true
+					}
+					RequestButton("Refresh") { revision++ }
+				}
 			} else {
+				RequestHeading(if (direct) "Requests" else view.heading)
+				Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+					for (tab in RequestView.entries) {
+						val active = view == tab
+						val marker = if (!active) Modifier else Modifier.focusRequester(start).drawBehind {
+							val y = size.height + 5.dp.toPx()
+							drawLine(CinemaText, Offset(size.width * .32f, y), Offset(size.width * .68f, y), 2.dp.toPx(), StrokeCap.Round)
+						}
+						RequestButton(
+							tab.label,
+							marker.semantics { this.selected = active }
+								.focusProperties { if (tab == RequestView.Discover) left = menu },
+							active = active, icon = R.drawable.wave_search.takeIf { tab == RequestView.Search },
+						) {
+							if (tab == RequestView.Search) searching = true else show(tab)
+						}
+					}
+					Spacer(Modifier.weight(1f))
+					RequestButton("Refresh") { revision++ }
+				}
+			}
+			if (!direct) key(revision, origin.page) {
 				RequestGrid(client, start, menu, query, origin, searchFocus, activity = view == RequestView.Activity,
 					category = activityFilter, onCategory = {
 						if (page > 1) start.requestFocus()

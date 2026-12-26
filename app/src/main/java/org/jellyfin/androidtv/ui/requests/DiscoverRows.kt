@@ -15,10 +15,12 @@ import org.jellyfin.androidtv.ui.base.CinemaIvory
 import org.jellyfin.androidtv.ui.base.Icon
 import org.jellyfin.androidtv.ui.base.button.ButtonBase
 import org.jellyfin.androidtv.ui.base.button.ButtonDefaults
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
@@ -67,7 +69,7 @@ internal class DiscoverScrollSpec(private val heading: Float, private val bottom
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun DiscoverViewport(content: @Composable ColumnScope.(DiscoverShelfLayout) -> Unit) {
+private fun DiscoverViewport(position: ScrollState, content: @Composable ColumnScope.(DiscoverShelfLayout) -> Unit) {
 	BoxWithConstraints(Modifier.fillMaxSize()) {
 		val layout = remember(maxWidth, maxHeight) { DiscoverShelfLayout(maxWidth, maxHeight) }
 		val density = LocalDensity.current
@@ -75,7 +77,7 @@ private fun DiscoverViewport(content: @Composable ColumnScope.(DiscoverShelfLayo
 			with(density) { DiscoverScrollSpec(layout.top.toPx(), layout.bottom.toPx()) }
 		}
 		CompositionLocalProvider(LocalBringIntoViewSpec provides scroll) {
-			Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) { content(layout) }
+			Column(Modifier.fillMaxWidth().verticalScroll(position)) { content(layout) }
 		}
 	}
 }
@@ -93,10 +95,13 @@ internal fun adjacentShelf(sizes: List<Int>, index: Int, direction: Int): Int? {
 internal fun shelfPosterIndex(saved: Int?, size: Int) =
 	if (size <= 0) null else saved?.takeIf { it in 0 until size } ?: 0
 
+internal fun DiscoveryShelf.posterIndex(identity: String?) =
+	shelfPosterIndex(items.indexOfFirst { it.discoverIdentity == identity }, items.size)
+
 @Composable
 internal fun DiscoverRows(
 	client: RequestsClient, tab: FocusRequester, menu: FocusRequester,
-	onSearch: () -> Unit, onRequests: () -> Unit, onActivity: () -> Unit, onSelect: (RequestTitle) -> Unit,
+	onSearch: () -> Unit, onRequests: () -> Unit, onSelect: (RequestTitle) -> Unit,
 ) {
 	val saved = rememberSavedTitles(client)
 	var history by remember(client) { mutableStateOf(emptyList<BaseItemDto>()) }
@@ -141,121 +146,131 @@ internal fun DiscoverRows(
 	fun select(item: RequestTitle) {
 		open(item, library.orEmpty().availableVersions(item))
 	}
-	DiscoverHeader(
-		section, sections, tab, menu,
-		onSection = {
-			if (it == section) retry++ else selectedSection = it
-		},
-		onSearch = onSearch, onRequests = onRequests, onActivity = onActivity,
-	)
-	if (section == DiscoverySection.Seasons) {
-		key(retry) { LibrarySeasons(client, tab, menu, onSelect) }
-		return
-	}
-	if (section == DiscoverySection.Calendar || section == DiscoverySection.Filters || section == DiscoverySection.Streaming) {
-		key(section, retry) { BrowseCatalog(client, section == DiscoverySection.Calendar,
-			shelves?.firstOrNull { it.key == "upcoming" }, tab, menu, ::select, streaming = section == DiscoverySection.Streaming) }
-		return
-	}
-	if (section == DiscoverySection.Saved) {
-		if (saved.titles.isEmpty()) {
-			LaunchedEffect(Unit) { tab.requestFocus() }
-			Text("No saved titles yet", color = CinemaText, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
-			Text("Open a title and select Add to My List. Your list stays on this TV for this profile.",
-				Modifier.padding(top = 8.dp), color = CinemaMuted, fontSize = 14.sp)
-		} else {
-			val titles = saved.titles
-			PosterGrid { cell ->
-				posterRows(titles, { "${it.type}-${it.tmdbId}" }) { index, item ->
-					val matches = library.orEmpty().matchingVersions(item)
-					val modifier = cell.focusProperties {
-						if (index % 5 == 0) left = menu
-						if (index < 5) up = tab
-					}
-					if (matches.isEmpty()) RequestTile(item, modifier) { onSelect(item) }
-					else LibraryTile(matches, modifier) { local(matches) }
-				}
-			}
-		}
-		return
-	}
 	val rows = remember(section, shelves) { section.shelves(shelves.orEmpty()) }
 	val previews = remember(rows) { rows.previews() }
 	val forYou = section == DiscoverySection.ForYou
 	val picks = remember(forYou, rows, library, history) {
 		if (forYou) featurePicks(rows, library.orEmpty(), history) else emptyList()
 	}
-	val feature = remember { FocusRequester() }
-	val above = if (picks.isNotEmpty()) feature else tab
-	var expanded by remember { mutableStateOf<DiscoveryShelf?>(null) }
-	// The vertical column keeps every row attached, even below the viewport.
-	val sizes = remember(previews) { previews.map { it.items.size } }
-	val posters = remember(previews) { List(previews.size) { FocusRequester() } }
-	var returnTo by remember(previews) { mutableStateOf<Int?>(null) }
-	LaunchedEffect(expanded) {
-		if (expanded == null) {
-			returnTo?.let { posters[it].requestFocus() }
-			returnTo = null
-		}
-	}
-	key(section, retry) {
-		DiscoverViewport { layout ->
-			if (forYou) {
-				val height = if (library == null || collections.isNotEmpty()) 221.dp else 184.dp
-				if (picks.isNotEmpty()) DiscoveryFeature(picks, tab, menu, feature, height, ::select, library.orEmpty())
-				else if (shelves == null && error == null) LoadingShelf(height, 1)
-				if (library == null) {
-					LoadingShelf(146.5.dp, 3)
-					Spacer(Modifier.height(7.dp)) // Match the collection strip’s 25 dp bottom inset.
-				} else if (collections.isNotEmpty()) CollectionStrip(collections, menu, above)
-				if (rows.isNotEmpty() && (picks.isNotEmpty() || collections.isNotEmpty())) {
-					Row(Modifier.fillMaxWidth().padding(bottom = 15.dp), verticalAlignment = Alignment.CenterVertically) {
-						Text("BROWSE", Modifier.padding(end = 14.dp), color = CinemaMuted,
-							fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.4.sp)
-						Box(Modifier.weight(1f).height(1.dp).background(Color(0x22FFFFFF)))
+	val catalogState = rememberSaveableStateHolder()
+	val scroll = key(section, retry) { rememberScrollState() }
+	val selection = rememberSaveable { mutableStateOf<String?>(null) }
+	Box(Modifier.fillMaxSize()) {
+		picks.getOrNull(picks.featureIndex(selection.value))?.let { DiscoverBackdrop(it.item, scroll) }
+		Column(requestScreen) {
+			DiscoverHeader(
+				section, sections, tab, menu,
+				onSection = {
+					if (it == section) retry++ else selectedSection = it
+				},
+				onSearch = onSearch, onRequests = onRequests,
+			)
+			if (section == DiscoverySection.Seasons) {
+				key(retry) { LibrarySeasons(client, tab, menu, onSelect) }
+				return@Column
+			}
+			if (section == DiscoverySection.Calendar || section == DiscoverySection.Filters || section == DiscoverySection.Streaming) {
+				catalogState.SaveableStateProvider(section.name) {
+					BrowseCatalog(client, section == DiscoverySection.Calendar, shelves?.firstOrNull { it.key == "upcoming" },
+						tab, menu, ::select, streaming = section == DiscoverySection.Streaming, reload = retry)
+				}
+				return@Column
+			}
+			if (section == DiscoverySection.Saved) {
+				if (saved.titles.isEmpty()) {
+					LaunchedEffect(Unit) { tab.requestFocus() }
+					Text("No saved titles yet", color = CinemaText, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+					Text("Open a title and select Add to My List. Your list stays on this TV for this profile.",
+						Modifier.padding(top = 8.dp), color = CinemaMuted, fontSize = 14.sp)
+				} else {
+					val titles = saved.titles
+					PosterGrid { cell ->
+						posterRows(titles, { "${it.type}-${it.tmdbId}" }) { index, item ->
+							val matches = library.orEmpty().matchingVersions(item)
+							val modifier = cell.focusProperties {
+								if (index % 5 == 0) left = menu
+								if (index < 5) up = tab
+							}
+							if (matches.isEmpty()) RequestTile(item, modifier) { onSelect(item) }
+							else LibraryTile(matches, modifier) { local(matches) }
+						}
 					}
 				}
-			} else {
-				Spacer(Modifier.height(5.dp))
-				if (shelves == null && error == null) LoadingShelf(layout.tileHeight, 7)
+				return@Column
 			}
-			if (rows.isEmpty() && (shelves != null || error != null)) {
-				Text(
-					error ?: "No titles available.",
-					color = CinemaMuted, fontSize = 15.sp,
-				)
-				RequestButton("Try again", Modifier.padding(top = 12.dp)) {
-					tab.requestFocus()
-					retry++
+			val feature = remember { FocusRequester() }
+			val above = if (picks.isNotEmpty()) feature else tab
+			var expanded by remember { mutableStateOf<DiscoveryShelf?>(null) }
+			// The vertical column keeps every row attached, even below the viewport.
+			val sizes = remember(previews) { previews.map { it.items.size } }
+			val posters = remember(previews) { List(previews.size) { FocusRequester() } }
+			var returnTo by remember(previews) { mutableStateOf<Int?>(null) }
+			LaunchedEffect(expanded) {
+				if (expanded == null) {
+					returnTo?.let { posters[it].requestFocus() }
+					returnTo = null
 				}
 			}
-			previews.forEachIndexed { index, shelf ->
-				key(shelf.key) {
-					val previous = adjacentShelf(sizes, index, -1)?.let { posters[it] }
-						?: above.takeIf { !forYou || collections.isEmpty() }
-					val next = adjacentShelf(sizes, index, 1)?.let { posters[it] }
-					DiscoverRow(
-						shelf, layout, previous, menu, posters[index], next, library.orEmpty(),
-						onExpand = { returnTo = index; expanded = rows[index] }, onSelect = ::select,
-					)
-				}
-			}
-		}
-	}
-	expanded?.let { category ->
-		DialogBase(visible = true, onDismissRequest = { expanded = null }) {
-			val back = remember { FocusRequester() }
-			PagedShelf(client, category) { page, status, onFocus ->
-				Column(Modifier.fillMaxSize().background(CinemaNight).padding(start = 44.dp, end = 44.dp, top = 27.dp)) {
-					Row(
-						Modifier.fillMaxWidth().padding(bottom = 16.dp),
-						verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(17.dp),
-					) {
-						RequestButton("Back", Modifier.focusRequester(back)) { expanded = null }
-						Text(page.title, Modifier.weight(1f), color = CinemaText, fontSize = 23.sp, fontWeight = FontWeight.SemiBold)
-						if (status != null) Text(status, color = CinemaMuted, fontSize = 13.sp)
+			key(section, retry) {
+				DiscoverViewport(scroll) { layout ->
+					if (forYou) {
+						val height = 221.dp
+						if (picks.isNotEmpty()) DiscoveryFeature(picks, tab, menu, feature, height, ::select, library.orEmpty(), selection)
+						else if (shelves == null && error == null) LoadingShelf(height, 1)
+						if (library == null) {
+							LoadingShelf(146.5.dp, 3)
+							Spacer(Modifier.height(7.dp)) // Match the collection strip’s 25 dp bottom inset.
+						} else if (collections.isNotEmpty()) CollectionStrip(collections, menu, above)
+						if (rows.isNotEmpty() && (picks.isNotEmpty() || collections.isNotEmpty())) {
+							Row(Modifier.fillMaxWidth().padding(bottom = 15.dp), verticalAlignment = Alignment.CenterVertically) {
+								Text("BROWSE", Modifier.padding(end = 14.dp), color = CinemaMuted,
+									fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.4.sp)
+								Box(Modifier.weight(1f).height(1.dp).background(Color(0x22FFFFFF)))
+							}
+						}
+					} else {
+						Spacer(Modifier.height(5.dp))
+						if (shelves == null && error == null) LoadingShelf(layout.tileHeight, 7)
 					}
-					RequestPosterGrid(page.items, back, onFocus = onFocus, onSelect = ::select)
+					if (rows.isEmpty() && (shelves != null || error != null)) {
+						Text(
+							error ?: "No titles available.",
+							color = CinemaMuted, fontSize = 15.sp,
+						)
+						RequestButton("Try again", Modifier.padding(top = 12.dp)) {
+							tab.requestFocus()
+							retry++
+						}
+					}
+					previews.forEachIndexed { index, shelf ->
+						key(shelf.key) {
+							val previous = adjacentShelf(sizes, index, -1)?.let { posters[it] }
+								?: above.takeIf { !forYou || collections.isEmpty() }
+							val next = adjacentShelf(sizes, index, 1)?.let { posters[it] }
+							DiscoverRow(
+								shelf, layout, previous, menu, posters[index], next, library.orEmpty(),
+								onExpand = { returnTo = index; expanded = rows[index] }, onSelect = ::select,
+							)
+						}
+					}
+				}
+			}
+			expanded?.let { category ->
+				DialogBase(visible = true, onDismissRequest = { expanded = null }) {
+					val back = remember { FocusRequester() }
+					PagedShelf(client, category) { page, status, onFocus ->
+						Column(Modifier.fillMaxSize().background(CinemaNight).padding(start = 44.dp, end = 44.dp, top = 27.dp)) {
+							Row(
+								Modifier.fillMaxWidth().padding(bottom = 16.dp),
+								verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(17.dp),
+							) {
+								RequestButton("Back", Modifier.focusRequester(back)) { expanded = null }
+								Text(page.title, Modifier.weight(1f), color = CinemaText, fontSize = 23.sp, fontWeight = FontWeight.SemiBold)
+								if (status != null) Text(status, color = CinemaMuted, fontSize = 13.sp)
+							}
+							RequestPosterGrid(page.items, back, onFocus = onFocus, onSelect = ::select)
+						}
+					}
 				}
 			}
 		}
@@ -302,8 +317,8 @@ private fun DiscoverRow(
 	onExpand: () -> Unit, onSelect: (RequestTitle) -> Unit,
 ) {
 	var poster by remember { mutableStateOf<RequestTitle?>(null) }
-	var lastPoster by remember { mutableIntStateOf(-1) }
-	val target = shelfPosterIndex(lastPoster, shelf.items.size)
+	var lastPoster by rememberSaveable { mutableStateOf<String?>(null) }
+	val target = shelf.posterIndex(lastPoster)
 	val vertical = Modifier.focusProperties {
 		if (top != null) up = top
 		down = below ?: FocusRequester.Cancel
@@ -331,16 +346,16 @@ private fun DiscoverRow(
 			poster?.let { item ->
 				val badge = LocalRequestProgress.current.resolve(item)
 				val scores = item.visibleScores(library)
-				Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-					RatingBadges(scores)
-				}
 				val caption = listOfNotNull(
 					item.title, item.kind, item.year?.toString(), releaseLabel(item.releaseDate), badge.status, etaLabel(badge.etaSeconds),
 				).filter(String::isNotBlank).joinToString("  ·  ")
 				Text(
-					caption, Modifier.weight(1f).padding(start = 9.dp), color = CinemaMuted,
+					caption, Modifier.weight(1f).padding(end = 9.dp), color = CinemaMuted,
 					fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
 				)
+				Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+					RatingBadges(scores)
+				}
 			}
 		}
 		Spacer(Modifier.height(layout.gap))
@@ -356,7 +371,7 @@ private fun DiscoverRow(
 						item, tile.then(if (position == target) Modifier.focusRequester(landing) else Modifier)
 							.onFocusChanged {
 								if (it.isFocused) {
-									lastPoster = position
+									lastPoster = item.discoverIdentity
 									poster = item
 								} else if (poster == item) poster = null
 							}.focusProperties { if (position == 0) left = menu },
