@@ -573,17 +573,19 @@ fun ItemRowAdapter.retrieveItems(
 ) {
 	ProcessLifecycleOwner.get().lifecycleScope.launch {
 		runCatching {
-			val response = withContext(Dispatchers.IO) {
-				api.itemsApi.getItems(
-					query.copy(
-						startIndex = if (this@retrieveItems is CinemaLibraryAdapter && startIndex > 0) offset else startIndex,
-						limit = batchSize,
-					)
-				).content
-			}
+			val library = this@retrieveItems as? CinemaLibraryAdapter
+			val request = query.copy(
+				startIndex = if (library != null && startIndex > 0) library.offset else startIndex,
+				limit = batchSize,
+			)
+			val cached = library?.takePreview(request)
+			// Retrieve runs before the parent installs the ListRow. Keep a cache hit
+			// asynchronous too, so Leanback can observe the first insertion.
+			if (cached != null) kotlinx.coroutines.yield()
+			val response = cached ?: withContext(Dispatchers.IO) { api.itemsApi.getItems(request).content }
 
-			if (this@retrieveItems is CinemaLibraryAdapter) {
-				applyPage(startIndex == 0, response.items, response.totalRecordCount)
+			if (library != null) {
+				library.applyPage(startIndex == 0, response.items, response.totalRecordCount)
 				if (itemsLoaded == 0) removeRow()
 				return@runCatching
 			}

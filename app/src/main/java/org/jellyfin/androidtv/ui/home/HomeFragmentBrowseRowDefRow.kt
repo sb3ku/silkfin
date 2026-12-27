@@ -19,10 +19,11 @@ import org.jellyfin.sdk.model.api.request.GetNextUpRequest
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 
-class HomeFragmentBrowseRowDefRow(
+class HomeFragmentBrowseRowDefRow internal constructor(
 	private val browseRowDef: BrowseRowDef,
 	private val progress: Boolean = true,
 	private val nextUp: GetNextUpRequest? = null,
+	private val preview: LibraryPreview? = null,
 ) : HomeFragmentRow, KoinComponent {
 	internal val shelf get() = if (browseRowDef.headerText.orEmpty().startsWith(BECAUSE)) BECAUSE else browseRowDef.headerText.orEmpty()
 	private val userPreferences by inject<UserPreferences>()
@@ -44,7 +45,7 @@ class HomeFragmentBrowseRowDefRow(
 		}
 		shelf.onHold = cardPresenter.onHold
 		val rowAdapter = when (browseRowDef.queryType) {
-			QueryType.Items -> CinemaLibraryAdapter(context, browseRowDef.query, browseRowDef.chunkSize, shelf, rowsAdapter)
+			QueryType.Items -> CinemaLibraryAdapter(context, browseRowDef.query, browseRowDef.chunkSize, shelf, rowsAdapter, preview = preview)
 			QueryType.NextUp -> ItemRowAdapter(context, browseRowDef.nextUpQuery, preferParentThumb, shelf, rowsAdapter)
 			QueryType.LatestItems -> ItemRowAdapter(context, browseRowDef.latestItemsQuery, preferParentThumb, shelf, rowsAdapter)
 			QueryType.Views -> ItemRowAdapter(context, GetUserViewsRequest, cardPresenter, rowsAdapter)

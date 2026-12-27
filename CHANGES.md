@@ -1,3 +1,13 @@
+# Silkfin 2.6.1
+
+27 December 2026
+
+- **Movies and TV Shows** keep the backdrop in place as you enter from the sidebar. Silkfin reuses a fresh first page from the same library and profile. Press Right or OK to enter.
+- **Discover** lets you scroll past the first screen of movies, shows and ranked picks. Near the end of a row, Silkfin loads a second page when available. Choose **View all** to keep browsing in the full grid.
+- **Remote navigation** keeps your place in each row as you move Up and Down. Returning to a row restores the selected title.
+
+Install the signed APK over the previous public release. The optional Seerr companion is unchanged.
+
 # Silkfin 2.6.0
 
 27 December 2026

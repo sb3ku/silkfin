@@ -56,6 +56,7 @@ import org.jellyfin.androidtv.preference.UserSettingPreferences
 import org.jellyfin.androidtv.ui.GridButton
 import org.jellyfin.androidtv.ui.browsing.CompositeClickedListener
 import org.jellyfin.androidtv.ui.browsing.CompositeSelectedListener
+import org.jellyfin.androidtv.ui.browsing.MainActivity
 import org.jellyfin.androidtv.ui.itemhandling.BaseRowItem
 import org.jellyfin.androidtv.ui.itemhandling.ItemLauncher
 import org.jellyfin.androidtv.ui.itemhandling.ItemRowAdapter
@@ -70,6 +71,7 @@ import org.jellyfin.androidtv.ui.presentation.CinemaShelfPresenter
 import org.jellyfin.androidtv.ui.presentation.SHELF_GAP_DP
 import org.jellyfin.androidtv.ui.presentation.SHELF_HEADER_DP
 import org.jellyfin.androidtv.ui.requests.RequestAccess
+import org.jellyfin.androidtv.ui.shared.toolbar.CinemaPage
 import kotlin.math.roundToInt
 import org.jellyfin.androidtv.ui.shared.toolbar.libraryTitle
 import org.jellyfin.androidtv.util.dp
@@ -157,6 +159,9 @@ class HomeRowsFragment : RowsSupportFragment(), AudioEventListener, View.OnKeyLi
 			}
 		})
 
+		val libraryId = arguments?.getString(HomeFragment.LIBRARY)
+		val preview = (activity as? MainActivity)?.railHandoff?.current
+			?.takeIf { libraryId != null && it.matches(CinemaPage.Library, libraryId, null) }?.libraryPreview
 		lifecycleScope.launch(Dispatchers.IO) {
 			val currentUser = withTimeout(30.seconds) {
 				userRepository.currentUser.filterNotNull().first()
@@ -167,7 +172,6 @@ class HomeRowsFragment : RowsSupportFragment(), AudioEventListener, View.OnKeyLi
 			val views = userViewsRepository.views.catch { emit(emptyList()) }.first()
 			val genre = arguments?.getString(HomeFragment.GENRE)
 			val favorites = arguments?.getBoolean(HomeFragment.FAVORITES) == true
-			val libraryId = arguments?.getString(HomeFragment.LIBRARY)
 			val library = views.firstOrNull { it.id.toString() == libraryId }
 
 			// Make sure the rows are empty
@@ -184,7 +188,7 @@ class HomeRowsFragment : RowsSupportFragment(), AudioEventListener, View.OnKeyLi
 				}
 				return@launch
 			}
-			if (library != null) rows.addAll(helper.libraryRows(library, library.libraryTitle(views)))
+			if (library != null) rows.addAll(helper.libraryRows(library, library.libraryTitle(views), preview))
 			else if (genre != null || favorites) rows.addAll(helper.browseVideos(genre, favorites))
 			var deferredPicks = emptyList<String>()
 			val home = !favorites && libraryId == null && genre == null
@@ -522,6 +526,19 @@ class HomeRowsFragment : RowsSupportFragment(), AudioEventListener, View.OnKeyLi
 			@Suppress("UNCHECKED_CAST")
 			itemLauncher.launch(item, row.adapter as MutableObjectAdapter<Any>, requireContext())
 		}
+	}
+
+	// A fully populated library may get focus before Leanback sends its first
+	// selection. Read the bound row after layout without moving the remote focus.
+	internal fun syncLibrarySelection() {
+		if (currentItem != null || !isAdded || view == null) return
+		val index = selectedPosition.coerceAtLeast(0)
+		val row = adapter[index] as? ListRow ?: return
+		val cards = row.adapter as? CinemaLibraryAdapter ?: return
+		val holder = findRowViewHolderByPosition(index) as? ListRowPresenter.ViewHolder
+		val position = holder?.gridView?.selectedPosition?.coerceAtLeast(0) ?: 0
+		val item = cards[position] as? BaseRowItem ?: return
+		ItemViewSelectedListener().onItemSelected(null, item, holder, row)
 	}
 
 	private inner class ItemViewSelectedListener : OnItemViewSelectedListener {

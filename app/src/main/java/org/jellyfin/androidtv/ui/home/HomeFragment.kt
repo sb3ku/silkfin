@@ -13,6 +13,8 @@ import org.jellyfin.androidtv.ui.base.CinemaNight
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
@@ -192,9 +194,6 @@ class HomeFragment : Fragment() {
 				val current = rowsSupportFragment?.currentItem.takeIf { restoring == null }
 				val handoff = (activity as? org.jellyfin.androidtv.ui.browsing.MainActivity)?.railHandoff
 				val entering = handoff?.current?.takeIf { it.matches(page, libraryId, genre) }
-				if (entering != null && (spotlight != null || current != null || empty)) {
-					SideEffect { handoff.arrived(page, libraryId, genre) }
-				}
 				val initialTitle = restoring?.item ?: entering?.titles?.firstOrNull()?.takeIf { !empty && current == null && spotlight == null }
 				val ambient = LocalCinemaAmbient.current
 				val view = androidx.compose.ui.platform.LocalView.current
@@ -237,7 +236,20 @@ class HomeFragment : Fragment() {
 						preferHero = false
 					}
 				}
+				if (section != null && current == null && !empty && restoring == null) {
+					LaunchedEffect(rowsSupportFragment, shelfFocused, entering) {
+						withFrameNanos { }
+						rowsSupportFragment?.syncLibrarySelection()
+					}
+				}
 				val stage = key(appearance) { rememberHomeStage(current, spotlight ?: initialTitle, spotlight != null) }
+				if (entering != null && (spotlight != null || current != null || empty)) {
+					LaunchedEffect(entering, stage.image != null, empty) {
+						// Let cached art bind before the cover lifts. Missing art must never block focus.
+						if (!empty && stage.image == null && !entering.titles.isNullOrEmpty()) delay(100)
+						if (handoff.current === entering) handoff.arrived(page, libraryId, genre)
+					}
+				}
 				if (current != null || empty || (spotlight != null && stage.image != null)) {
 					LaunchedEffect(Unit) {
 						withFrameNanos { }
@@ -246,11 +258,14 @@ class HomeFragment : Fragment() {
 				}
 				CinemaBackdrop(stage, drawer, spotlight != null,
 					allowPreview = !ambient && heroFocused && versions.isEmpty() && !open)
-				Box(Modifier.fillMaxSize()) {
+				// Keep the grid at its final measured width, even while the menu is open.
+				val shift = animateFloatAsState(if (open) 155.5f else 0f,
+					tween(if (SilkfinPrefs.reduceMotion(view.context)) 0 else 165), label = "Shelf inset")
+				Box(Modifier.fillMaxSize().graphicsLayer { translationX = shift.value.dp.toPx() }) {
 					val featureMode = spotlight != null
 					val wide = page == CinemaPage.Home && (restoring?.landscape ?: rowsSupportFragment?.landscapeRow) != false
 					val shelfTop = shelfTopDp(wide, LocalDensity.current.fontScale).dp
-					val inset = if (open) 242.5.dp else 87.dp
+					val inset = 87.dp
 					val heading = section?.libraryTitle(libraries) ?: genre ?: "Favorites".takeIf { page == CinemaPage.Favorites }
 					if (page == CinemaPage.Home && features == null && current == null && initialTitle == null && !open) {
 						Column(Modifier.padding(start = inset, end = 39.dp, top = 58.dp)) {

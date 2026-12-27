@@ -105,6 +105,8 @@ private val shade = Brush.verticalGradient(
 	0.35f to Color.Transparent, 1f to Color(0xDA050508),
 )
 
+internal fun shelfScale(density: Int) = when (density) { 1 -> .88f; 2 -> 1.07f; else -> 1f }
+
 @Composable
 internal fun CinemaShelfCard(item: BaseItemDto, focused: Boolean, landscape: Boolean, versions: Int = 1, hasOptions: Boolean = false, nextUp: Boolean = false) {
 	val context = LocalContext.current
@@ -122,7 +124,7 @@ internal fun CinemaShelfCard(item: BaseItemDto, focused: Boolean, landscape: Boo
 	val remaining = if (nextUp) "Next up" else cinemaShelfCaption(null, item.runTimeTicks, progress)
 	val showLogo = still?.type == ImageType.BACKDROP || (landscape && episode && still?.type == ImageType.PRIMARY)
 	val posterFallback = landscape && !episode && still?.type == ImageType.PRIMARY
-	val factor = when (context.spacing()) { 1 -> .88f; 2 -> 1.07f; else -> 1f }
+	val factor = shelfScale(context.spacing())
 	val width = (if (landscape) 199.5.dp else 126.dp) * factor
 	val shape = RoundedCornerShape(if (landscape) 9.dp else 8.dp)
 	val image = rememberAsyncImagePainter(still?.getUrl(api, maxWidth = if (landscape) 780 else 510), loader)

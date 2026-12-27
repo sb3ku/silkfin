@@ -28,7 +28,7 @@ class HomeFragmentHelper(
 	private val userRepository: UserRepository,
 	private val userPreferences: UserPreferences,
 ) {
-	fun libraryRows(view: BaseItemDto, name: String): List<HomeFragmentRow> {
+	internal fun libraryRows(view: BaseItemDto, name: String, preview: LibraryPreview?): List<HomeFragmentRow> {
 		if (view.collectionType == CollectionType.MUSIC) {
 			return listOf(
 				"Recently played" to (BaseItemKind.AUDIO to ItemSortBy.DATE_PLAYED),
@@ -45,23 +45,16 @@ class HomeFragmentHelper(
 				HomeFragmentBrowseRowDefRow(BrowseRowDef(heading, request, 40, arrayOf(ChangeTriggerType.MusicPlayback, ChangeTriggerType.LibraryUpdated)))
 			}
 		}
-		val type = if (view.collectionType == CollectionType.MOVIES) BaseItemKind.MOVIE else BaseItemKind.SERIES
 		val headings = listOf(
 			"New in $name" to ItemSortBy.DATE_CREATED,
 			"$name  ·  A–Z" to ItemSortBy.SORT_NAME,
 			"Top rated" to ItemSortBy.COMMUNITY_RATING,
 		)
 		return headings.map { (heading, sort) ->
-			val request = GetItemsRequest(
-				fields = ItemRepository.browseFields + ItemFields.PROVIDER_IDS,
-				includeItemTypes = setOf(type),
-				parentId = view.id,
-				recursive = true,
-				imageTypeLimit = 1,
-				sortBy = setOf(sort),
-				sortOrder = setOf(if (sort == ItemSortBy.SORT_NAME) SortOrder.ASCENDING else SortOrder.DESCENDING),
+			HomeFragmentBrowseRowDefRow(
+				BrowseRowDef(heading, view.videoLibraryRequest(sort), LIBRARY_PAGE_SIZE, arrayOf(ChangeTriggerType.LibraryUpdated)),
+				preview = preview.takeIf { sort == ItemSortBy.DATE_CREATED },
 			)
-			HomeFragmentBrowseRowDefRow(BrowseRowDef(heading, request, 40, arrayOf(ChangeTriggerType.LibraryUpdated)))
 		}
 	}
 

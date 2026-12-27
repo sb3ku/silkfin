@@ -266,10 +266,14 @@ internal fun CinemaShell(
 			null -> Unit
 		}
 	}
+	// A sidebar preview already owns the entrance. Never translate the incoming page
+	// underneath it or replay the animation when the cover goes away.
 	val arrival = remember(page, libraryId, selectedGenre) {
-		androidx.compose.animation.core.Animatable(if (reduceMotion) 1f else 0f)
+		val frame = (activity as? org.jellyfin.androidtv.ui.browsing.MainActivity)?.railHandoff?.current
+		val covered = frame?.matches(page, libraryId, selectedGenre) == true
+		androidx.compose.animation.core.Animatable(if (reduceMotion || covered) 1f else 0f)
 	}
-	LaunchedEffect(arrival, reduceMotion) { if (reduceMotion) arrival.snapTo(1f) else arrival.animateTo(1f, tween(if (returningToCard) 140 else 185, easing = LinearOutSlowInEasing)) }
+	LaunchedEffect(arrival, reduceMotion) { if (reduceMotion) arrival.snapTo(1f) else if (arrival.value < 1f) arrival.animateTo(1f, tween(if (returningToCard) 140 else 185, easing = LinearOutSlowInEasing)) }
 	Box(Modifier.fillMaxSize().graphicsLayer {
 		alpha = 1f - (1f - arrival.value) * (if (returningToCard) .12f else .33f)
 		translationY = if (returningToCard) 0f else (1f - arrival.value) * 4.dp.toPx()

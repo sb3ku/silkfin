@@ -1,6 +1,6 @@
 # Silkfin data and privacy
 
-This page describes the Android TV app distributed at [sb3ku/silkfin](https://github.com/sb3ku/silkfin) in version 2.6.0. Updated 27 December 2026.
+This page describes the Android TV app distributed at [sb3ku/silkfin](https://github.com/sb3ku/silkfin) in version 2.6.1. Updated 27 December 2026.
 
 ## Connecting to Jellyfin
 
@@ -12,7 +12,7 @@ Your server receives library queries, searches, playback activity, device inform
 
 Silkfin uses the library and watch history it retrieves from your server to rank suggested titles on the TV. It can cache artwork and store local settings. The TV stores custom lists, ratings, dismissed titles, pinned items, sidebar choices, selected audio mixes and recent featured IDs per profile. Your ratings stay on the TV. Home rechecks featured IDs with Jellyfin and may preload the next backdrop. When Android TV recommendations or system search are enabled, titles and artwork can appear outside the app. Consider other viewers if you share the TV.
 
-Spotlight Mode uses the selected item and its artwork on the TV. The inactivity timer runs locally. Pausing on a sidebar item can load its artwork and listings. Discover previews use the same companion connection as the Discover page. Opening the Streaming tab loads provider icons from the same TMDB image service as Discover posters.
+Spotlight Mode uses the selected item and its artwork on the TV. The inactivity timer runs locally. Pausing on a sidebar item can load its artwork and listings. Discover previews use the same companion connection as the Discover page. Scrolling near the end of a row can request another page of titles. Opening the Streaming tab loads provider icons from the same TMDB image service as Discover posters.
 
 Home layout, hidden Continue Watching entries, chosen avatars, spoiler settings and motion preferences are local to the TV. Hiding a title keeps the server’s playback position. Marking it watched updates Jellyfin.
 

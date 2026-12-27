@@ -1,0 +1,57 @@
+package org.jellyfin.androidtv.ui.home
+
+import org.jellyfin.androidtv.data.repository.ItemRepository
+import org.jellyfin.androidtv.ui.settings.SilkfinPrefs
+import org.jellyfin.sdk.api.client.ApiClient
+import org.jellyfin.sdk.api.client.extensions.itemsApi
+import org.jellyfin.sdk.model.api.BaseItemDto
+import org.jellyfin.sdk.model.api.BaseItemDtoQueryResult
+import org.jellyfin.sdk.model.api.BaseItemKind
+import org.jellyfin.sdk.model.api.CollectionType
+import org.jellyfin.sdk.model.api.ItemFields
+import org.jellyfin.sdk.model.api.ItemSortBy
+import org.jellyfin.sdk.model.api.SortOrder
+import org.jellyfin.sdk.model.api.request.GetItemsRequest
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
+
+internal const val LIBRARY_PAGE_SIZE = 40
+
+internal fun BaseItemDto.videoLibraryRequest(sort: ItemSortBy) = GetItemsRequest(
+	fields = ItemRepository.browseFields + ItemFields.PROVIDER_IDS,
+	includeItemTypes = setOf(if (collectionType == CollectionType.MOVIES) BaseItemKind.MOVIE else BaseItemKind.SERIES),
+	parentId = id, recursive = true, imageTypeLimit = 1,
+	sortBy = setOf(sort),
+	sortOrder = setOf(if (sort == ItemSortBy.SORT_NAME) SortOrder.ASCENDING else SortOrder.DESCENDING),
+	startIndex = 0, limit = LIBRARY_PAGE_SIZE, enableTotalRecordCount = true,
+)
+
+internal suspend fun ApiClient.loadLibraryPreview(library: BaseItemDto): LibraryPreview {
+	require(library.collectionType == CollectionType.MOVIES || library.collectionType == CollectionType.TVSHOWS)
+	val profile = checkNotNull(SilkfinPrefs.current())
+	val request = library.videoLibraryRequest(ItemSortBy.DATE_CREATED)
+	val page = itemsApi.getItems(request).content
+	check(SilkfinPrefs.current() == profile)
+	return LibraryPreview(request, profile, page)
+}
+
+// The rail shows one poster per title. Keep all editions and the server count for paging.
+internal class LibraryPreview(
+	private val request: GetItemsRequest,
+	private val profile: String,
+	page: BaseItemDtoQueryResult,
+	private val loaded: TimeMark = TimeSource.Monotonic.markNow(),
+) {
+	val titles = cinemaGroups(page.items).take(7).map { it.first() }
+	private var firstPage: BaseItemDtoQueryResult? = page
+
+	fun take(query: GetItemsRequest, currentProfile: String?): BaseItemDtoQueryResult? {
+		val page = firstPage ?: return null
+		firstPage = null
+		return page.takeIf {
+			profile == currentProfile && request == query && loaded.elapsedNow() < 5.seconds &&
+				it.startIndex == 0 && it.items.isNotEmpty() && it.totalRecordCount >= it.items.size
+		}
+	}
+}

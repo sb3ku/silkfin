@@ -285,16 +285,14 @@ internal data class DiscoveryShelf(
 	}
 }
 
-// Keep category grids complete. Only trim duplicates in the adjacent shelf previews.
+// Suppress repeats from the previous opening screen without changing the full grid or the trending order.
 internal fun List<DiscoveryShelf>.previews(): List<DiscoveryShelf> {
 	var previous = emptySet<Pair<String, Int>>()
 	return map { shelf ->
-		// One screenful. Only View all can fetch additional pages from the original shelf.
 		val ranked = shelf.key == "trending"
-		val candidates = if (ranked) shelf.items else shelf.items.filterNot { (it.type to it.tmdbId) in previous }.ifEmpty { shelf.items }
-		val visible = candidates.take(if (ranked) 4 else 6)
-		previous = visible.mapTo(mutableSetOf()) { it.type to it.tmdbId }
-		shelf.copy(items = visible, hasMore = false)
+		val visible = if (ranked) shelf.items else shelf.items.filterNot { it.key in previous }.ifEmpty { shelf.items }
+		previous = visible.take(if (ranked) 4 else 7).mapTo(mutableSetOf()) { it.key }
+		shelf.copy(items = visible)
 	}
 }
 

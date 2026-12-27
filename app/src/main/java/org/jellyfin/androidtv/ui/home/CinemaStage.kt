@@ -39,7 +39,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import coil3.ImageLoader
-import coil3.compose.AsyncImage
+import coil3.compose.rememberAsyncImagePainter
+import org.jellyfin.androidtv.ui.settings.spacing
+import org.jellyfin.androidtv.ui.presentation.shelfScale
+import org.jellyfin.androidtv.ui.shared.toolbar.RailFrame
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -164,8 +167,8 @@ internal fun CinemaBackdrop(stage: HomeStage, drawer: CinemaDrawer, feature: Boo
 	val wide = drawer == CinemaDrawer.Closed
 	val sub = drawer == CinemaDrawer.Genres
 	val featured = wide && feature
-	val artWidth = if (featured) 960 else if (wide) 762 else 690
-	val left = if (featured) 0 else if (wide) 213 else if (sub) 379 else 329
+	val artWidth = if (featured) 960 else LIBRARY_WIDTH
+	val left = if (featured) 0 else LIBRARY_LEFT
 	val artLeft = animateDpAsState(left.dp, tween(motion), label = "Artwork position")
 	val artTop = animateDpAsState(if (featured) 0.dp else (-12).dp, tween(motion), label = "Artwork top")
 	val frameWidth by animateDpAsState(artWidth.dp, tween(motion), label = "Artwork width")
@@ -175,8 +178,8 @@ internal fun CinemaBackdrop(stage: HomeStage, drawer: CinemaDrawer, feature: Boo
 		// alpha channels at once creates a dark pulse between bright images.
 		AnimatedContent(background, modifier = Modifier.fillMaxSize(), transitionSpec = {
 			val duration = if (reduced) 0 else if (featured) 235 else 185
-			if (targetState == null) fadeIn(snap()) togetherWith fadeOut(tween(duration))
-			else fadeIn(tween(duration)) togetherWith fadeOut(snap(delayMillis = duration))
+			(if (targetState == null) fadeIn(snap()) togetherWith fadeOut(tween(duration))
+			else fadeIn(tween(duration)) togetherWith fadeOut(snap(delayMillis = duration))).using(null)
 		}, label = "Feature artwork") { image ->
 			if (image != null) {
 				val zoom = remember(image) { Animatable(1f) }
@@ -224,8 +227,11 @@ internal fun CinemaBackdrop(stage: HomeStage, drawer: CinemaDrawer, feature: Boo
 	}
 }
 
+private const val LIBRARY_WIDTH = 762
+private const val LIBRARY_LEFT = 213
+
 @Composable
-internal fun drawerItems(target: RailTarget, genre: String?): List<BaseItemDto>? {
+internal fun drawerFrame(target: RailTarget, genre: String?, libraries: List<BaseItemDto>): RailFrame {
 	val api = koinInject<ApiClient>()
 	val profile = SilkfinPrefs.store(LocalContext.current)
 	val library = target.library
@@ -236,13 +242,17 @@ internal fun drawerItems(target: RailTarget, genre: String?): List<BaseItemDto>?
 		CollectionType.MUSIC -> setOf(BaseItemKind.AUDIO)
 		else -> setOf(BaseItemKind.MOVIE, BaseItemKind.SERIES)
 	}
-	val items by produceState<List<BaseItemDto>?>(null, api, profile, target, genre) {
+	val frame by produceState(RailFrame(target, genre, null, libraries), api, profile, target, genre, libraries) {
 		if (target.page == CinemaPage.Home) {
 			val featured = api.featuredMovies(profile)
-			if (featured.isNotEmpty()) { value = featured; return@produceState }
+			if (featured.isNotEmpty()) { value = RailFrame(target, genre, featured, libraries); return@produceState }
 		}
 		value = try {
 			withContext(Dispatchers.IO) {
+				if (library != null && library.collectionType in setOf(CollectionType.MOVIES, CollectionType.TVSHOWS)) {
+					val page = api.loadLibraryPreview(library)
+					return@withContext RailFrame(target, genre, page.titles, libraries, page)
+				}
 				val music = library?.collectionType == CollectionType.MUSIC
 				suspend fun load(sort: ItemSortBy, played: Boolean? = null) = api.itemsApi.getItems(
 					parentId = library?.id, includeItemTypes = type,
@@ -253,45 +263,49 @@ internal fun drawerItems(target: RailTarget, genre: String?): List<BaseItemDto>?
 				).content.items
 				val recent = if (music) load(ItemSortBy.DATE_PLAYED, true).ifEmpty { load(ItemSortBy.DATE_CREATED) }
 					else load(ItemSortBy.DATE_CREATED)
-				cinemaGroups(recent).take(5).map { it.first() }
+				RailFrame(target, genre, cinemaGroups(recent).take(7).map { it.first() }, libraries)
 			}
 		} catch (cancelled: CancellationException) {
 			throw cancelled
 		} catch (failure: Exception) {
 			Timber.w("Preview unavailable (%s)", failure.javaClass.simpleName)
-			emptyList()
+			RailFrame(target, genre, emptyList(), libraries)
 		}
 	}
-	return items
+	return frame
+}
+
+// Decode the same URL at the same size as BackgroundService and hold the crop
+// still while the sidebar closes. Only the title and shelf move.
+@Composable
+internal fun DrawerBackdrop(frame: RailFrame) {
+	val head = frame.titles?.firstOrNull() ?: return
+	val api = koinInject<ApiClient>()
+	val width = LocalContext.current.resources.displayMetrics.widthPixels.coerceIn(1280, 1920)
+	val art = head.itemBackdropImages.firstOrNull()?.getUrl(api, maxWidth = width)
+	Image(
+		rememberAsyncImagePainter(art, koinInject<ImageLoader>()), null, contentScale = ContentScale.Crop,
+		modifier = Modifier.offset(x = LIBRARY_LEFT.dp, y = (-12).dp).size(LIBRARY_WIDTH.dp, (LIBRARY_WIDTH * 9f / 16).dp),
+	)
+	val clear = CinemaNight.copy(alpha = 0f)
+	Box(Modifier.fillMaxSize()
+		.background(Brush.horizontalGradient(0f to CinemaNight, LIBRARY_LEFT / 960f to CinemaNight,
+			.46f to CinemaNight.copy(alpha = .45f), .60f to clear))
+		.background(Brush.verticalGradient(0f to CinemaNight.copy(alpha = .12f), .23f to clear,
+			.40f to clear, .56f to CinemaNight.copy(alpha = .27f), .74f to CinemaNight)))
 }
 
 @Composable
-internal fun DrawerPreview(
-	items: List<BaseItemDto>?, target: RailTarget, genre: String?, libraries: Collection<BaseItemDto>,
-	offset: androidx.compose.ui.unit.Dp = if (genre != null) 441.dp else 242.5.dp,
-	slide: () -> Float = { 0f },
-) {
+internal fun DrawerPreview(frame: RailFrame, offset: androidx.compose.ui.unit.Dp) {
 	val api = koinInject<ApiClient>()
 	val loader = koinInject<ImageLoader>()
-	val sub = genre != null
+	val items = frame.titles
+	val target = frame.target
 	val library = target.library
 	val home = target.page == CinemaPage.Home
-	val label = genre ?: library?.libraryTitle(libraries) ?: if (home) "Home" else "Favorites"
+	val label = frame.genre ?: library?.libraryTitle(frame.libraries) ?: if (home) "Home" else "Favorites"
 	val head = items?.firstOrNull()
-	if (head != null) {
-		AsyncImage(
-			model = head.itemBackdropImages.firstOrNull()?.getUrl(api, maxWidth = LocalContext.current.resources.displayMetrics.widthPixels.coerceIn(1280, 1920)),
-			contentDescription = null, imageLoader = loader, contentScale = ContentScale.Crop,
-			modifier = Modifier.offset(x = 320.dp).size(640.dp, 360.dp),
-		)
-		Box(Modifier.fillMaxSize()
-			.background(Brush.horizontalGradient(0f to CinemaNight, .34f to CinemaNight,
-				.55f to CinemaNight.copy(alpha = .8f), .85f to CinemaNight.copy(alpha = 0f)))
-			.background(Brush.verticalGradient(.32f to CinemaNight.copy(alpha = 0f), .72f to CinemaNight)))
-	}
-	// Place the preview once. The handoff moves its text and posters without
-	// measuring every image again on each frame or panning the backdrop.
-	val content = Modifier.offset { androidx.compose.ui.unit.IntOffset(slide().dp.roundToPx(), 0) }
+	val content = Modifier
 	Text(label, content.padding(start = offset, top = 25.dp, end = 58.dp), color = CinemaText,
 		fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
 	if (items == null || head == null) {
@@ -303,6 +317,7 @@ internal fun DrawerPreview(
 	Box(content.padding(start = offset, top = 58.dp, end = 32.dp)) {
 		CinemaPreview(null, head, feature = home)
 	}
+	val factor = shelfScale(LocalContext.current.spacing())
 	Column(content.padding(start = offset, top = 289.dp)) {
 		Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
 			Text(
@@ -313,19 +328,19 @@ internal fun DrawerPreview(
 		}
 		Spacer(Modifier.height(11.5.dp))
 		// The row is a preview, with no second focus target while the drawer owns the remote.
-		Row(Modifier.wrapContentWidth(Alignment.Start, unbounded = true), horizontalArrangement = Arrangement.spacedBy(11.5.dp)) {
-			for (item in items.take(if (sub) 3 else 5)) key(item.id) {
+		Row(Modifier.wrapContentWidth(Alignment.Start, unbounded = true), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+			for (item in items.take(if (factor < 1f) 8 else 7)) key(item.id) {
 				Box(
-					Modifier.size(126.dp, if (library?.collectionType == CollectionType.MUSIC) 126.dp else 189.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFF1D1D21)),
+					Modifier.size(126.dp * factor, (if (library?.collectionType == CollectionType.MUSIC) 126.dp else 189.dp) * factor).clip(RoundedCornerShape(8.dp)).background(Color(0xFF1D1D21)),
 					contentAlignment = Alignment.Center,
 				) {
 					Text(
 						item.name.orEmpty(), Modifier.padding(10.dp), color = CinemaText,
 						fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 5, overflow = TextOverflow.Ellipsis,
 					)
-					AsyncImage(
-						model = item.cinemaCardImage(false)?.getUrl(api, maxWidth = 440),
-						contentDescription = null, imageLoader = loader,
+					Image(
+						rememberAsyncImagePainter(item.cinemaCardImage(false)?.getUrl(api, maxWidth = 510), loader),
+						contentDescription = null,
 						modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop,
 					)
 					if (item.type == BaseItemKind.SERIES && item.productionYear != null) Text(

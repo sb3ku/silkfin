@@ -8,6 +8,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -23,7 +26,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -55,9 +57,14 @@ internal class DiscoverShelfLayout(width: Dp, height: Dp) {
 	val tileHeight = tileWidth * 1.5f
 	val spacing = (width - tileWidth * 7) / 6
 	val rankWidth = (width - tileWidth * 5 - spacing * 4) / 4
+
+	fun viewAllInset(size: Int, ranked: Boolean): Dp {
+		val missing = ((if (ranked) 4 else 6) - size).coerceAtLeast(0)
+		return (tileWidth + spacing + if (ranked) rankWidth else 0.dp) * missing
+	}
 }
 
-// Only the column scrolls. Leave the focused tile in place whenever its heading and shadow fit.
+// Leave the column in place whenever the focused tile's heading and shadow fit.
 internal class DiscoverScrollSpec(private val heading: Float, private val bottom: Float) : BringIntoViewSpec {
 	override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
 		val spare = containerSize - size
@@ -65,6 +72,11 @@ internal class DiscoverScrollSpec(private val heading: Float, private val bottom
 		val top = heading.coerceAtMost(spare)
 		return offset - offset.coerceIn(top, (spare - bottom).coerceAtLeast(top))
 	}
+}
+
+internal object DiscoverRowScroll : BringIntoViewSpec {
+	override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float) =
+		offset - (containerSize - size) / 2f
 }
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
@@ -204,10 +216,10 @@ internal fun DiscoverRows(
 			// The vertical column keeps every row attached, even below the viewport.
 			val sizes = remember(previews) { previews.map { it.items.size } }
 			val posters = remember(previews) { List(previews.size) { FocusRequester() } }
-			var returnTo by remember(previews) { mutableStateOf<Int?>(null) }
+			var returnTo by remember(previews) { mutableStateOf<FocusRequester?>(null) }
 			LaunchedEffect(expanded) {
 				if (expanded == null) {
-					returnTo?.let { posters[it].requestFocus() }
+					returnTo?.requestFocus()
 					returnTo = null
 				}
 			}
@@ -247,10 +259,12 @@ internal fun DiscoverRows(
 							val previous = adjacentShelf(sizes, index, -1)?.let { posters[it] }
 								?: above.takeIf { !forYou || collections.isEmpty() }
 							val next = adjacentShelf(sizes, index, 1)?.let { posters[it] }
-							DiscoverRow(
-								shelf, layout, previous, menu, posters[index], next, library.orEmpty(),
-								onExpand = { returnTo = index; expanded = rows[index] }, onSelect = ::select,
-							)
+							PagedShelf(client, rows[index], preview = shelf) { page, full, status, onFocus ->
+								DiscoverRow(
+									page, layout, previous, menu, posters[index], next, library.orEmpty(),
+									status, onFocus, onExpand = { returnTo = it; expanded = full }, onSelect = ::select,
+								)
+							}
 						}
 					}
 				}
@@ -258,7 +272,7 @@ internal fun DiscoverRows(
 			expanded?.let { category ->
 				DialogBase(visible = true, onDismissRequest = { expanded = null }) {
 					val back = remember { FocusRequester() }
-					PagedShelf(client, category) { page, status, onFocus ->
+					PagedShelf(client, category) { page, _, status, onFocus ->
 						Column(Modifier.fillMaxSize().background(CinemaNight).padding(start = 44.dp, end = 44.dp, top = 27.dp)) {
 							Row(
 								Modifier.fillMaxWidth().padding(bottom = 16.dp),
@@ -277,58 +291,74 @@ internal fun DiscoverRows(
 	}
 }
 
+// Keep View all within two pages on the remote. The grid can continue to the server's page limit.
+internal fun DiscoveryShelf.shouldLoadMore(index: Int, preview: Boolean) =
+	hasMore && page < (if (preview) 2 else 500) && index in items.indices && index >= items.size - 5
+
+// Append against the unfiltered feed so a suppressed first-page title cannot reappear on a later page.
+internal fun DiscoveryShelf.previewWithPages(first: DiscoveryShelf, full: DiscoveryShelf) =
+	if (first == full) this else full.copy(items = items + full.items.drop(first.items.size))
+
 @Composable
 private fun PagedShelf(
-	client: RequestsClient, first: DiscoveryShelf,
-	content: @Composable (DiscoveryShelf, String?, (Int) -> Unit) -> Unit,
+	client: RequestsClient, first: DiscoveryShelf, preview: DiscoveryShelf? = null,
+	content: @Composable (DiscoveryShelf, DiscoveryShelf, String?, (Int) -> Unit) -> Unit,
 ) {
-	var index by remember { mutableIntStateOf(-1) }
 	var shelf by remember { mutableStateOf(first) }
+	var requested by remember { mutableIntStateOf(first.page) }
 	var failed by remember { mutableStateOf(false) }
-	var loading by remember { mutableStateOf(false) }
 
-	val nearEnd = index >= 0 && shelf.hasMore && index >= shelf.items.size - 5
-	LaunchedEffect(nearEnd, shelf.page) {
-		if (!nearEnd || failed) return@LaunchedEffect
-		loading = true
+	val visible = remember(shelf, preview) { preview?.previewWithPages(first, shelf) ?: shelf }
+	// Crossing the threshold repeatedly must not cancel and restart the same request.
+	LaunchedEffect(requested) {
+		if (requested <= shelf.page) return@LaunchedEffect
 		try {
-			val next = client.discover(shelf.key, shelf.page + 1).single()
+			val next = client.discover(shelf.key, requested).single()
 			shelf = shelf.append(next)
 		} catch (cancelled: CancellationException) {
 			throw cancelled
 		} catch (_: Exception) {
 			failed = true
-		} finally {
-			loading = false
 		}
 	}
 	val status = when {
+		failed && preview != null -> "Try View all for more"
 		failed -> "Select the active tab to reload."
-		loading -> "Loading more…"
+		requested > shelf.page -> "Loading more…"
 		else -> null
 	}
-	content(shelf, status) { index = it }
+	content(visible, shelf, status) { index ->
+		if (visible.shouldLoadMore(index, preview != null)) requested = visible.page + 1
+	}
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun DiscoverRow(
 	shelf: DiscoveryShelf, layout: DiscoverShelfLayout, top: FocusRequester?, menu: FocusRequester,
 	landing: FocusRequester, below: FocusRequester?, library: List<BaseItemDto>,
-	onExpand: () -> Unit, onSelect: (RequestTitle) -> Unit,
+	status: String?, onFocus: (Int) -> Unit, onExpand: (FocusRequester) -> Unit, onSelect: (RequestTitle) -> Unit,
 ) {
 	var poster by remember { mutableStateOf<RequestTitle?>(null) }
 	var lastPoster by rememberSaveable { mutableStateOf<String?>(null) }
 	val target = shelf.posterIndex(lastPoster)
+	// Restore by title rather than a saved pixel offset when the feed has changed.
+	val rail = remember { LazyListState(firstVisibleItemIndex = target ?: 0) }
+	val restore = remember { FocusRequester() }
+	val ranked = shelf.key == "trending"
+	// A late page must not move View all under a remote press.
+	var held by remember { mutableStateOf<DiscoveryShelf?>(null) }
+	val titles = (held ?: shelf).items
 	val vertical = Modifier.focusProperties {
 		if (top != null) up = top
 		down = below ?: FocusRequester.Cancel
 	}
 	Column(
-		Modifier.fillMaxWidth()
+		Modifier.fillMaxWidth().focusRequester(landing)
 			.focusProperties {
-				// Enter from the hero or collections on a poster, even over the View all tile.
+				// Vertical navigation always targets an attached group, even during a horizontal fling.
 				onEnter = {
-					if (target != null && requestedFocusDirection == FocusDirection.Down) landing.requestFocus()
+					if (rail.layoutInfo.visibleItemsInfo.any { it.index == target }) restore.requestFocus()
 				}
 			}
 			.focusGroup().padding(bottom = layout.rowSpace),
@@ -357,30 +387,43 @@ private fun DiscoverRow(
 					RatingBadges(scores)
 				}
 			}
+			if (status != null) Text(status, Modifier.padding(start = 9.dp), color = CinemaMuted, fontSize = 13.sp)
 		}
 		Spacer(Modifier.height(layout.gap))
 		val tile = vertical.width(layout.tileWidth).height(layout.tileHeight)
-		Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(layout.spacing)) {
-			shelf.items.forEachIndexed { position, item ->
-				Row(verticalAlignment = Alignment.Bottom) {
-					if (shelf.key == "trending") Text(
-						(position + 1).toString(), Modifier.width(layout.rankWidth), color = Color(0xFFB8B8BE),
-						fontSize = 66.sp, fontWeight = FontWeight.Bold, letterSpacing = (-4).sp, lineHeight = 72.sp,
-					)
-					DiscoveryTile(
-						item, tile.then(if (position == target) Modifier.focusRequester(landing) else Modifier)
-							.onFocusChanged {
-								if (it.isFocused) {
-									lastPoster = item.discoverIdentity
-									poster = item
-								} else if (poster == item) poster = null
-							}.focusProperties { if (position == 0) left = menu },
-					) { onSelect(item) }
+		CompositionLocalProvider(LocalBringIntoViewSpec provides DiscoverRowScroll) {
+			LazyRow(Modifier.fillMaxWidth(), state = rail, horizontalArrangement = Arrangement.spacedBy(layout.spacing)) {
+				itemsIndexed(titles, key = { _, item -> item.discoverIdentity }) { position, item ->
+					Row(verticalAlignment = Alignment.Bottom) {
+						if (ranked) Text(
+							(position + 1).toString(), Modifier.width(layout.rankWidth), color = Color(0xFFB8B8BE),
+							fontSize = if (position < 9) 66.sp else 44.sp, fontWeight = FontWeight.Bold,
+							letterSpacing = (-4).sp, lineHeight = 72.sp, maxLines = 1,
+						)
+						DiscoveryTile(
+							item, tile.then(if (position == target) Modifier.focusRequester(restore) else Modifier)
+								.onFocusChanged {
+									if (it.isFocused) {
+										lastPoster = item.discoverIdentity
+										poster = item
+										onFocus(position)
+									} else if (poster == item) poster = null
+								}.focusProperties { if (position == 0) left = menu },
+						) { onSelect(item) }
+					}
+				}
+				item(key = "view-all") {
+					Box(Modifier.padding(start = layout.viewAllInset(titles.size, ranked))) {
+						ViewAllTile(tile.focusProperties { right = FocusRequester.Cancel }.onFocusChanged {
+							held = if (it.isFocused) shelf else null
+						}) {
+							// The row still owns focus under the dialog. Requesting the group
+							// again would bypass onEnter and choose its leftmost visible tile.
+							onExpand(if (rail.layoutInfo.visibleItemsInfo.any { it.index == target }) restore else landing)
+						}
+					}
 				}
 			}
-			// A short or deduplicated shelf still ends at the same right edge.
-			if (shelf.items.size < (if (shelf.key == "trending") 4 else 6)) Spacer(Modifier.weight(1f))
-			ViewAllTile(tile.focusProperties { right = FocusRequester.Cancel }, onExpand)
 		}
 	}
 }

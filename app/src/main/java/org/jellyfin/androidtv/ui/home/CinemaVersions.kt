@@ -27,6 +27,7 @@ import org.jellyfin.androidtv.ui.itemhandling.BaseItemDtoBaseRowItem
 import org.jellyfin.androidtv.ui.itemhandling.ItemRowAdapter
 import org.jellyfin.androidtv.ui.presentation.CardPresenter
 import org.jellyfin.androidtv.ui.presentation.MutableObjectAdapter
+import org.jellyfin.androidtv.ui.settings.SilkfinPrefs
 import org.jellyfin.androidtv.ui.shared.toolbar.navigationColors
 import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.extensions.itemsApi
@@ -48,14 +49,16 @@ internal class CinemaVersions(val choices: List<BaseItemDto>) : BaseItemDtoBaseR
 
 internal class CinemaLibraryAdapter @JvmOverloads constructor(
 	context: Context, query: GetItemsRequest, chunk: Int, presenter: CardPresenter, parent: MutableObjectAdapter<Row>?,
-	parentThumb: Boolean = false, fixedHeight: Boolean = false,
-) : ItemRowAdapter(context, query.copy(fields = query.fields.orEmpty() + ItemFields.PROVIDER_IDS), chunk,
+	parentThumb: Boolean = false, fixedHeight: Boolean = false, private var preview: LibraryPreview? = null,
+) : ItemRowAdapter(context, query.copy(fields = query.fields.orEmpty().toSet() + ItemFields.PROVIDER_IDS), chunk,
 	parentThumb, fixedHeight, presenter, parent, QueryType.Items) {
 	// Server offsets count files, the carousel counts titles.
 	// A server can return an ID query in library order. Preserve the editorial order of each shelf.
 	private val rank = query.ids.orEmpty().withIndex().associate { it.value to it.index }
 	private val entries = mutableListOf<BaseItemDto>()
 	val offset get() = entries.size
+
+	fun takePreview(query: GetItemsRequest) = preview?.take(query, SilkfinPrefs.current()).also { preview = null }
 
 	fun applyPage(first: Boolean, page: List<BaseItemDto>, total: Int) {
 		if (first) entries.clear()

@@ -43,14 +43,24 @@ class DiscoveryTests : FunSpec({
 		scroll.calculateScrollDistance(lower, layout.tileHeight.value, 409f) shouldBe 0f
 	}
 
-	test("View all ends at the same right edge for regular and ranked shelves") {
+	test("View all stays at the right edge on short shelves and follows the last poster on long ones") {
 		for (width in listOf(835.5.dp, 840.dp, 1040.dp)) {
 			val layout = DiscoverShelfLayout(width, 409.dp)
-			val normal = layout.tileWidth * 7 + layout.spacing * 6
-			val ranked = layout.tileWidth * 5 + layout.spacing * 4 + layout.rankWidth * 4
-			(kotlin.math.abs((normal - width).value) < .01f) shouldBe true
-			(kotlin.math.abs((ranked - width).value) < .01f) shouldBe true
+			for (ranked in listOf(false, true)) {
+				val slot = layout.tileWidth + layout.spacing + if (ranked) layout.rankWidth else 0.dp
+				for (size in 1..(if (ranked) 4 else 6)) {
+					val end = slot * size + layout.viewAllInset(size, ranked) + layout.tileWidth
+					(kotlin.math.abs((end - width).value) < .01f) shouldBe true
+				}
+				layout.viewAllInset(20, ranked) shouldBe 0.dp
+			}
 		}
+	}
+
+	test("Horizontal scroll tracks the focused poster in either direction without vertical heading margins") {
+		DiscoverRowScroll.calculateScrollDistance(350f, 100f, 800f) shouldBe 0f
+		DiscoverRowScroll.calculateScrollDistance(470f, 100f, 800f) shouldBe 120f
+		DiscoverRowScroll.calculateScrollDistance(230f, 100f, 800f) shouldBe -120f
 	}
 
 	test("A focused poster or View all inside the safe area never scrolls when moving sideways") {
@@ -67,18 +77,40 @@ class DiscoveryTests : FunSpec({
 		scroll.calculateScrollDistance(0f, 401f, 400f) shouldBe 0f
 	}
 
-	test("Small previews leave the final slot for View all and preserve the complete paged grid") {
+	test("Movie, TV and trending shelves retain the complete first page and ranking") {
 		val items = (1..20).map { requireNotNull(requestShortcut("Title $it", "movie", it)) }
 		val movies = DiscoveryShelf("movies", "Movies", 1, true, items)
 		val trending = movies.copy(key = "trending", items = items.reversed())
-		val (plain, ranked) = listOf(movies, trending).previews()
-		plain.items.map { it.tmdbId } shouldBe listOf(1, 2, 3, 4, 5, 6)
-		ranked.items.map { it.tmdbId } shouldBe listOf(20, 19, 18, 17)
-		plain.hasMore shouldBe false
-		ranked.hasMore shouldBe false
-		movies.items.size shouldBe 20
-		movies.hasMore shouldBe true
-		trending.items.size shouldBe 20
+		val shows = movies.copy(key = "series", items = items.map { it.copy(type = "tv") })
+		val rows = listOf(movies, trending, shows)
+		rows.previews() shouldBe rows
+	}
+
+	test("Only approaching the last five posters prefetches a second page, then View all continues paging") {
+		val items = (1..20).map { requireNotNull(requestShortcut("Title $it", "tv", it)) }
+		val shows = DiscoveryShelf("series", "TV Shows", 1, true, items)
+		shows.shouldLoadMore(-1, preview = true) shouldBe false
+		shows.shouldLoadMore(14, preview = true) shouldBe false
+		shows.shouldLoadMore(15, preview = true) shouldBe true
+		shows.copy(hasMore = false).shouldLoadMore(19, preview = true) shouldBe false
+		val next = shows.copy(page = 2)
+		next.shouldLoadMore(19, preview = true) shouldBe false
+		next.shouldLoadMore(19, preview = false) shouldBe true
+		next.copy(page = 500).shouldLoadMore(19, preview = false) shouldBe false
+	}
+
+	test("A page shared with View all keeps suppressed repeats out of the shelf and preserves the selected poster") {
+		val items = (1..30).map { requireNotNull(requestShortcut("Title $it", "movie", it)) }
+		val first = DiscoveryShelf("movies", "Movies", 1, true, items.take(20))
+		val other = first.copy(key = "upcoming", items = items.take(7))
+		val preview = listOf(other, first).previews().last()
+		val selected = preview.items.last().discoverIdentity
+		val full = first.append(first.copy(page = 2, items = listOf(items.first()) + items.drop(18)))
+		val paged = preview.previewWithPages(first, full)
+		paged.items shouldBe items.drop(7)
+		paged.posterIndex(selected) shouldBe preview.posterIndex(selected)
+		full.items shouldBe items
+		full.hasMore shouldBe true
 	}
 
 	test("A preview only removes repeats the viewer could actually see in the preceding row") {

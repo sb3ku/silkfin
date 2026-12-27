@@ -1,5 +1,8 @@
 package org.jellyfin.androidtv.ui.shared.toolbar
 
+import android.view.View
+import android.view.ViewGroup
+import android.view.animation.DecelerateInterpolator
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -8,23 +11,35 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.doOnPreDraw
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import org.jellyfin.androidtv.ui.base.CinemaNight
+import org.jellyfin.androidtv.ui.home.DrawerBackdrop
 import org.jellyfin.androidtv.ui.home.DrawerPreview
+import org.jellyfin.androidtv.ui.home.LibraryPreview
 import org.jellyfin.androidtv.ui.settings.SilkfinPrefs
 import org.jellyfin.sdk.model.api.BaseItemDto
 
-// Only the visible shelf travels across the fragment swap. Never save it in fragment history.
+private const val SLIDE_MS = 165L
+
+// One temporary page, scoped to this selection. Never save it in fragment history.
 internal class RailFrame(
 	val target: RailTarget,
 	val genre: String?,
 	val titles: List<BaseItemDto>?,
 	val libraries: List<BaseItemDto>,
+	val libraryPreview: LibraryPreview? = null,
 ) {
+	val startInset get() = if (genre == null) 242.5.dp else 441.dp
 	var ready by mutableStateOf(false)
 	fun matches(page: CinemaPage, libraryId: String?, genre: String?) =
 		!target.needsPreview(page, libraryId) && this.genre == genre
@@ -58,20 +73,43 @@ internal class RailHandoff {
 			val context = LocalContext.current
 			val reduced = SilkfinPrefs.reduceMotion(context)
 			val alpha = remember { Animatable(1f) }
-			val start = if (frame.genre == null) 242.5f else 441f
-			val inset = remember { Animatable(if (reduced) 87f else start) }
+			val slide = !reduced && !frame.titles.isNullOrEmpty()
+			val distance = with(LocalDensity.current) { (frame.startInset - 87.dp).toPx() }
+			val started = remember { CompletableDeferred<Unit>() }
 			LaunchedEffect(frame) {
-				if (!reduced) inset.animateTo(87f, tween(195))
-				// This overlay owns the only transition. Reveal the destination as soon as it binds.
-				withTimeoutOrNull(1800) { snapshotFlow { frame.ready }.first { it } }
+				withTimeoutOrNull(1800) {
+					if (slide) {
+						started.await()
+						delay(SLIDE_MS)
+					}
+					snapshotFlow { frame.ready }.first { it }
+				}
 				withFrameNanos { }
-				withFrameNanos { }
-				if (!reduced) alpha.animateTo(0f, tween(180))
+				if (!reduced) alpha.animateTo(0f, tween(105))
 				dismiss(frame)
 			}
 			Box(Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha.value }
 				.background(CinemaNight).clearAndSetSemantics { }) {
-				DrawerPreview(frame.titles, frame.target, frame.genre, frame.libraries, 87.dp) { inset.value - 87f }
+				DrawerBackdrop(frame)
+				if (!slide) DrawerPreview(frame, 87.dp)
+				else AndroidView(
+					modifier = Modifier.fillMaxSize(),
+					factory = { host ->
+						// A single native transform can run on RenderThread while the main
+						// thread binds Leanback. No per-frame layout or animator callbacks.
+						ComposeView(host).apply {
+							importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+							descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+							translationX = distance
+							setContent { Box(Modifier.fillMaxSize()) { DrawerPreview(frame, 87.dp) } }
+							doOnPreDraw {
+								animate().translationX(0f).setDuration(SLIDE_MS).setInterpolator(DecelerateInterpolator()).start()
+								started.complete(Unit)
+							}
+						}
+					},
+					onRelease = { it.animate().cancel(); it.disposeComposition() },
+				)
 			}
 		}
 	}

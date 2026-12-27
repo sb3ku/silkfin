@@ -16,6 +16,12 @@ Built on [Jellyfin for Android TV 0.20.2](https://github.com/jellyfin/jellyfin-a
 
 [Explore the gallery and installation guide](https://sb3ku.github.io/silkfin/) · [Release history](CHANGES.md)
 
+## New in 2.6.1 · Smoother library entry and longer Discover rows
+
+- **Movies and TV Shows** keep the backdrop in place as you enter from the sidebar. Silkfin reuses a fresh first page from the same library and profile. Press Right or OK to enter.
+- **Discover** lets you scroll past the first screen of movies, shows and ranked picks. Near the end of a row, Silkfin loads a second page when available. Choose **View all** to keep browsing in the full grid.
+- **Remote navigation** keeps your place in each row as you move Up and Down. Returning to a row restores the selected title.
+
 ## New in 2.6 · A new player and faster shortcuts
 
 Pause a film or episode to try the new player. Play sits between the ten-second controls, chapter information stays on the left, and subtitles, audio and playback settings sit together on the right.
@@ -62,7 +68,7 @@ Leave Home idle for 20 seconds to see the selected title fill the screen. **OK**
 
 ## New in 2.3.1 · Simpler navigation and movie ratings
 
-- **Discover** — Move across a fixed row of up to six posters, or four ranked picks. **View all** comes last and opens the complete grid. Up and Down keep your place in each row.
+- **Discover** — Scroll across each row. **View all** comes last and opens the complete grid. Up and Down keep your place in each row.
 - **Ratings** — See separate audience and critic scores on Home, movie details and Discover where available. The optional companion adds IMDb and both Rotten Tomatoes scores alongside TMDB. Scroll through previews without a new lookup for every poster.
 - **Sidebar** — Home, Search, Discover, Movies, TV Shows and My Library are the defaults when available. Find Favorites, Genres, Surprise Me and other libraries in **My Library**. Existing custom layouts carry over. Choose **Settings → Silkfin → Sidebar → Reset → Save** to use the new defaults.
 

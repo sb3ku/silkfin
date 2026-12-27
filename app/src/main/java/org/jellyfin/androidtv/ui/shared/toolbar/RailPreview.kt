@@ -22,7 +22,8 @@ import org.jellyfin.androidtv.ui.base.CinemaText
 import org.jellyfin.androidtv.ui.base.Text
 import org.jellyfin.androidtv.ui.home.DrawerPreview
 import org.jellyfin.androidtv.ui.home.PersonalLibrary
-import org.jellyfin.androidtv.ui.home.drawerItems
+import org.jellyfin.androidtv.ui.home.drawerFrame
+import org.jellyfin.androidtv.ui.home.DrawerBackdrop
 import org.jellyfin.androidtv.ui.requests.DiscoverRows
 import org.jellyfin.androidtv.ui.requests.LocalRequestAccess
 import org.jellyfin.androidtv.ui.search.composable.SearchTextInput
@@ -83,12 +84,13 @@ private fun RailPreviewContent(
 				CinemaPage.Requests -> if (client != null)
 					DiscoverRows(client, remember { FocusRequester() }, FocusRequester.Cancel, {}, {}, {})
 				else -> {
-					val titles = drawerItems(target, genre)
-					DisposableEffect(target, genre, titles, libraries) {
-						onFrame(RailFrame(target, genre, titles, libraries))
+					val frame = drawerFrame(target, genre, libraries)
+					DisposableEffect(frame) {
+						onFrame(frame)
 						onDispose { onFrame(null) }
 					}
-					DrawerPreview(titles, target, genre, libraries)
+					DrawerBackdrop(frame)
+					DrawerPreview(frame, frame.startInset)
 				}
 			}
 		}
