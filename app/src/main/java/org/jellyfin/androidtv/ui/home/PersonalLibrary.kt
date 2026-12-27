@@ -2,8 +2,8 @@ package org.jellyfin.androidtv.ui.home
 
 import android.content.SharedPreferences
 import android.view.ViewGroup
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
@@ -13,8 +13,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -34,7 +39,6 @@ import kotlinx.coroutines.withContext
 import org.jellyfin.androidtv.R
 import org.jellyfin.androidtv.data.repository.ItemRepository
 import org.jellyfin.androidtv.ui.base.*
-import org.jellyfin.androidtv.ui.base.dialog.DialogBase
 import org.jellyfin.androidtv.ui.navigation.Destinations
 import org.jellyfin.androidtv.ui.navigation.NavigationRepository
 import org.jellyfin.androidtv.ui.presentation.CinemaShelfCard
@@ -173,6 +177,7 @@ internal fun PersonalLibrary(
 	shortcuts: @Composable () -> Unit,
 	preview: Boolean = false,
 	client: RequestsClient? = LocalRequestAccess.current.client,
+	hasShortcuts: Boolean = true,
 	close: () -> Unit,
 ) = key(SilkfinPrefs.current()) {
 	val prefs = SilkfinPrefs.store(LocalContext.current)
@@ -241,10 +246,32 @@ internal fun PersonalLibrary(
 			failed = true
 		}
 	}
-	val content: @Composable () -> Unit = {
+	// Keep the loaded History grid in the same composition as the rail opens and closes.
+	// Explicit focus requests can return to the opener. D-pad edges stay in this panel.
+	BackHandler(enabled = !preview, onBack = close)
+	val back = remember { FocusRequester() }
+	LaunchedEffect(preview, hasShortcuts) {
+		if (!preview && !hasShortcuts) {
+			withFrameNanos { }
+			back.requestFocus()
+		}
+	}
+	Box(Modifier.fillMaxSize().focusProperties {
+		onEnter = { if (preview) cancelFocusChange() }
+		onExit = { if (!preview && requestedFocusDirection != FocusDirection.Enter) cancelFocusChange() }
+	}.focusGroup().then(if (preview) Modifier.clearAndSetSemantics { } else Modifier)
+		.pointerInput(preview) {
+			// Cover gaps between cards as well, so taps never reach the page underneath.
+			awaitPointerEventScope {
+				while (true) {
+					val event = awaitPointerEvent(PointerEventPass.Initial)
+					if (preview) event.changes.forEach { it.consume() }
+				}
+			}
+		}) {
 		Column(Modifier.fillMaxSize().background(CinemaNight).padding(horizontal = 42.dp, vertical = 20.dp)) {
 			Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-				RequestButton("Back", icon = R.drawable.wave_back, onClick = close)
+				RequestButton("Back", Modifier.focusRequester(back), icon = R.drawable.wave_back, onClick = close)
 				Text("My Library", color = CinemaIvory, fontWeight = FontWeight.SemiBold, fontSize = 34.sp,
 					lineHeight = 41.sp, letterSpacing = (-1.6).sp)
 				Spacer(Modifier.weight(1f))
@@ -315,9 +342,4 @@ internal fun PersonalLibrary(
 			}
 		}
 	}
-	if (preview) {
-		Box(Modifier.focusProperties { onEnter = { cancelFocusChange() } }.focusGroup().clearAndSetSemantics { }) {
-			content()
-		}
-	} else DialogBase(true, close) { content() }
 }

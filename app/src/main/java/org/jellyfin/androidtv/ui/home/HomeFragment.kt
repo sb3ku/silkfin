@@ -18,6 +18,7 @@ import android.view.View
 import android.view.ViewGroup
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
@@ -255,6 +256,13 @@ class HomeFragment : Fragment() {
 					LaunchedEffect(entering, stage.image != null, empty) {
 						// Let cached art bind before the cover lifts. Missing art must never block focus.
 						if (!empty && stage.image == null && !entering.titles.isNullOrEmpty()) delay(100)
+						if (handoff.liveShelf === entering && !empty && !SilkfinPrefs.reduceMotion(view.context)) {
+							// Selection can be reported from the adapter before any child is drawn.
+							withTimeoutOrNull(250L) {
+								while (rowsSupportFragment?.hasBoundPoster() != true) withFrameNanos { }
+							}
+							view.awaitShelfDraw()
+						}
 						if (handoff.current === entering) handoff.arrived(page, libraryId, genre)
 					}
 				}
@@ -271,14 +279,9 @@ class HomeFragment : Fragment() {
 				// belongs to the interactive row, so no fragment swap can interrupt its slide.
 				val reduced = SilkfinPrefs.reduceMotion(view.context)
 				val staged = !reduced && entering != null && handoff.liveShelf === entering
-				var firstFrame by remember { mutableStateOf(staged) }
-				LaunchedEffect(staged, open, reduced, view) {
-					if (staged || !firstFrame) return@LaunchedEffect
-					if (!open && !reduced) view.awaitShelfDraw()
-					firstFrame = false
-				}
-				val shift = animateFloatAsState(if (open || (!reduced && firstFrame)) 155.5f else 0f,
-					tween(if (reduced) 0 else 165), label = "Shelf inset")
+				val shift = animateFloatAsState(if (open || staged) 155.5f else 0f,
+					tween(if (reduced) 0 else 195, easing = androidx.compose.animation.core.LinearOutSlowInEasing),
+					label = "Shelf inset")
 				Box(Modifier.fillMaxSize().graphicsLayer { translationX = shift.value.dp.roundToPx().toFloat() }) {
 					val featureMode = spotlight != null
 					val wide = page == CinemaPage.Home && (restoring?.landscape ?: rowsSupportFragment?.landscapeRow) != false
@@ -303,12 +306,7 @@ class HomeFragment : Fragment() {
 					}
 					if (section != null) {
 						val music = section.collectionType == CollectionType.MUSIC
-						val action = when (section.collectionType) {
-							CollectionType.MUSIC -> "Music views"
-							CollectionType.TVSHOWS -> "All TV shows"
-							else -> "All movies"
-						}
-						ShelfAction(action, Modifier.padding(start = inset, top = 239.dp).focusRequester(gridFocus)
+						ShelfAction(section.shelfActionLabel(), Modifier.padding(start = inset, top = 239.dp).focusRequester(gridFocus)
 							.focusProperties { left = menu; down = if (empty) FocusRequester.Cancel else rowsFocusRequester }) {
 							val view = section.copy(name = heading, displayPreferencesId = section.displayPreferencesId ?: section.id.toString())
 							returnToLibraryAction = true
@@ -435,8 +433,22 @@ private suspend fun View.awaitShelfDraw() {
 	}
 }
 
+internal fun BaseItemDto.shelfActionLabel() = when (collectionType) {
+	CollectionType.MUSIC -> "Music views"
+	CollectionType.TVSHOWS -> "All TV shows"
+	else -> "All movies"
+}
+
 @Composable
-private fun ShelfAction(label: String, modifier: Modifier, onClick: () -> Unit) {
+internal fun ShelfAction(label: String, modifier: Modifier, onClick: (() -> Unit)? = null) {
+	if (onClick == null) {
+		Box(modifier.height(34.dp).background(Color(0xFF292A2F), androidx.compose.foundation.shape.CircleShape),
+			contentAlignment = Alignment.Center) {
+			Text(label, Modifier.padding(horizontal = 16.dp), color = Color(0xFFDFDFE3),
+				fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+		}
+		return
+	}
 	ButtonBase(
 		onClick = onClick, modifier = modifier.height(34.dp),
 		colors = navigationColors(Color(0xFF292A2F)),

@@ -28,7 +28,6 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -155,7 +154,12 @@ internal fun CinemaShell(
 		access.client?.let { org.jellyfin.androidtv.ui.requests.RequestNotices(it, notify) }
 	}
 	val views = koinInject<UserViewsRepository>()
-	val searchLibraries by produceState(emptyList<BaseItemDto>(), views, page) {
+	val handoff = (activity as? org.jellyfin.androidtv.ui.browsing.MainActivity)?.railHandoff
+	val initialLibraries = remember(page, libraryId, selectedGenre) {
+		handoff?.current?.takeIf { it.matches(page, libraryId, selectedGenre) }?.libraries
+	}
+	if (initialLibraries != null) SideEffect { handoff?.attached(page, libraryId, selectedGenre) }
+	val searchLibraries by produceState(initialLibraries.orEmpty(), views, page) {
 		if (page == CinemaPage.Search || page == CinemaPage.Requests) {
 			value = views.views.catch { emit(emptyList()) }.first().toList()
 		}
@@ -189,6 +193,7 @@ internal fun CinemaShell(
 	val activeMenu = if (activeEntry in shortcuts) "My library" else activeEntry
 	val menu = remember { FocusRequester() }
 	val personalFocus = remember { FocusRequester() }
+	val personalOpener = remember { FocusRequester() }
 	val opener = viewModel { LibraryOpener() }
 	var returning by remember { mutableStateOf<String?>(null) }
 	LifecycleResumeEffect(opener) {
@@ -223,6 +228,14 @@ internal fun CinemaShell(
 		}
 		navigate()
 	}
+	fun enterPage(destination: CinemaPage, navigate: () -> Unit) {
+		if (page == destination) contentFocus.requestFocus()
+		else {
+			(activity as? org.jellyfin.androidtv.ui.browsing.MainActivity)?.railHandoff
+				?.enterPage(rendered.value, RailTarget(destination))
+			navigate()
+		}
+	}
 	fun highlight(section: CinemaPage, library: BaseItemDto? = null): (Boolean) -> Unit {
 		val target = RailTarget(section, library)
 		return { focused ->
@@ -238,7 +251,7 @@ internal fun CinemaShell(
 	}
 	val drawer = when {
 		genres -> CinemaDrawer.Genres
-		railFocused -> CinemaDrawer.Menu
+		railFocused || personal -> CinemaDrawer.Menu
 		else -> CinemaDrawer.Closed
 	}
 	fun closeGenres() {
@@ -246,7 +259,7 @@ internal fun CinemaShell(
 		genres = false
 		previewGenre = null
 	}
-	BackHandler(enabled = drawer != CinemaDrawer.Closed) {
+	BackHandler(enabled = !personal && drawer != CinemaDrawer.Closed) {
 		if (genres) closeGenres() else contentFocus.requestFocus()
 	}
 
@@ -270,8 +283,7 @@ internal fun CinemaShell(
 	// A sidebar preview already owns the entrance. Never translate the incoming page
 	// underneath it or replay the animation when the cover goes away.
 	val arrival = remember(page, libraryId, selectedGenre) {
-		val frame = (activity as? org.jellyfin.androidtv.ui.browsing.MainActivity)?.railHandoff?.current
-		val covered = frame?.matches(page, libraryId, selectedGenre) == true
+		val covered = initialLibraries != null
 		androidx.compose.animation.core.Animatable(if (reduceMotion || covered) 1f else 0f)
 	}
 	LaunchedEffect(arrival, reduceMotion) { if (reduceMotion) arrival.snapTo(1f) else if (arrival.value < 1f) arrival.animateTo(1f, tween(if (returningToCard) 140 else 185, easing = LinearOutSlowInEasing)) }
@@ -300,13 +312,8 @@ internal fun CinemaShell(
 					CinemaDrawer.Menu -> 148f
 					CinemaDrawer.Genres -> 368f
 				}
-				val inset by animateFloatAsState(extra, tween(if (reduceMotion) 0 else 190, easing = LinearOutSlowInEasing), label = "Page inset")
-				Box(Modifier.fillMaxSize().graphicsLayer {
-					transformOrigin = TransformOrigin(0f, .5f)
-					translationX = inset.dp.toPx()
-					scaleX = 1f - translationX / size.width.coerceAtLeast(1f)
-					scaleY = scaleX
-				}) { content(menu) }
+				val inset = animateFloatAsState(extra, tween(if (reduceMotion) 0 else 195, easing = LinearOutSlowInEasing), label = "Page inset")
+				Box(Modifier.fillMaxSize().pageInset { inset.value }) { content(menu) }
 			} else content(menu)
 		}
 		if (page != CinemaPage.Requests) Row(
@@ -367,13 +374,13 @@ internal fun CinemaShell(
 				when (entry) {
 					"Search" -> {
 						MenuEntry("Search", R.drawable.wave_search, reveal, active, onHighlight = highlight(CinemaPage.Search)) {
-							if (page == CinemaPage.Search) contentFocus.requestFocus() else navigation.navigate(Destinations.search())
+							enterPage(CinemaPage.Search) { navigation.navigate(Destinations.search()) }
 						}
 					}
 					"Discover" -> {
 						if (access.client != null) {
 							MenuEntry("Discover", R.drawable.wave_discover, reveal, active, onHighlight = highlight(CinemaPage.Requests)) {
-								if (page == CinemaPage.Requests) contentFocus.requestFocus() else navigation.navigate(Destinations.requests)
+								enterPage(CinemaPage.Requests) { navigation.navigate(Destinations.requests) }
 							}
 						}
 					}
@@ -444,7 +451,8 @@ internal fun CinemaShell(
 					"My library" -> MenuEntry(
 						"My Library", R.drawable.wave_chapters, reveal, active,
 						onHighlight = highlight(CinemaPage.Personal),
-						modifier = if ("Genres" in shortcuts) Modifier.focusRequester(genreTrigger) else Modifier,
+						modifier = Modifier.focusRequester(personalOpener)
+							.then(if ("Genres" in shortcuts) Modifier.focusRequester(genreTrigger) else Modifier),
 						expanded = genres && "Genres" in shortcuts,
 					) {
 						returning = null
@@ -454,39 +462,46 @@ internal fun CinemaShell(
 			}
 		}
 
-		if (personal) org.jellyfin.androidtv.ui.home.PersonalLibrary(client = access.client.takeIf { user?.policy?.enableMediaPlayback == true }, shortcuts = {
-			if (shortcuts.isNotEmpty()) {
-				val first = remember { FocusRequester() }
-				Row(
-					Modifier.padding(top = 14.dp).horizontalScroll(rememberScrollState()).focusRequester(first).focusGroup(),
-					horizontalArrangement = Arrangement.spacedBy(8.dp),
-				) { MenuEntries(shortcuts, 1f, nested = true) }
-				val landing = when {
-					restorePersonal -> returnFocus
-					activeEntry in shortcuts -> personalFocus
-					else -> first
-				}
-				LaunchedEffect(landing) {
-					withFrameNanos { }
-					landing.requestFocus()
-				}
-			}
-		}) { personal = false }
-
-		// Hover never changes fragment history, opens the keyboard or moves focus out of the rail.
+		// Keep the same History grid and image painters from hover through Right/OK and Back.
 		val preview = when {
-			personal || settingsVisible || profile || surprise -> null
+			personal -> RailTarget(CinemaPage.Personal)
+			settingsVisible || profile || surprise -> null
 			drawer == CinemaDrawer.Genres && previewGenre != null -> RailTarget(CinemaPage.Genres)
 			drawer == CinemaDrawer.Menu -> highlighted?.takeIf { it.needsPreview(page, libraryId) }
 			else -> null
 		}
 		if (preview != null) key(avatarKey) {
 			CompositionLocalProvider(LocalRequestAccess provides access) {
-				RailPreview(preview, items, previewGenre.takeIf { genres }, reduceMotion, onFrame = { rendered.value = it }) {
-					if (shortcuts.isNotEmpty()) Row(
-						Modifier.padding(top = 14.dp).horizontalScroll(rememberScrollState()),
-						horizontalArrangement = Arrangement.spacedBy(8.dp),
-					) { MenuEntries(shortcuts, 1f, nested = true) }
+				RailPreview(preview, items, previewGenre.takeIf { genres }, reduceMotion, personal, onFrame = { rendered.value = it }) {
+					org.jellyfin.androidtv.ui.home.PersonalLibrary(
+						preview = !personal,
+						client = access.client.takeIf { user?.policy?.enableMediaPlayback == true },
+						hasShortcuts = shortcuts.isNotEmpty(),
+						close = {
+							personalOpener.requestFocus()
+							personal = false
+						},
+						shortcuts = {
+							if (shortcuts.isNotEmpty()) {
+								val first = remember { FocusRequester() }
+								Row(
+									Modifier.padding(top = 14.dp).horizontalScroll(rememberScrollState()).focusRequester(first).focusGroup(),
+									horizontalArrangement = Arrangement.spacedBy(8.dp),
+								) { MenuEntries(shortcuts, 1f, nested = true) }
+								if (personal) {
+									val landing = when {
+										restorePersonal -> returnFocus
+										activeEntry in shortcuts -> personalFocus
+										else -> first
+									}
+									LaunchedEffect(landing) {
+										withFrameNanos { }
+										landing.requestFocus()
+									}
+								}
+							}
+						},
+					)
 				}
 			}
 		}

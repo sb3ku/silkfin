@@ -16,6 +16,15 @@ Built on [Jellyfin for Android TV 0.20.2](https://github.com/jellyfin/jellyfin-a
 
 [Explore the gallery and installation guide](https://sb3ku.github.io/silkfin/) · [Release history](CHANGES.md)
 
+## New in 2.6.4 · Smoother sidebar transitions
+
+- **Discover** keeps the feature and collection artwork on screen when you enter from the sidebar. After checking your access, Silkfin reuses fresh results and draws the visible rows first.
+- **Movies and TV Shows** keep the backdrop at the same scale. The first poster row draws before the preview lifts, and the library shortcut stays in place during the slide.
+- **My Library** opens the History grid you were just looking at. Back returns to the sidebar without reloading the same covers.
+- **Search** expands from its sidebar preview with space reserved for voice search on supported devices. Reduce Motion skips these transitions.
+
+On first entry, the preview can pause briefly while the TV prepares the section. After a long hover or a change of account, the app may need fresh results.
+
 ## New in 2.6.3 · Smoother first visit
 
 - **Movies and TV Shows** keep the preview still while the first row gets ready. The row that slides into place already responds to your remote.

@@ -36,6 +36,7 @@ import org.jellyfin.androidtv.ui.base.CinemaMuted
 import org.jellyfin.androidtv.ui.base.CinemaNight
 import org.jellyfin.androidtv.ui.base.CinemaText
 import org.jellyfin.androidtv.ui.base.Text
+import org.jellyfin.androidtv.ui.browsing.MainActivity
 import org.jellyfin.androidtv.ui.home.cinemaGroups
 import org.jellyfin.androidtv.ui.navigation.NavigationRepository
 import org.jellyfin.androidtv.ui.shared.toolbar.CinemaDrawer
@@ -78,6 +79,10 @@ class RequestsFragment : Fragment() {
 			val open = LocalCinemaDrawer.current != CinemaDrawer.Closed
 			LaunchedEffect(access) {
 				if (!open) start.requestFocus()
+				// Keep the read-only preview above the independent permissions check.
+				if (!access.checking && initialQuery == null) {
+					(activity as? MainActivity)?.railHandoff?.arrived(CinemaPage.Requests, null, null)
+				}
 			}
 			Box(Modifier.fillMaxSize().background(CinemaNight)) {
 				if (access.client == null) Column(requestScreen) {

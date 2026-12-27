@@ -192,7 +192,9 @@ internal fun CinemaBackdrop(stage: HomeStage, drawer: CinemaDrawer, feature: Boo
 				}
 				Image(
 					image, null, contentScale = ContentScale.Crop,
-					modifier = Modifier.size(736.dp, 414.dp)
+					// AnimatedContent passes the full window's minimum size. Release it
+					// before sizing the artwork or the same image gets cropped twice.
+					modifier = Modifier.wrapContentSize(Alignment.TopStart).size(736.dp, 414.dp)
 						.graphicsLayer {
 							val scale = frameWidth.value / 736f * zoom.value
 							translationX = (artLeft.value + (frameWidth - 736.dp) / 2f).toPx() - size.width * (zoom.value - 1f) * .18f
@@ -319,6 +321,7 @@ internal fun DrawerPreview(frame: RailFrame, offset: androidx.compose.ui.unit.Dp
 	Box(content.padding(start = offset, top = 58.dp, end = 32.dp)) {
 		CinemaPreview(null, head, feature = home)
 	}
+	if (library != null) ShelfAction(library.shelfActionLabel(), content.padding(start = offset, top = 239.dp))
 	val factor = shelfScale(LocalContext.current.spacing())
 	Column(content.padding(start = offset, top = 289.dp)) {
 		Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -326,7 +329,7 @@ internal fun DrawerPreview(frame: RailFrame, offset: androidx.compose.ui.unit.Dp
 				heading, color = CinemaText, fontSize = 17.5.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.6).sp,
 				lineHeight = 22.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
 			)
-			Icon(ImageVector.vectorResource(R.drawable.cinema_chevron), null, Modifier.size(12.5.dp), Color(0xFFC8C8CA))
+			Icon(ImageVector.vectorResource(R.drawable.wave_right), null, Modifier.size(14.dp), Color(0xFFC8C8CA))
 		}
 		Spacer(Modifier.height(11.5.dp))
 		// The row is a preview, with no second focus target while the drawer owns the remote.

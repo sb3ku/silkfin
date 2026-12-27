@@ -83,7 +83,16 @@ internal fun CinemaTitle(title: String, item: BaseItemDto?, modifier: Modifier) 
 		)
 		val state by painter.state.collectAsState()
 		// A cached painter can draw immediately, before its first Success notification.
-		if (state is AsyncImagePainter.State.Success || state is AsyncImagePainter.State.Empty) {
+		// Avoid flashing a generated title for a single frame while a real logo decodes.
+		var slow by remember(logo) { mutableStateOf(false) }
+		LaunchedEffect(logo, state is AsyncImagePainter.State.Loading) {
+			if (state is AsyncImagePainter.State.Loading) {
+				kotlinx.coroutines.delay(170)
+				slow = true
+			}
+		}
+		if (state is AsyncImagePainter.State.Success || state is AsyncImagePainter.State.Empty ||
+			(state is AsyncImagePainter.State.Loading && !slow)) {
 			Image(painter, title, modifier, alignment = Alignment.CenterStart, contentScale = ContentScale.Fit)
 			return
 		}

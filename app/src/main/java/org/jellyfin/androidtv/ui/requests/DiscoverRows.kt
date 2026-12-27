@@ -1,5 +1,7 @@
 package org.jellyfin.androidtv.ui.requests
 
+import androidx.activity.compose.LocalActivity
+import org.jellyfin.androidtv.ui.browsing.MainActivity
 import org.jellyfin.androidtv.ui.base.LoadingShelf
 import org.jellyfin.androidtv.ui.itemdetail.RatingBadges
 import androidx.compose.foundation.background
@@ -37,6 +39,16 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 import org.jellyfin.androidtv.R
 import org.jellyfin.androidtv.ui.base.CinemaMuted
 import org.jellyfin.androidtv.ui.base.CinemaNight
@@ -94,10 +106,16 @@ private fun DiscoverViewport(position: ScrollState, content: @Composable ColumnS
 	}
 }
 
-internal fun adjacentShelf(sizes: List<Int>, index: Int, direction: Int): Int? {
+internal fun initialShelfCount(total: Int, entering: Boolean, feature: Boolean, collections: Boolean) = when {
+	!entering -> total
+	feature && collections -> 0
+	else -> minOf(2, total)
+}
+
+internal fun adjacentShelf(sizes: List<Int>, index: Int, direction: Int, mounted: Int = sizes.size): Int? {
 	require(direction == -1 || direction == 1)
 	var next = index + direction
-	while (next in sizes.indices) {
+	while (next in sizes.indices && next < mounted) {
 		if (sizes[next] > 0) return next
 		next += direction
 	}
@@ -110,59 +128,116 @@ internal fun shelfPosterIndex(saved: Int?, size: Int) =
 internal fun DiscoveryShelf.posterIndex(identity: String?) =
 	shelfPosterIndex(items.indexOfFirst { it.discoverIdentity == identity }, items.size)
 
+// A single rail selection may straddle two compositions. Only its catalog data
+// is handed over, after the new screen has checked capabilities for itself.
+internal class DiscoverPreview(
+	val client: RequestsClient,
+	private val started: TimeMark = TimeSource.Monotonic.markNow(),
+) {
+	val feed = DiscoverFeed()
+	private var claimed = false
+
+	fun take(current: RequestsClient): DiscoverFeed? {
+		if (claimed) return null
+		claimed = true
+		return feed.takeIf { started.elapsedNow() < 5.seconds && current.acceptsPreviewFrom(client) }
+	}
+}
+
+internal class DiscoverFeed {
+	var shelves by mutableStateOf<List<DiscoveryShelf>?>(null)
+		private set
+	var library by mutableStateOf<List<BaseItemDto>?>(null)
+		private set
+	var picks by mutableStateOf(emptyList<FeaturePick>())
+		private set
+	var error by mutableStateOf<String?>(null)
+		private set
+	private var history: List<BaseItemDto>? = null
+	private val loading = Mutex()
+
+	// When the preview is disposed, its unfinished requests are cancelled. The
+	// live page can continue from the last successful response without a reset.
+	suspend fun load(client: RequestsClient): Unit = loading.withLock {
+		coroutineScope {
+			val watched = launch {
+				if (history == null) history = try {
+					client.watched()
+				} catch (cancelled: CancellationException) {
+					throw cancelled
+				} catch (_: Exception) { emptyList() }
+			}
+			val titles = launch {
+				if (library == null) library = try {
+					client.library()
+				} catch (cancelled: CancellationException) {
+					throw cancelled
+				} catch (_: Exception) { emptyList() }
+			}
+			if (shelves == null) try {
+				val rows = client.discover().filter { it.items.isNotEmpty() }
+				// Let near-simultaneous responses settle before choosing the hero.
+				// Slow history must neither block browsing nor swap a visible title.
+				withTimeoutOrNull(180) {
+					watched.join()
+					titles.join()
+				}
+				val local = library.orEmpty()
+				val recent = history.orEmpty()
+				picks = withContext(Dispatchers.Default) {
+					featurePicks(DiscoverySection.ForYou.shelves(rows), local, recent)
+				}
+				error = null
+				shelves = rows
+			} catch (cancelled: CancellationException) {
+				throw cancelled
+			} catch (failure: Exception) {
+				error = requestError(failure)
+			}
+		}
+	}
+}
+
 @Composable
 internal fun DiscoverRows(
 	client: RequestsClient, tab: FocusRequester, menu: FocusRequester,
 	onSearch: () -> Unit, onRequests: () -> Unit, onSelect: (RequestTitle) -> Unit,
+	preview: DiscoverPreview? = null,
 ) {
-	val saved = rememberSavedTitles(client)
-	var history by remember(client) { mutableStateOf(emptyList<BaseItemDto>()) }
-	LaunchedEffect(client) {
-		try {
-			history = client.watched()
-		} catch (cancelled: CancellationException) {
-			throw cancelled
-		} catch (_: Exception) {
-			// A missing history should leave the trending fallback usable.
-		}
-	}
 	val sections = remember(client) { discoverySections(client.filtersAvailable, client.advancedFilters) }
 	var selectedSection by rememberSaveable { mutableStateOf(DiscoverySection.ForYou) }
 	val section = selectedSection.takeIf { it in sections } ?: DiscoverySection.ForYou
 	var retry by remember { mutableIntStateOf(0) }
-	var shelves by remember(client, retry) { mutableStateOf<List<DiscoveryShelf>?>(null) }
-	var error by remember(client, retry) { mutableStateOf<String?>(null) }
-	var library by remember(client, retry) { mutableStateOf<List<BaseItemDto>?>(null) }
-	LaunchedEffect(client, retry) {
-		try {
-			shelves = client.discover().filter { it.items.isNotEmpty() }
-		} catch (cancelled: CancellationException) {
-			throw cancelled
-		} catch (failure: Exception) {
-			error = requestError(failure)
-		}
+	val host = LocalActivity.current as? MainActivity
+	val feed = remember(client, retry, preview) {
+		val opening = if (retry == 0 && preview == null) host?.railHandoff?.current?.discover else null
+		preview?.feed ?: opening?.take(client) ?: DiscoverFeed()
 	}
-	// The two sources are independent. Collections are usable even if Seerr is offline.
-	LaunchedEffect(client, retry) {
-		library = try {
-			client.library()
-		} catch (cancelled: CancellationException) {
-			throw cancelled
-		} catch (_: Exception) {
-			emptyList()
-		}
-	}
+	LaunchedEffect(feed) { feed.load(client) }
+	val shelves = feed.shelves
+	val library = feed.library
+	val error = feed.error
 	val collections = remember(library) { discoveryCollections(library.orEmpty()) }
 	val local = rememberLibraryOpener()
 	val open = rememberDiscoverPlayer(client, onSelect)
 	fun select(item: RequestTitle) {
-		open(item, library.orEmpty().availableVersions(item))
+		if (preview == null) open(item, library.orEmpty().availableVersions(item))
 	}
 	val rows = remember(section, shelves) { section.shelves(shelves.orEmpty()) }
-	val previews = remember(rows) { rows.previews() }
 	val forYou = section == DiscoverySection.ForYou
-	val picks = remember(forYou, rows, library, history) {
-		if (forYou) featurePicks(rows, library.orEmpty(), history) else emptyList()
+	val picks = if (forYou) feed.picks else emptyList()
+	// The feature and collection strip together fill the first viewport. Do not
+	// measure every LazyRow on the same frame as the permissions result.
+	val entering = forYou && (preview != null || host?.railHandoff?.current?.discover != null)
+	val previews = remember(rows) { rows.previews() }
+	var mounted by remember(section, previews) {
+		mutableIntStateOf(initialShelfCount(previews.size, entering, picks.isNotEmpty(), collections.isNotEmpty()))
+	}
+	LaunchedEffect(entering, section, previews) {
+		if (!entering) while (mounted < previews.size) {
+			withFrameNanos { }
+			mounted++
+		}
 	}
 	val catalogState = rememberSaveableStateHolder()
 	val scroll = key(section, retry) { rememberScrollState() }
@@ -189,6 +264,7 @@ internal fun DiscoverRows(
 				return@Column
 			}
 			if (section == DiscoverySection.Saved) {
+				val saved = rememberSavedTitles(client)
 				if (saved.titles.isEmpty()) {
 					LaunchedEffect(Unit) { tab.requestFocus() }
 					Text("No saved titles yet", color = CinemaText, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
@@ -213,7 +289,7 @@ internal fun DiscoverRows(
 			val feature = remember { FocusRequester() }
 			val above = if (picks.isNotEmpty()) feature else tab
 			var expanded by remember { mutableStateOf<DiscoveryShelf?>(null) }
-			// The vertical column keeps every row attached, even below the viewport.
+			// Keep requesters stable as rows attach. Never direct Down at an unbound row.
 			val sizes = remember(previews) { previews.map { it.items.size } }
 			val posters = remember(previews) { List(previews.size) { FocusRequester() } }
 			var returnTo by remember(previews) { mutableStateOf<FocusRequester?>(null) }
@@ -255,10 +331,11 @@ internal fun DiscoverRows(
 						}
 					}
 					previews.forEachIndexed { index, shelf ->
+						if (index >= mounted) return@forEachIndexed
 						key(shelf.key) {
 							val previous = adjacentShelf(sizes, index, -1)?.let { posters[it] }
 								?: above.takeIf { !forYou || collections.isEmpty() }
-							val next = adjacentShelf(sizes, index, 1)?.let { posters[it] }
+							val next = adjacentShelf(sizes, index, 1, mounted)?.let { posters[it] }
 							PagedShelf(client, rows[index], preview = shelf) { page, full, status, onFocus ->
 								DiscoverRow(
 									page, layout, previous, menu, posters[index], next, library.orEmpty(),

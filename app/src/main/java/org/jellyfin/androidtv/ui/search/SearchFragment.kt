@@ -44,6 +44,7 @@ import org.jellyfin.androidtv.ui.settings.SilkfinPrefs
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import org.jellyfin.androidtv.ui.base.CinemaMuted
+import org.jellyfin.androidtv.ui.base.CinemaNight
 import org.jellyfin.androidtv.ui.base.CinemaText
 import org.jellyfin.androidtv.ui.base.Text
 import org.jellyfin.androidtv.ui.base.button.ButtonBase
@@ -151,7 +152,12 @@ class SearchFragment : Fragment() {
 		}
 
 		CinemaShell(CinemaPage.Search, textInputFocusRequester, onRemoteInput = { returnTo = null }, returningToCard = restoring != null) { menu ->
-			val canSearchAll = LocalRequestAccess.current.client != null
+			val access = LocalRequestAccess.current
+			val canSearchAll = access.client != null
+			LaunchedEffect(access.checking) {
+				if (!access.checking) (activity as? org.jellyfin.androidtv.ui.browsing.MainActivity)
+					?.railHandoff?.arrived(CinemaPage.Search, null, null)
+			}
 			val canRequest = canSearchAll && requestSearchTerm(query.text) != null
 			val keyboard = LocalSoftwareKeyboardController.current
 			val requestFocus = remember { FocusRequester() }
@@ -185,7 +191,7 @@ class SearchFragment : Fragment() {
 					navigation.navigate(Destinations.itemDetails(it))
 				}
 			}
-			Column(Modifier.fillMaxSize().background(Color(0x94080A0F)).padding(start = 32.dp, top = 32.dp)) {
+			Column(Modifier.fillMaxSize().background(CinemaNight).padding(start = 32.dp, top = 32.dp)) {
 				Text("Search", Modifier.padding(start = 56.dp, bottom = 20.dp), color = CinemaText,
 					fontWeight = FontWeight.SemiBold, fontSize = 34.sp, letterSpacing = (-1.6).sp)
 				Row(

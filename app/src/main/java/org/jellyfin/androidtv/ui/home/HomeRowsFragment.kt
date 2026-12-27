@@ -150,7 +150,7 @@ class HomeRowsFragment : RowsSupportFragment(), AudioEventListener, View.OnKeyLi
 	override fun onCreate(savedInstanceState: Bundle?) {
 		super.onCreate(savedInstanceState)
 
-		adapter = MutableObjectAdapter<Row>(CinemaShelfPresenter(bottomPadding = 0))
+		adapter = MutableObjectAdapter<Row>(CinemaShelfPresenter(bottomPadding = 0, library = arguments?.getString(HomeFragment.LIBRARY) != null))
 		val emptyTitle = getString(org.jellyfin.androidtv.R.string.lbl_empty)
 		adapter.registerObserver(object : androidx.leanback.widget.ObjectAdapter.DataObserver() {
 			override fun onChanged() {
@@ -332,6 +332,7 @@ class HomeRowsFragment : RowsSupportFragment(), AudioEventListener, View.OnKeyLi
 		super.onStart()
 		// Keep the full row heading above the tallest posters on a 540dp TV canvas.
 		verticalGridView?.apply {
+			if (arguments?.getString(HomeFragment.LIBRARY) != null) itemAnimator = null
 			windowAlignment = BaseGridView.WINDOW_ALIGN_LOW_EDGE
 			windowAlignmentOffsetPercent = 0f
 			windowAlignmentOffset = (SHELF_HEADER_DP * resources.displayMetrics.density).roundToInt()
@@ -532,6 +533,13 @@ class HomeRowsFragment : RowsSupportFragment(), AudioEventListener, View.OnKeyLi
 			@Suppress("UNCHECKED_CAST")
 			itemLauncher.launch(item, row.adapter as MutableObjectAdapter<Any>, requireContext())
 		}
+	}
+
+	internal fun hasBoundPoster(): Boolean {
+		if (!isAdded || view == null) return false
+		val row = findRowViewHolderByPosition(selectedPosition.coerceAtLeast(0)) as? ListRowPresenter.ViewHolder
+		val poster = row?.gridView?.getChildAt(0) ?: return false
+		return poster.isLaidOut && poster.isShown && poster.alpha == 1f
 	}
 
 	// A fully populated library may get focus before Leanback sends its first

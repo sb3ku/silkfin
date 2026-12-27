@@ -3,11 +3,100 @@ package org.jellyfin.androidtv.ui.requests
 import androidx.compose.ui.unit.dp
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.mockk
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.withTimeout
+import org.jellyfin.androidtv.auth.repository.Session
+import org.jellyfin.androidtv.auth.repository.SessionRepository
+import org.jellyfin.androidtv.auth.repository.SessionRepositoryState
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TestTimeSource
 import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.BaseItemKind
 import java.util.UUID
 
 class DiscoveryTests : FunSpec({
+	test("A fresh Discover entry builds only the visible page and adds shelves without orphan focus targets") {
+		initialShelfCount(8, true, true, true) shouldBe 0
+		initialShelfCount(8, true, true, false) shouldBe 2
+		initialShelfCount(8, true, false, false) shouldBe 2
+		initialShelfCount(1, true, false, false) shouldBe 1
+		initialShelfCount(8, false, true, true) shouldBe 8
+		val sizes = listOf(7, 0, 5)
+		adjacentShelf(sizes, 0, 1, 1) shouldBe null
+		adjacentShelf(sizes, 0, 1, 2) shouldBe null
+		adjacentShelf(sizes, 0, 1, 3) shouldBe 2
+		adjacentShelf(sizes, 2, -1, 3) shouldBe 0
+	}
+
+	test("Discover hands a fresh preview to the same signed-in session only once") {
+		val clock = TestTimeSource()
+		val session = Session(UUID.randomUUID(), UUID.randomUUID(), "test token")
+		val current = MutableStateFlow<Session?>(session)
+		val status = MutableStateFlow(SessionRepositoryState.READY)
+		val repository = mockk<SessionRepository>()
+		every { repository.currentSession } returns current
+		every { repository.state } returns status
+		fun client(active: Session = session) = RequestsClient(mockk(), repository, active)
+		fun preview() = DiscoverPreview(client(), clock.markNow())
+		val frame = preview()
+		frame.take(client()) shouldBe frame.feed
+		frame.take(client()) shouldBe null
+		preview().take(client(session.copy())) shouldBe null
+		val stale = preview()
+		clock += 5.seconds
+		stale.take(client()) shouldBe null
+		status.value = SessionRepositoryState.SWITCHING_SESSION
+		preview().take(client()) shouldBe null
+		status.value = SessionRepositoryState.READY
+		current.value = null
+		preview().take(client()) shouldBe null
+	}
+
+	test("Opening Discover during preview shares the three loads and paints the personalized title once") {
+		val client = mockk<RequestsClient>()
+		val first = requireNotNull(requestShortcut("First", "movie", 1))
+		val match = requireNotNull(requestShortcut("Match", "movie", 2)).copy(genres = listOf("Adventure"))
+		val shelf = DiscoveryShelf("movies", "Movies", 1, false, listOf(first, match))
+		val watched = BaseItemDto(id = UUID.randomUUID(), type = BaseItemKind.MOVIE, name = "Yesterday", genres = listOf("Adventure"))
+		val history = CompletableDeferred<List<BaseItemDto>>()
+		coEvery { client.watched() } coAnswers { history.await() }
+		coEvery { client.library() } returns listOf(watched)
+		coEvery { client.discover() } returns listOf(shelf)
+		val feed = DiscoverFeed()
+		withTimeout(2_000) {
+			val hover = async(start = CoroutineStart.UNDISPATCHED) { feed.load(client) }
+			val live = async(start = CoroutineStart.UNDISPATCHED) { feed.load(client) }
+			feed.shelves shouldBe null
+			history.complete(listOf(watched))
+			hover.await()
+			live.await()
+		}
+		feed.shelves shouldBe listOf(shelf)
+		feed.picks.first().item shouldBe match
+		coVerify(exactly = 1) { client.watched() }
+		coVerify(exactly = 1) { client.library() }
+		coVerify(exactly = 1) { client.discover() }
+	}
+
+	test("A failed catalog leaves Discover collections available and allows a new attempt") {
+		val client = mockk<RequestsClient>()
+		coEvery { client.watched() } throws IllegalStateException()
+		coEvery { client.library() } returns emptyList()
+		coEvery { client.discover() } throws IllegalStateException()
+		val feed = DiscoverFeed()
+		feed.load(client)
+		feed.library shouldBe emptyList()
+		feed.error shouldBe requestError(IllegalStateException())
+		feed.shelves shouldBe null
+	}
+
 	test("Scrolling through two visible history rows moves one complete row in either direction") {
 		PosterGridScroll.calculateScrollDistance(400f, 200f, 400f) shouldBe 200f
 		PosterGridScroll.calculateScrollDistance(-200f, 200f, 400f) shouldBe -200f

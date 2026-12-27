@@ -23,6 +23,49 @@ class RailNavigationTests : FunSpec({
 		val preview = LibraryPreview(movieView.videoLibraryRequest(ItemSortBy.DATE_CREATED), "account", page, clock.markNow())
 		return RailFrame(movies, null, preview.titles, listOf(movieView), preview)
 	}
+	test("A full-page preview can only cover its own entry, never a quick change to a different page") {
+		val search = RailTarget(CinemaPage.Search)
+		val discover = RailTarget(CinemaPage.Requests)
+		val handoff = RailHandoff()
+		val frame = RailFrame(search, null, null, emptyList())
+		handoff.stage(frame)
+		handoff.enterPage(frame, discover)
+		handoff.current shouldBe null
+		handoff.enterPage(null, search)
+		handoff.current shouldBe null
+		handoff.enterPage(frame, search)
+		handoff.unstage(frame)
+		handoff.current shouldBe frame
+		handoff.arrived(CinemaPage.Requests, null, null)
+		frame.ready shouldBe false
+		handoff.arrived(CinemaPage.Search, null, null)
+		frame.ready shouldBe true
+		handoff.clear()
+		handoff.enterPage(frame, search)
+		handoff.current shouldBe null
+	}
+
+	test("An open My Library takes priority over hover delay and returns to the same preview") {
+		val personal = RailTarget(CinemaPage.Personal)
+		val previous = movies to null
+		visiblePreview(previous, true) shouldBe (personal to null)
+		visiblePreview(null, true) shouldBe (personal to null)
+		visiblePreview(personal to null, false) shouldBe (personal to null)
+		visiblePreview(previous, false) shouldBe previous
+		visiblePreview(null, false) shouldBe null
+	}
+
+	test("The compact menu appears with the matching destination, before its shelf is ready") {
+		val handoff = RailHandoff()
+		val frame = preview()
+		handoff.show(frame, "account")
+		handoff.attached(CinemaPage.Search, null, null)
+		frame.attached shouldBe false
+		handoff.attached(CinemaPage.Library, movieView.id.toString(), null)
+		frame.attached shouldBe true
+		frame.ready shouldBe false
+	}
+
 	test("An expired preview or a different account falls back to a normal reveal") {
 		val handoff = RailHandoff()
 		val clock = TestTimeSource()

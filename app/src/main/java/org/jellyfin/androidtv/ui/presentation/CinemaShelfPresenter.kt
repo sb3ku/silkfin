@@ -27,6 +27,7 @@ internal class CinemaShelfPresenter @JvmOverloads constructor(
 	private val headerPadding: Int = startPadding,
 	private val gap: Int = 12,
 	private val bottomPadding: Int = 50,
+	private val library: Boolean = false,
 ) : ListRowPresenter(FocusHighlight.ZOOM_FACTOR_SMALL, false) {
 	init {
 		shadowEnabled = false
@@ -42,6 +43,8 @@ internal class CinemaShelfPresenter @JvmOverloads constructor(
 		val header = holder.headerViewHolder.view
 		(header.parent as? View)?.setPadding(headerPadding.dp(header.context), 0, 0, 0)
 		(holder as ViewHolder).gridView.apply {
+			// Inserts otherwise restart at zero alpha when replacing a loaded sidebar preview.
+			if (library) itemAnimator = null
 			// Leanback zooms the holder around its center. Allow the edges to extend into the gap.
 			clipChildren = false
 			setHorizontalSpacing(gap.dp(context))

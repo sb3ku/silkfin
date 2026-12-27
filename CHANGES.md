@@ -1,3 +1,16 @@
+# Silkfin 2.6.4
+
+27 December 2026
+
+- **Discover** keeps the feature and collection artwork on screen when you enter from the sidebar. After checking your access, Silkfin reuses fresh results and draws the visible rows first.
+- **Movies and TV Shows** keep the backdrop at the same scale. The first poster row draws before the preview lifts, and the library shortcut stays in place during the slide.
+- **My Library** opens the History grid you were just looking at. Back returns to the sidebar without reloading the same covers.
+- **Search** expands from its sidebar preview with space reserved for voice search on supported devices. Reduce Motion skips these transitions.
+
+On first entry, the preview can pause briefly while the TV prepares the section. After a long hover or a change of account, the app may need fresh results.
+
+Install the signed APK over the previous public release. The optional Seerr companion is unchanged.
+
 # Silkfin 2.6.3
 
 27 December 2026

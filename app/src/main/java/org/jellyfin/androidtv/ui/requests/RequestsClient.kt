@@ -391,6 +391,9 @@ internal class RequestsClient(
 		return scores
 	}
 
+	internal fun acceptsPreviewFrom(other: RequestsClient): Boolean =
+		session === other.session && sessions.state.value == SessionRepositoryState.READY && sessions.currentSession.value === session
+
 	private fun verifySession() {
 		check(sessions.state.value == SessionRepositoryState.READY && sessions.currentSession.value === session)
 	}
@@ -579,7 +582,7 @@ internal class RequestsClient(
 	suspend fun discover(section: String? = null, page: Int = 1): List<DiscoveryShelf> {
 		require(page in 1..500 && (section != null || page == 1))
 		val params = if (section == null) emptyMap() else mapOf("section" to section, "page" to page.toString())
-		return call("Discover", params).discoveryShelves(section, page)
+		return withContext(Dispatchers.IO) { call("Discover", params).discoveryShelves(section, page) }
 	}
 
 	suspend fun items(query: String?, origin: RequestPage): RequestList {

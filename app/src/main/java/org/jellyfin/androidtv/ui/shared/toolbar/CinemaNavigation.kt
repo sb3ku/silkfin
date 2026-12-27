@@ -87,7 +87,8 @@ internal fun CinemaNavigation(
 			}.then(surface).drawBehind { drawRect(tint.value.copy(alpha = .27f)) })
 		Column(
 			Modifier.fillMaxSize().graphicsLayer {
-				alpha = if (open) progress.value else 1f - progress.value
+				// Wait for the shelf to clear the wordmark before revealing labels.
+				alpha = if (open) ((progress.value - .4f) / .6f).coerceIn(0f, 1f) else 1f - progress.value
 				translationX = (progress.value - reveal) * 7.dp.toPx()
 			}.padding(top = lerp(24.5.dp, 31.5.dp, reveal), bottom = lerp(27.5.dp, 26.25.dp, reveal)),
 			horizontalAlignment = Alignment.CenterHorizontally,
