@@ -486,6 +486,13 @@ class HomeRowsFragment : RowsSupportFragment(), AudioEventListener, View.OnKeyLi
 		adapter.refreshItem(api, this, item)
 	}
 
+	override fun onDestroyView() {
+		// The back stack can retain the adapter after Leanback detaches its views.
+		val first = adapter?.get(0) as? ListRow
+		super.onDestroyView()
+		(first?.adapter?.presenterSelector as? PreviewPosterSelector)?.posters?.clear()
+	}
+
 	override fun onDestroy() {
 		super.onDestroy()
 

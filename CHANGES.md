@@ -1,3 +1,13 @@
+# Silkfin 2.6.2
+
+27 December 2026
+
+- **Movies and TV Shows** reuse the preview you see in the sidebar. Press Right or OK and the poster row slides into place while the library opens.
+- **Sidebar controls** keep their full shape while the panel opens. Silkfin no longer resizes every label and button on every frame.
+- **Artwork** draws once on Home and library screens, reducing work on the TV. Reduce Motion still skips the slide.
+
+Install the signed APK over the previous public release. The optional Seerr companion is unchanged.
+
 # Silkfin 2.6.1
 
 27 December 2026

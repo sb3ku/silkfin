@@ -16,6 +16,12 @@ Built on [Jellyfin for Android TV 0.20.2](https://github.com/jellyfin/jellyfin-a
 
 [Explore the gallery and installation guide](https://sb3ku.github.io/silkfin/) · [Release history](CHANGES.md)
 
+## New in 2.6.2 · Smoother section changes
+
+- **Movies and TV Shows** reuse the preview you see in the sidebar. Press Right or OK and the poster row slides into place while the library opens.
+- **Sidebar controls** keep their full shape while the panel opens. Silkfin no longer resizes every label and button on every frame.
+- **Artwork** draws once on Home and library screens, reducing work on the TV. Reduce Motion still skips the slide.
+
 ## New in 2.6.1 · Smoother library entry and longer Discover rows
 
 - **Movies and TV Shows** keep the backdrop in place as you enter from the sidebar. Silkfin reuses a fresh first page from the same library and profile. Press Right or OK to enter.

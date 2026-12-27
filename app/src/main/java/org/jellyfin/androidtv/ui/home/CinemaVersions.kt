@@ -52,6 +52,10 @@ internal class CinemaLibraryAdapter @JvmOverloads constructor(
 	parentThumb: Boolean = false, fixedHeight: Boolean = false, private var preview: LibraryPreview? = null,
 ) : ItemRowAdapter(context, query.copy(fields = query.fields.orEmpty().toSet() + ItemFields.PROVIDER_IDS), chunk,
 	parentThumb, fixedHeight, presenter, parent, QueryType.Items) {
+	init {
+		preview?.let { presenterSelector = PreviewPosterSelector(it.posters, presenter) }
+	}
+
 	// Server offsets count files, the carousel counts titles.
 	// A server can return an ID query in library order. Preserve the editorial order of each shelf.
 	private val rank = query.ids.orEmpty().withIndex().associate { it.value to it.index }
@@ -61,7 +65,10 @@ internal class CinemaLibraryAdapter @JvmOverloads constructor(
 	fun takePreview(query: GetItemsRequest) = preview?.take(query, SilkfinPrefs.current()).also { preview = null }
 
 	fun applyPage(first: Boolean, page: List<BaseItemDto>, total: Int) {
-		if (first) entries.clear()
+		if (first) {
+			if (entries.isNotEmpty()) (presenterSelector as? PreviewPosterSelector)?.posters?.clear()
+			entries.clear()
+		}
 		entries.addAll(page)
 		val groups = cinemaGroups(if (rank.isEmpty()) entries else entries.sortedBy { rank[it.id] ?: Int.MAX_VALUE })
 		totalItems = groups.size + if (page.isEmpty()) 0 else (total - entries.size).coerceAtLeast(0)

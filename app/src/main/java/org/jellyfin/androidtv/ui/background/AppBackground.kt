@@ -66,20 +66,26 @@ private fun AppThemeBackground() {
 @Composable
 fun AppBackground() {
 	val backgroundService = koinInject<BackgroundService>()
+	val homeVisible by backgroundService.homeVisible.collectAsState()
+	val detailsVisible by backgroundService.detailsVisible.collectAsState()
+	if (homeVisible && !detailsVisible) {
+		// CinemaBackdrop already owns the full canvas. Don't animate a second
+		// copy behind it every time the shelf selection changes.
+		Box(Modifier.fillMaxSize().background(org.jellyfin.androidtv.ui.base.CinemaNight))
+		return
+	}
 	val currentBackground by backgroundService.currentBackground.collectAsState()
 	val blurBackground by backgroundService.blurBackground.collectAsState()
 	val enabled by backgroundService.enabled.collectAsState()
-	val homeVisible by backgroundService.homeVisible.collectAsState()
-	val detailsVisible by backgroundService.detailsVisible.collectAsState()
 
 	val reduced = SilkfinPrefs.reduceMotion(LocalContext.current)
 	// Discard any outgoing fade when Details takes over. Its own backdrop handles
 	// late artwork, and a previous card must not show through the detail scrim.
-	if (enabled) key(homeVisible, detailsVisible, reduced) {
+	if (enabled) key(detailsVisible, reduced) {
 		AnimatedContent(
 			targetState = currentBackground,
 			transitionSpec = {
-				val duration = if (reduced || detailsVisible || homeVisible) 0
+				val duration = if (reduced || detailsVisible) 0
 				else (BackgroundService.TRANSITION_DURATION.inWholeMilliseconds / 2).toInt()
 				fadeIn(tween(durationMillis = duration)) togetherWith fadeOut(snap(delayMillis = duration))
 			},
@@ -91,7 +97,7 @@ fun AppBackground() {
 					contentDescription = null,
 					alignment = Alignment.Center,
 					contentScale = ContentScale.Crop,
-					colorFilter = if (homeVisible || detailsVisible) null else ColorFilter.tint(colorResource(R.color.background_filter), BlendMode.SrcAtop),
+					colorFilter = if (detailsVisible) null else ColorFilter.tint(colorResource(R.color.background_filter), BlendMode.SrcAtop),
 					modifier = Modifier
 						.fillMaxSize()
 						.then(if (blurBackground) Modifier.blur(10.dp) else Modifier)

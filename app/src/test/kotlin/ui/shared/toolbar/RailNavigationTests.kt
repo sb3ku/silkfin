@@ -10,6 +10,36 @@ import java.util.UUID
 class RailNavigationTests : FunSpec({
 	val movieView = BaseItemDto(id = UUID.randomUUID(), name = "Movies", type = BaseItemKind.USER_VIEW)
 	val movies = RailTarget(CinemaPage.Library, movieView)
+	test("A warm preview stays mounted when the originating rail leaves the screen") {
+		val handoff = RailHandoff()
+		val frame = RailFrame(movies, null, listOf(movieView), listOf(movieView))
+		handoff.stage(frame)
+		handoff.current shouldBe null
+		handoff.overlay shouldBe frame
+		handoff.dismiss() // Activity receives the first Right key before the menu.
+		handoff.show(frame)
+		handoff.unstage(frame)
+		handoff.overlay shouldBe frame
+		handoff.current shouldBe frame
+		handoff.dismiss(frame)
+		handoff.overlay shouldBe null
+	}
+	test("A late disposal cannot clear a newer preview or reveal one after the session ends") {
+		val handoff = RailHandoff()
+		val old = RailFrame(movies, null, listOf(movieView), listOf(movieView))
+		val fresh = RailFrame(movies, null, listOf(movieView), listOf(movieView))
+		handoff.stage(old)
+		handoff.stage(fresh)
+		handoff.unstage(old)
+		handoff.overlay shouldBe fresh
+		handoff.clear()
+		handoff.overlay shouldBe null
+		handoff.stage(fresh)
+		handoff.show(old)
+		handoff.overlay shouldBe old
+		handoff.dismiss()
+		handoff.overlay shouldBe null
+	}
 	test("Only the selected shelf can finish the preview, even if an old screen reports ready late") {
 		val handoff = RailHandoff()
 		val id = movieView.id.toString()
@@ -42,6 +72,18 @@ class RailNavigationTests : FunSpec({
 		val drama = RailFrame(genres, "Drama", listOf(movieView), emptyList())
 		drama.forSelection(genres, "Comedy", emptyList()).titles shouldBe null
 	}
+	test("A pending library can keep the last preview briefly but never open the wrong destination") {
+		val old = RailFrame(movies, null, listOf(movieView), listOf(movieView))
+		val shows = RailTarget(CinemaPage.Library, movieView.copy(id = UUID.randomUUID()))
+		val pending = RailFrame(shows, null, null, listOf(movieView))
+		val next = pending.visibleWhileLoading(old, expired = false)
+		next shouldBe old
+		next.forSelection(shows, null, emptyList()).titles shouldBe null
+		pending.visibleWhileLoading(old, expired = true) shouldBe pending
+		val empty = RailFrame(shows, null, emptyList(), listOf(movieView))
+		empty.visibleWhileLoading(old, expired = false) shouldBe empty
+	}
+
 	test("Right invokes the highlighted action once and leaves other keys to normal navigation") {
 		var entries = 0
 		fun press(key: Key, down: Boolean = true, repeats: Int = 0) = railRight(key, down, repeats) { entries++ }

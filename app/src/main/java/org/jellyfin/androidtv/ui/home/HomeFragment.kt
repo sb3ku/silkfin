@@ -257,6 +257,7 @@ class HomeFragment : Fragment() {
 					}
 				}
 				CinemaBackdrop(stage, drawer, spotlight != null,
+					covered = entering?.libraryPreview != null,
 					allowPreview = !ambient && heroFocused && versions.isEmpty() && !open)
 				// Keep the grid at its final measured width, even while the menu is open.
 				val shift = animateFloatAsState(if (open) 155.5f else 0f,

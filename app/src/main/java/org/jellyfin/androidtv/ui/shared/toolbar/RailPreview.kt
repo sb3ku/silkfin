@@ -1,5 +1,7 @@
 package org.jellyfin.androidtv.ui.shared.toolbar
 
+import androidx.activity.compose.LocalActivity
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -29,6 +31,9 @@ import org.jellyfin.androidtv.ui.requests.LocalRequestAccess
 import org.jellyfin.androidtv.ui.search.composable.SearchTextInput
 import org.jellyfin.sdk.model.api.BaseItemDto
 
+internal fun RailFrame.visibleWhileLoading(previous: RailFrame?, expired: Boolean): RailFrame =
+	if (titles == null && !expired && previous != null) previous else this
+
 @Composable
 internal fun RailPreview(
 	target: RailTarget, libraries: List<BaseItemDto>, genre: String?, reduced: Boolean,
@@ -46,14 +51,30 @@ internal fun RailPreview(
 	LaunchedEffect(reduced) {
 		if (reduced) fade.snapTo(1f) else fade.animateTo(1f, tween(145))
 	}
-	key(visible) {
-		RailPreviewContent(visible.first, libraries, visible.second, { fade.value }, onFrame, shortcuts)
+	// Switching libraries used to remove the old artwork, draw a loading screen,
+	// then immediately replace it with a new cover. Retain the old frame only
+	// during a short fetch. The live menu selection still owns Right and OK.
+	val library = if (visible.first.page == CinemaPage.Library) {
+		val next = key(visible) { drawerFrame(visible.first, visible.second, libraries) }
+		var previous by remember(libraries) { mutableStateOf<RailFrame?>(null) }
+		var expired by remember(next) { mutableStateOf(false) }
+		LaunchedEffect(next) {
+			if (next.titles == null) {
+				delay(180)
+				expired = true
+			} else previous = next
+		}
+		next.visibleWhileLoading(previous, expired)
+	} else null
+	val displayed = library?.target ?: visible.first
+	key(displayed, visible.second) {
+		RailPreviewContent(displayed, libraries, visible.second, library, { fade.value }, onFrame, shortcuts)
 	}
 }
 
 @Composable
 private fun RailPreviewContent(
-	target: RailTarget, libraries: List<BaseItemDto>, genre: String?, opacity: () -> Float,
+	target: RailTarget, libraries: List<BaseItemDto>, genre: String?, library: RailFrame?, opacity: () -> Float,
 	onFrame: (RailFrame?) -> Unit, shortcuts: @Composable () -> Unit,
 ) {
 	val client = LocalRequestAccess.current.client
@@ -84,13 +105,22 @@ private fun RailPreviewContent(
 				CinemaPage.Requests -> if (client != null)
 					DiscoverRows(client, remember { FocusRequester() }, FocusRequester.Cancel, {}, {}, {})
 				else -> {
-					val frame = drawerFrame(target, genre, libraries)
+					val frame = library ?: drawerFrame(target, genre, libraries)
 					DisposableEffect(frame) {
 						onFrame(frame)
 						onDispose { onFrame(null) }
 					}
-					DrawerBackdrop(frame)
-					DrawerPreview(frame, frame.startInset)
+					val handoff = (LocalActivity.current as? org.jellyfin.androidtv.ui.browsing.MainActivity)?.railHandoff
+					if (handoff != null && frame.libraryPreview != null && !frame.titles.isNullOrEmpty()) {
+						// Paint this page once, in the activity. It survives the fragment swap.
+						LifecycleResumeEffect(frame, handoff) {
+							handoff.stage(frame)
+							onPauseOrDispose { handoff.unstage(frame) }
+						}
+					} else {
+						DrawerBackdrop(frame)
+						DrawerPreview(frame, frame.startInset)
+					}
 				}
 			}
 		}

@@ -1,6 +1,6 @@
 # Silkfin data and privacy
 
-This page describes the Android TV app distributed at [sb3ku/silkfin](https://github.com/sb3ku/silkfin) in version 2.6.1. Updated 27 December 2026.
+This page describes the Android TV app distributed at [sb3ku/silkfin](https://github.com/sb3ku/silkfin) in version 2.6.2. Updated 27 December 2026.
 
 ## Connecting to Jellyfin
 

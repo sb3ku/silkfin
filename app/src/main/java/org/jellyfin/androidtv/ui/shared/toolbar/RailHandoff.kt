@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
@@ -54,7 +56,26 @@ internal class RailHandoff {
 	var current by mutableStateOf<RailFrame?>(null)
 		private set
 
-	fun show(frame: RailFrame) { current = frame }
+	private var staged by mutableStateOf<RailFrame?>(null)
+	val overlay get() = current ?: staged
+
+	fun stage(frame: RailFrame) {
+		if (current == null) staged = frame
+	}
+
+	fun unstage(frame: RailFrame) {
+		if (staged === frame) staged = null
+	}
+
+	fun show(frame: RailFrame) {
+		current = frame
+		staged = null
+	}
+
+	fun clear() {
+		staged = null
+		current = null
+	}
 
 	fun arrived(page: CinemaPage, libraryId: String?, genre: String?) {
 		current?.takeIf { it.matches(page, libraryId, genre) }?.ready = true
@@ -68,7 +89,8 @@ internal class RailHandoff {
 	// Keep the preview above both fragments without creating another focus target.
 	@Composable
 	fun Overlay() {
-		val frame = current ?: return
+		val frame = overlay ?: return
+		val entering = current === frame
 		key(frame) {
 			val context = LocalContext.current
 			val reduced = SilkfinPrefs.reduceMotion(context)
@@ -76,7 +98,7 @@ internal class RailHandoff {
 			val slide = !reduced && !frame.titles.isNullOrEmpty()
 			val distance = with(LocalDensity.current) { (frame.startInset - 87.dp).toPx() }
 			val started = remember { CompletableDeferred<Unit>() }
-			LaunchedEffect(frame) {
+			if (entering) LaunchedEffect(frame) {
 				withTimeoutOrNull(1800) {
 					if (slide) {
 						started.await()
@@ -89,9 +111,13 @@ internal class RailHandoff {
 				dismiss(frame)
 			}
 			Box(Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha.value }
-				.background(CinemaNight).clearAndSetSemantics { }) {
+				.drawWithContent {
+					// Leave the live sidebar uncovered until Right or OK commits the page.
+					if (entering) drawContent()
+					else clipRect(left = 201.dp.toPx()) { this@drawWithContent.drawContent() }
+				}.background(CinemaNight).clearAndSetSemantics { }) {
 				DrawerBackdrop(frame)
-				if (!slide) DrawerPreview(frame, 87.dp)
+				if (!slide) DrawerPreview(frame, if (entering) 87.dp else frame.startInset)
 				else AndroidView(
 					modifier = Modifier.fillMaxSize(),
 					factory = { host ->
@@ -102,10 +128,16 @@ internal class RailHandoff {
 							descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
 							translationX = distance
 							setContent { Box(Modifier.fillMaxSize()) { DrawerPreview(frame, 87.dp) } }
-							doOnPreDraw {
-								animate().translationX(0f).setDuration(SLIDE_MS).setInterpolator(DecelerateInterpolator()).start()
-								started.complete(Unit)
+						}
+					},
+					update = { view ->
+						if (entering && !started.isCompleted) {
+							fun startSlide() {
+								if (!started.complete(Unit)) return
+								view.animate().translationX(0f).setDuration(SLIDE_MS)
+									.setInterpolator(DecelerateInterpolator()).start()
 							}
+							if (view.isLaidOut) startSlide() else view.doOnPreDraw { startSlide() }
 						}
 					},
 					onRelease = { it.animate().cancel(); it.disposeComposition() },

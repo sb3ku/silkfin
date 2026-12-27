@@ -14,6 +14,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -55,7 +56,8 @@ internal fun navigationColors(
 	focusedContentColor = Color(0xFF141519),
 )
 
-// Keep the same focus targets as the rail expands. Only the overlay changes size.
+// Measure each endpoint once. Drive only the two layers during the transition so the
+// focused pill, scroll viewport and labels never have to fit an intermediate width.
 @Composable
 internal fun CinemaNavigation(
 	modifier: Modifier,
@@ -71,27 +73,33 @@ internal fun CinemaNavigation(
 	val density = androidx.compose.ui.platform.LocalContext.current.spacing()
 	val reduced = org.jellyfin.androidtv.ui.settings.SilkfinPrefs.reduceMotion(androidx.compose.ui.platform.LocalContext.current)
 	val tint = org.jellyfin.androidtv.ui.home.LocalHomeTint.current
-	val reveal by animateFloatAsState(
-		if (open) 1f else 0f, tween(if (reduced) 0 else if (open) 195 else 150, easing = LinearOutSlowInEasing), label = "Navigation",
+	val reveal = if (open) 1f else 0f
+	val progress = animateFloatAsState(
+		reveal, tween(if (reduced) 0 else if (open) 195 else 150, easing = LinearOutSlowInEasing), label = "Navigation",
 	)
-	Box(modifier.fillMaxHeight().width(lerp(66.5.dp, 201.dp, reveal)).background(RailBackground)) {
-		if (reveal > 0f) {
-			val surface = if (drawer == CinemaDrawer.Genres) Modifier.background(Color(0xFF0B0C11)) else Modifier.background(MenuBackground)
-			Box(Modifier.matchParentSize().graphicsLayer { alpha = reveal }.then(surface).background(tint.value.copy(alpha = .27f)))
-		}
+	Box(modifier.fillMaxHeight().width(if (open) 201.dp else 66.5.dp).background(RailBackground)) {
+		// Keep the panel at full width while it fades out behind the collapsed controls.
+		val surface = if (drawer == CinemaDrawer.Genres) Modifier.background(Color(0xFF0B0C11)) else Modifier.background(MenuBackground)
+		Box(Modifier.fillMaxHeight().wrapContentWidth(Alignment.Start, unbounded = true).width(201.dp)
+			.graphicsLayer {
+				alpha = progress.value
+				translationX = (progress.value - 1f) * 18.dp.toPx()
+			}.then(surface).drawBehind { drawRect(tint.value.copy(alpha = .27f)) })
 		Column(
-			Modifier.fillMaxSize().padding(top = lerp(24.5.dp, 31.5.dp, reveal), bottom = lerp(27.5.dp, 26.25.dp, reveal)),
+			Modifier.fillMaxSize().graphicsLayer {
+				alpha = if (open) progress.value else 1f - progress.value
+				translationX = (progress.value - reveal) * 7.dp.toPx()
+			}.padding(top = lerp(24.5.dp, 31.5.dp, reveal), bottom = lerp(27.5.dp, 26.25.dp, reveal)),
 			horizontalAlignment = Alignment.CenterHorizontally,
 		) {
 			val appName = stringResource(R.string.app_name)
 			Box(Modifier.fillMaxWidth().height(lerp(26.dp, 29.7.dp, reveal))) {
-				if (reveal < 1f) Image(
-					painterResource(R.drawable.btr_nav_mark), appName,
-					Modifier.padding(start = 20.5.dp).size(25.5.dp, 26.dp).graphicsLayer { alpha = 1f - reveal },
-				)
-				if (reveal > 0f) Image(
+				if (open) Image(
 					painterResource(R.drawable.btr_nav_wordmark), appName,
-					Modifier.padding(start = 30.dp).size(109.dp, 29.7.dp).graphicsLayer { alpha = reveal },
+					Modifier.padding(start = 30.dp).size(109.dp, 29.7.dp),
+				) else Image(
+					painterResource(R.drawable.btr_nav_mark), appName,
+					Modifier.padding(start = 20.5.dp).size(25.5.dp, 26.dp),
 				)
 			}
 			Column(
@@ -160,15 +168,14 @@ internal fun MenuEntry(
 				Text(
 					label,
 					Modifier.weight(1f).padding(start = 14.dp, end = 12.dp).graphicsLayer {
-						alpha = reveal
-						translationX = ((reveal - 1f) * 10 + nudge.value * 5).dp.toPx()
+						translationX = nudge.value * 5.dp.toPx()
 					},
 					fontSize = 14.5.sp, letterSpacing = (-0.35).sp, fontWeight = if (focused && !expanded) FontWeight.SemiBold else FontWeight.Medium,
 					maxLines = 1, overflow = TextOverflow.Ellipsis,
 				)
 				if (hasDrawer) Icon(
 					painterResource(R.drawable.cinema_chevron), null,
-					Modifier.padding(end = 14.dp).size(11.5.dp).graphicsLayer { alpha = reveal },
+					Modifier.padding(end = 14.dp).size(11.5.dp),
 					tint = if (focused && !expanded) Color(0xFF141519) else Color(0xFFAEAFB5),
 				)
 			}
@@ -205,7 +212,7 @@ private fun AccountControls(
 				ProfileAvatar(avatar, userName, userImage, Modifier.size(lerp(27.5.dp, 26.5.dp, reveal)))
 				if (reveal > 0f) Text(
 					if (gearFocused) "Settings" else userName.ifBlank { "Profile" },
-					Modifier.padding(horizontal = 10.dp).graphicsLayer { alpha = reveal },
+					Modifier.padding(horizontal = 10.dp),
 					fontSize = 12.5.sp, fontWeight = FontWeight.Medium, letterSpacing = (-0.175).sp,
 					maxLines = 1, overflow = TextOverflow.Ellipsis,
 				)

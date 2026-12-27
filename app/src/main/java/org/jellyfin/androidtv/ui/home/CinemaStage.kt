@@ -146,7 +146,7 @@ internal fun rememberHomeStage(row: BaseRowItem?, header: BaseItemDto?, feature:
 }
 
 @Composable
-internal fun CinemaBackdrop(stage: HomeStage, drawer: CinemaDrawer, feature: Boolean, allowPreview: Boolean) {
+internal fun CinemaBackdrop(stage: HomeStage, drawer: CinemaDrawer, feature: Boolean, covered: Boolean, allowPreview: Boolean) {
 	val item = stage.header
 	val context = LocalContext.current
 	val reduced = SilkfinPrefs.reduceMotion(context)
@@ -177,7 +177,9 @@ internal fun CinemaBackdrop(stage: HomeStage, drawer: CinemaDrawer, feature: Boo
 		// Keep the previous frame underneath until the new one covers it. Crossfading both
 		// alpha channels at once creates a dark pulse between bright images.
 		AnimatedContent(background, modifier = Modifier.fillMaxSize(), transitionSpec = {
-			val duration = if (reduced) 0 else if (featured) 235 else 185
+			// The rail is already fading the same image. Never run two full-screen
+			// blends on top of each other for that first frame.
+			val duration = if (reduced || (covered && initialState == null)) 0 else if (featured) 235 else 185
 			(if (targetState == null) fadeIn(snap()) togetherWith fadeOut(tween(duration))
 			else fadeIn(tween(duration)) togetherWith fadeOut(snap(delayMillis = duration))).using(null)
 		}, label = "Feature artwork") { image ->
@@ -338,8 +340,14 @@ internal fun DrawerPreview(frame: RailFrame, offset: androidx.compose.ui.unit.Dp
 						item.name.orEmpty(), Modifier.padding(10.dp), color = CinemaText,
 						fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 5, overflow = TextOverflow.Ellipsis,
 					)
+					val poster = item.cinemaCardImage(false)
 					Image(
-						rememberAsyncImagePainter(item.cinemaCardImage(false)?.getUrl(api, maxWidth = 510), loader),
+						rememberAsyncImagePainter(poster?.getUrl(api, maxWidth = 510), loader, onSuccess = { success ->
+							if (poster?.type == org.jellyfin.sdk.model.api.ImageType.PRIMARY) {
+								val bitmap = (success.result.image as? coil3.BitmapImage)?.bitmap
+								if (bitmap != null) frame.libraryPreview?.posters?.put(item, bitmap)
+							}
+						}),
 						contentDescription = null,
 						modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop,
 					)

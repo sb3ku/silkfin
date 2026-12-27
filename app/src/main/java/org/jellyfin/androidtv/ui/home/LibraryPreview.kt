@@ -36,6 +36,23 @@ internal suspend fun ApiClient.loadLibraryPreview(library: BaseItemDto): Library
 	return LibraryPreview(request, profile, page)
 }
 
+// This is scoped to one preview, not a second image cache. A new DTO (including
+// a metadata refresh with the same id) must go through the normal presenter.
+internal class PreviewPosters<T : Any>(titles: List<BaseItemDto>) {
+	private val images = java.util.IdentityHashMap<BaseItemDto, T?>().apply {
+		for (title in titles) put(title, null)
+	}
+	private var accepting = true
+
+	fun put(item: BaseItemDto, image: T) {
+		if (accepting && images.containsKey(item)) images[item] = image
+	}
+
+	operator fun get(item: BaseItemDto?) = images[item]
+	fun seal() { accepting = false }
+	fun clear() { seal(); images.clear() }
+}
+
 // The rail shows one poster per title. Keep all editions and the server count for paging.
 internal class LibraryPreview(
 	private val request: GetItemsRequest,
@@ -44,14 +61,16 @@ internal class LibraryPreview(
 	private val loaded: TimeMark = TimeSource.Monotonic.markNow(),
 ) {
 	val titles = cinemaGroups(page.items).take(7).map { it.first() }
+	val posters = PreviewPosters<android.graphics.Bitmap>(titles)
 	private var firstPage: BaseItemDtoQueryResult? = page
 
 	fun take(query: GetItemsRequest, currentProfile: String?): BaseItemDtoQueryResult? {
 		val page = firstPage ?: return null
 		firstPage = null
+		posters.seal()
 		return page.takeIf {
 			profile == currentProfile && request == query && loaded.elapsedNow() < 5.seconds &&
 				it.startIndex == 0 && it.items.isNotEmpty() && it.totalRecordCount >= it.items.size
-		}
+		}.also { if (it == null) posters.clear() }
 	}
 }

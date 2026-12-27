@@ -63,7 +63,7 @@ class MainActivity : FragmentActivity() {
 
 		if (savedInstanceState == null && navigationRepository.canGoBack) navigationRepository.reset(clearHistory = true)
 
-		sessionRepository.currentSession.onEach { railHandoff.dismiss() }.launchIn(lifecycleScope)
+		sessionRepository.currentSession.onEach { railHandoff.clear() }.launchIn(lifecycleScope)
 
 		navigationRepository.currentAction
 			.flowWithLifecycle(lifecycle, Lifecycle.State.STARTED)
@@ -136,7 +136,7 @@ class MainActivity : FragmentActivity() {
 	override fun onPause() {
 		super.onPause()
 
-		railHandoff.dismiss()
+		railHandoff.clear()
 		interactionTrackerViewModel.activityPaused = true
 	}
 

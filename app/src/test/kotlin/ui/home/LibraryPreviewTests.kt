@@ -49,6 +49,21 @@ class LibraryPreviewTests : FunSpec({
 		stale.take(tv, "server/user") shouldBe null
 	}
 
+	test("Decoded posters belong only to the exact visible edition, never a later refresh") {
+		val posters = PreviewPosters<String>(listOf(movie))
+		posters.put(movie, "visible")
+		posters.put(editions.last(), "other")
+		posters[movie] shouldBe "visible"
+		posters[editions.last()] shouldBe null
+		posters[movie.copy()] shouldBe null
+		posters.seal()
+		posters.put(movie, "changed")
+		posters[movie] shouldBe "visible"
+		posters.clear()
+		posters.put(movie, "late result")
+		posters[movie] shouldBe null
+	}
+
 	test("Empty and incomplete responses cannot seed a live row") {
 		fun take(result: BaseItemDtoQueryResult) = LibraryPreview(request, "server/user", result).take(request, "server/user")
 		take(page.copy(items = emptyList(), totalRecordCount = 0)) shouldBe null
