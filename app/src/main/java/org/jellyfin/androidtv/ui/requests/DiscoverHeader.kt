@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.jellyfin.androidtv.R
 import org.jellyfin.androidtv.ui.base.CinemaNight
+import org.jellyfin.androidtv.ui.base.CinemaIvory
 import org.jellyfin.androidtv.ui.base.CinemaText
 import org.jellyfin.androidtv.ui.base.Icon
 import org.jellyfin.androidtv.ui.base.Text
@@ -160,8 +161,8 @@ internal fun DiscoverAction(
 		else -> Color(0xFFCCCED4)
 	}
 	val fill = when {
-		focused -> CinemaText
-		active -> Color(0x25FFFFFF)
+		focused -> CinemaIvory
+		active -> Color(0xEB35363B)
 		icon != null -> Color(0xB32B2C2F)
 		else -> Color.Transparent
 	}
@@ -170,7 +171,7 @@ internal fun DiscoverAction(
 		modifier = modifier.heightIn(min = if (icon != null) 31.5.dp else 29.5.dp)
 			.onFocusChanged { focused = it.isFocused }
 			.then(if (icon == null) Modifier else Modifier.border(.7.dp, Color(0x18FFFFFF), CircleShape)),
-		colors = ButtonDefaults.colors(containerColor = fill, focusedContainerColor = CinemaText),
+		colors = ButtonDefaults.colors(containerColor = fill, focusedContainerColor = CinemaIvory),
 	) {
 		Row(
 			Modifier.align(Alignment.Center).padding(horizontal = if (icon == null) 12.dp else 13.5.dp, vertical = 5.dp),

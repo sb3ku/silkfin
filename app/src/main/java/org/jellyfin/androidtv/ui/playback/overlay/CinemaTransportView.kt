@@ -5,6 +5,7 @@ import android.util.AttributeSet
 import android.view.KeyEvent
 import android.view.KeyEvent.*
 import android.view.View
+import android.view.ViewConfiguration
 import android.widget.FrameLayout
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.ComposeView
@@ -12,6 +13,7 @@ import org.jellyfin.androidtv.preference.UserPreferences
 import org.jellyfin.androidtv.preference.constant.ClockBehavior
 import org.jellyfin.androidtv.ui.playback.PlaybackController
 import org.jellyfin.androidtv.ui.playback.canSearchSubtitles
+import org.jellyfin.androidtv.ui.playback.replayDialogue
 import org.jellyfin.androidtv.ui.playback.overlay.TransportButton.*
 import org.jellyfin.androidtv.util.apiclient.StreamHelper
 import org.jellyfin.sdk.model.api.BaseItemDto
@@ -33,6 +35,18 @@ internal fun stepPreview(position: Long, duration: Long, direction: Int, repeat:
 	return (position + direction * multiplier * SCRUB_STEP).coerceIn(0, (duration - 1).coerceAtLeast(0))
 }
 
+// Only Rewind defers its short action. Repeats, delayed key-up and the timer
+// all belong to a single press, even when the TV produces no key repeats.
+internal class RewindPress(private val key: Int, private val deadline: Long) {
+	private var finished = false
+
+	fun finish(code: Int = key, time: Long = deadline, cancelled: Boolean = false): Boolean? {
+		if (finished || key != code) return null
+		finished = true
+		return if (cancelled) null else time >= deadline
+	}
+}
+
 /** A single Android focus target keeps D-pad navigation independent of the hidden Leanback row.
  * Live TV, the chapter browser and the track dialogs retain their own focus and key handling.
  */
@@ -47,6 +61,8 @@ class CinemaTransportView @JvmOverloads constructor(
 	private var focus by mutableStateOf(TIMELINE)
 	private var position by mutableStateOf(TransportPosition(0, 0, false, 1f))
 	private var pending by mutableStateOf<Long?>(null)
+	private var rewindPress: RewindPress? = null
+	private val replayHold = Runnable { if (rewindPress?.finish() == true) replay() }
 	private var resumeOnCancel = false
 	private var lastBoundId: String? = null
 	private val owner get() = controller.fragment
@@ -60,12 +76,13 @@ class CinemaTransportView @JvmOverloads constructor(
 		addView(ComposeView(context).apply {
 			setContent {
 				val item = media
-				if (visible && item != null) CinemaPlayer(item, position, focus, hasPreview, pending != null, ::choose)
+				if (visible && item != null) CinemaPlayer(item, position, focus, hasPreview, pending != null, ::replay, ::choose)
 			}
 		}, LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
 	}
 
 	fun bind(controller: PlaybackController, glue: CustomPlaybackTransportControlGlue, item: BaseItemDto) {
+		cancelRewind()
 		this.controller = controller
 		this.glue = glue
 		val prefs = KoinJavaComponent.get<UserPreferences>(UserPreferences::class.java)
@@ -81,7 +98,7 @@ class CinemaTransportView @JvmOverloads constructor(
 		media = TransportMedia(context, item, source?.id, clock == ClockBehavior.ALWAYS || clock == ClockBehavior.IN_VIDEO,
 			StreamHelper.getSubtitleStreams(source).isNotEmpty() || controller.canSearchSubtitles(),
 			StreamHelper.getAudioStreams(source).isNotEmpty())
-		if (focus != TIMELINE && focus != BACK && media?.buttons?.contains(focus) != true) focus = TIMELINE
+		if (focus != TIMELINE && focus != BACK && focus !in position.controls(media?.buttons.orEmpty())) focus = TIMELINE
 		visibility = View.VISIBLE
 		requestFocus()
 		refresh()
@@ -89,6 +106,7 @@ class CinemaTransportView @JvmOverloads constructor(
 
 	fun display(shown: Boolean) {
 		if (!shown) {
+			cancelRewind()
 			cancelPreview()
 			focus = TIMELINE
 		}
@@ -104,12 +122,17 @@ class CinemaTransportView @JvmOverloads constructor(
 		val before = hasPreview
 		val time = pending ?: controller.currentPosition
 		val duration = controller.duration.coerceAtLeast(0L)
-		position = TransportPosition(time.coerceIn(0L, duration), duration, controller.isPaused, controller.playbackSpeed)
+		val paused = controller.isPaused && pending == null
+		position = TransportPosition(time.coerceIn(0L, duration), duration, controller.isPaused, controller.playbackSpeed,
+			restart = paused && controller.canRestart(),
+			next = if (paused) controller.pausedNextEpisode else null)
+		if ((focus == RESTART && !position.restart) || (focus == NEXT && position.next == null)) focus = PLAY
 		if (before != hasPreview) owner.updateSubtitleClearance()
 	}
 
 	private fun setButton(button: TransportButton) {
 		val before = hasPreview
+		if (button != REWIND) cancelRewind()
 		focus = button
 		if (before != hasPreview) owner.updateSubtitleClearance()
 	}
@@ -141,6 +164,27 @@ class CinemaTransportView @JvmOverloads constructor(
 		return true
 	}
 
+	private fun cancelRewind() {
+		removeCallbacks(replayHold)
+		rewindPress = null
+	}
+
+	override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+		super.onWindowFocusChanged(hasWindowFocus)
+		if (!hasWindowFocus) cancelRewind()
+	}
+
+	override fun onDetachedFromWindow() {
+		cancelRewind()
+		super.onDetachedFromWindow()
+	}
+
+	private fun replay() {
+		cancelRewind()
+		if (visible && controller.hasFragment() && owner.isResumed && pending == null &&
+			media?.item?.id == controller.currentlyPlayingItem?.id) controller.replayDialogue()
+	}
+
 	private fun choose(button: TransportButton) {
 		if (!controller.hasFragment()) return
 		val target = pending
@@ -162,8 +206,16 @@ class CinemaTransportView @JvmOverloads constructor(
 				refresh()
 				owner.setFadingEnabled(true)
 			}
+			NEXT -> {
+				val expected = position.next
+				if (expected != null && controller.pausedNextEpisode?.id == expected.id &&
+					media?.item?.id == controller.currentlyPlayingItem?.id) {
+					owner.hide()
+					controller.next()
+				} else refresh()
+			}
 			REWIND, FORWARD -> {
-				if (controller.duration > 0) {
+				if (controller.duration > 0 && controller.canReplay()) {
 					controller.seek(stepPreview(controller.currentPosition, controller.duration, if (button == REWIND) -1 else 1, 0))
 					refresh()
 				}
@@ -173,7 +225,7 @@ class CinemaTransportView @JvmOverloads constructor(
 	}
 
 	private fun move(code: Int, repeat: Int) {
-		val controls = media?.buttons ?: return
+		val controls = position.controls(media?.buttons ?: return)
 		if (code == KEYCODE_DPAD_LEFT || code == KEYCODE_DPAD_RIGHT) {
 			val direction = if (code == KEYCODE_DPAD_LEFT) -1 else 1
 			if (focus == TIMELINE) beginPreview(direction, repeat)
@@ -194,6 +246,7 @@ class CinemaTransportView @JvmOverloads constructor(
 		val code = event.keyCode
 		val down = event.action == ACTION_DOWN
 		val first = down && event.repeatCount == 0
+		if (first) cancelRewind()
 		if (first && owner.handleTransientKey(event)) return true
 		if (code == KEYCODE_BACK || code == KEYCODE_ESCAPE || code == KEYCODE_BUTTON_B) {
 			if (first && !onBack()) owner.closePlayer()
@@ -210,12 +263,25 @@ class CinemaTransportView @JvmOverloads constructor(
 		if (!ok && !arrow && !forward && !rewind && code !in listOf(KEYCODE_MEDIA_PLAY_PAUSE, KEYCODE_MEDIA_PAUSE,
 				KEYCODE_MEDIA_PLAY, KEYCODE_CAPTIONS, KEYCODE_MEDIA_AUDIO_TRACK, KEYCODE_MENU, KEYCODE_MEDIA_NEXT, KEYCODE_MEDIA_PREVIOUS))
 			return super.dispatchKeyEvent(event)
+		if (ok && event.action == ACTION_UP) {
+			val held = rewindPress?.finish(code, event.eventTime, event.isCanceled)
+			cancelRewind()
+			if (held != null && visible && focus == REWIND && owner.isResumed) {
+				if (held) replay() else choose(REWIND)
+			}
+			return true
+		}
 		if (!down || (!first && !arrow && !rewind && !forward)) return true
 		val wasVisible = visible
 		owner.show()
 		owner.setFadingEnabled(true)
 		if (!ok && !arrow && pending != null) cancelPreview()
 		when {
+			ok && focus == REWIND -> {
+				val timeout = ViewConfiguration.getLongPressTimeout().toLong()
+				rewindPress = RewindPress(code, event.eventTime + timeout)
+				postDelayed(replayHold, timeout)
+			}
 			ok -> choose(focus)
 			!wasVisible && (code == KEYCODE_DPAD_UP || code == KEYCODE_DPAD_DOWN) -> {
 				val target = hiddenVerticalTarget(code == KEYCODE_DPAD_DOWN, media?.buttons.orEmpty())

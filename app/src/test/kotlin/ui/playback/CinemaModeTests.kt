@@ -9,6 +9,8 @@ import io.mockk.mockk
 import org.jellyfin.androidtv.ui.playback.overlay.creditsEpisode
 import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.BaseItemKind
+import org.jellyfin.sdk.model.api.LocationType
+import org.jellyfin.sdk.model.api.PlayAccess
 import org.jellyfin.sdk.model.api.MediaStream
 import org.jellyfin.sdk.model.api.MediaStreamType
 import java.util.UUID
@@ -72,13 +74,10 @@ class CinemaModeTests : FunSpec({
 
 	test("The end credits preview only advertises a contiguous episode") {
 		val series = UUID.randomUUID()
-		fun episode(season: Int, number: Int, show: UUID = series) = mockk<BaseItemDto> {
-			every { type } returns BaseItemKind.EPISODE
-			every { seriesId } returns show
-			every { parentIndexNumber } returns season
-			every { indexNumber } returns number
-			every { indexNumberEnd } returns null
-		}
+		fun episode(season: Int, number: Int, show: UUID = series) = BaseItemDto(
+			id = UUID.randomUUID(), type = BaseItemKind.EPISODE, seriesId = show,
+			parentIndexNumber = season, indexNumber = number,
+		)
 		val current = episode(3, 5)
 		val next = episode(3, 6)
 		val premiere = episode(4, 1)
@@ -88,5 +87,13 @@ class CinemaModeTests : FunSpec({
 		creditsEpisode(current, episode(3, 4)) shouldBe null
 		creditsEpisode(current, episode(3, 6, UUID.randomUUID())) shouldBe null
 		creditsEpisode(current, null) shouldBe null
+		creditsEpisode(current, next.copy(id = current.id)) shouldBe null
+		creditsEpisode(current, next.copy(isPlaceHolder = true)) shouldBe null
+		creditsEpisode(current, next.copy(mediaSourceCount = 0)) shouldBe null
+		creditsEpisode(current, next.copy(mediaSources = emptyList())) shouldBe null
+		creditsEpisode(current, next.copy(playAccess = PlayAccess.NONE)) shouldBe null
+		creditsEpisode(current, next.copy(locationType = LocationType.OFFLINE)) shouldBe null
+		creditsEpisode(current, next.copy(locationType = LocationType.VIRTUAL)) shouldBe null
+		creditsEpisode(current.copy(indexNumberEnd = 6), episode(3, 7))?.indexNumber shouldBe 7
 	}
 })

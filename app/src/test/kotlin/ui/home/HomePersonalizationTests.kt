@@ -20,12 +20,12 @@ class HomePersonalizationTests : FunSpec({
 	val episode = movie.copy(type = BaseItemKind.EPISODE, id = UUID.randomUUID(), seriesId = UUID.randomUUID())
 
 	test("Pins, moving and hiding survive reload, including changes to server sections") {
-		val sections = homeSections(listOf(HomeSectionType.RESUME, HomeSectionType.NEXT_UP))
-		val edited = HomeLayout(sections).togglePin(REDISCOVER).move("Up Next", -1).toggleHidden(NEW_EPISODES)
-		edited.shelves.take(3) shouldBe listOf(REDISCOVER, "Up Next", CONTINUE)
-		edited.move("Up Next", -1) shouldBe edited
+		val sections = homeSections(listOf(HomeSectionType.RESUME, HomeSectionType.LATEST_MEDIA))
+		val edited = HomeLayout(sections).togglePin(REDISCOVER).move("Recently Added", -1).toggleHidden(NEW_EPISODES)
+		edited.shelves.take(3) shouldBe listOf(REDISCOVER, "Recently Added", CONTINUE)
+		edited.move("Recently Added", -1) shouldBe edited
 		HomeLayout.decode(sections, edited.encode()) shouldBe edited
-		val changed = HomeLayout.decode(sections - "Up Next" + "Live TV", edited.encode())
+		val changed = HomeLayout.decode(sections - "Recently Added" + "Live TV", edited.encode())
 		changed.hidden shouldBe setOf(NEW_EPISODES)
 		changed.shelves.take(2) shouldBe listOf(REDISCOVER, CONTINUE)
 		changed.shelves.last() shouldBe "Live TV"

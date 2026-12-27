@@ -1,3 +1,18 @@
+# Silkfin 2.6.0
+
+27 December 2026
+
+Pause a film or episode to try the new player. Play sits between the ten-second controls, chapter information stays on the left, and subtitles, audio and playback settings sit together on the right.
+
+- **Replay dialogue.** Tap Rewind for ten seconds. Hold OK on Rewind to replay with captions. Silkfin keeps your chosen track or temporarily uses an available track when captions are off. Without a compatible track it just replays. Nothing downloads.
+- **Pause and seek.** Restart asks first, with Cancel selected. Next episode names the next playable episode when the queue has one. The selected time sits above the center preview. Back cancels the seven-second Play next countdown.
+- **Browse with the remote.** Hold OK on a poster for Details and saving options. Continue Watching also lets you hide a title without losing your place. The shortcut menu has no deletion controls.
+- **Explore collections.** Open Collection from a matching movie, or choose View all at the end of the collection row in Discover. Resume an unfinished film first, then move to the next unwatched one.
+- **Continue Watching.** Each series has one card. An unfinished episode takes priority. When you finish it, the card can change to Next up.
+- **Ready to watch.** With the optional paired Seerr companion, open My Library to find completed requests that match playable items in Jellyfin. Saved titles are marked On My List. Multiple editions stay together.
+
+The existing six sidebar destinations, spoiler controls and hold-to-confirm safeguards remain in place. The companion is unchanged.
+
 # Silkfin 2.5.0
 
 27 December 2026

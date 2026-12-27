@@ -37,6 +37,7 @@ import org.jellyfin.androidtv.ui.base.CinemaIvory
 import org.jellyfin.androidtv.ui.base.Icon
 import org.jellyfin.androidtv.ui.base.Text
 import org.jellyfin.androidtv.ui.playback.PlaybackController
+import org.jellyfin.androidtv.ui.playback.availableForQueue
 import org.jellyfin.androidtv.ui.playback.episodeGap
 import org.jellyfin.androidtv.ui.playback.nextup.CreditsCountdown
 import org.jellyfin.androidtv.ui.playback.nextup.EpisodeEndCard
@@ -109,6 +110,10 @@ class SkipOverlayView @JvmOverloads constructor(
 		val action = current
 		val timer = offer
 		val lifecycle = LocalLifecycleOwner.current.lifecycle
+		// Sidecar subtitles share this corner with chapter prompts and the end card.
+		LaunchedEffect(visible, player) {
+			player?.fragment?.takeIf { it.view != null }?.updateSubtitleClearance()
+		}
 		LaunchedEffect(action, visible, timer, lifecycle) {
 			if (!visible || action == null) return@LaunchedEffect
 			if (timer == null) {
@@ -142,7 +147,7 @@ class SkipOverlayView @JvmOverloads constructor(
 					val next = timer.next
 					val extended = koinInject<UserPreferences>()[UserPreferences.nextUpBehavior] == NextUpBehavior.EXTENDED
 					val image = if (extended) next.itemImages[ImageType.PRIMARY] ?: next.cinemaCardImage(true) else null
-					EpisodeEndCard(next, image, SilkfinPrefs.hideEpisode(context, next)) {
+					EpisodeEndCard(next, image, SilkfinPrefs.hideEpisode(context, next), backHint = true) {
 						EpisodePlayAction(progress = { timer.progress })
 					}
 				} else if (action != null) SkipLabel(action.label)
@@ -154,7 +159,8 @@ class SkipOverlayView @JvmOverloads constructor(
 // Never advertise a different series or an episode after a gap during the credits.
 internal fun creditsEpisode(current: BaseItemDto?, next: BaseItemDto?): BaseItemDto? {
 	if (current?.type != BaseItemKind.EPISODE || next?.type != BaseItemKind.EPISODE ||
-		current.seriesId == null || current.seriesId != next.seriesId || episodeGap(current, next) != null) return null
+		current.seriesId == null || current.seriesId != next.seriesId || episodeGap(current, next) != null ||
+		current.id == next.id || !next.availableForQueue()) return null
 	val season = current.parentIndexNumber?.takeIf { it > 0 } ?: return null
 	val last = current.indexNumber?.takeIf { it > 0 } ?: return null
 	return next.takeIf {

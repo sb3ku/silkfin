@@ -5,6 +5,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -66,7 +67,7 @@ internal fun discoveryCollections(library: List<BaseItemDto>): List<DiscoveryCol
 	val series = library.filter { it.type == BaseItemKind.SERIES }
 	return buildList {
 		fun collection(title: String, label: String, items: List<BaseItemDto>, preferred: String? = null, franchise: Boolean = false) {
-			if (items.isEmpty() || size >= 3) return
+			if (items.isEmpty()) return
 			val featured = items.firstOrNull { it.named { name -> name.equals(preferred, ignoreCase = true) } }
 			val cover = featured?.takeIf { !it.backdropImageTags.isNullOrEmpty() }
 				?: items.firstOrNull { !it.backdropImageTags.isNullOrEmpty() } ?: items.first()
@@ -78,7 +79,7 @@ internal fun discoveryCollections(library: List<BaseItemDto>): List<DiscoveryCol
 		val featured = flatMap { it.items }.mapTo(mutableSetOf()) { it.id }
 		movies.filter { it.id !in featured }.groupBy { it.providerIds?.get("TmdbCollection")?.toIntOrNull() }
 			.filterKeys { it != null && it > 0 }.values.sortedByDescending { it.size }.forEach { group ->
-				if (size >= 3 || cinemaGroups(group).size < 2) return@forEach
+				if (cinemaGroups(group).size < 2) return@forEach
 				val first = group.minBy { it.productionYear ?: Int.MAX_VALUE }
 				val name = first.name?.substringBefore(':')?.trim()?.takeIf(String::isNotEmpty) ?: return@forEach
 				val seriesName = name.substringBefore(" and the ").takeIf { prefix ->
@@ -132,38 +133,28 @@ private val collectionShape = RoundedCornerShape(10.dp)
 internal fun CollectionStrip(
 	collections: List<DiscoveryCollection>, menu: FocusRequester, tab: FocusRequester,
 ) {
-	val api = koinInject<ApiClient>()
-	val loader = koinInject<ImageLoader>()
 	var expanded by remember { mutableStateOf<DiscoveryCollection?>(null) }
+	var all by remember { mutableStateOf(false) }
 	Row(Modifier.fillMaxWidth().padding(bottom = 25.dp), horizontalArrangement = Arrangement.spacedBy(13.dp)) {
-		collections.forEachIndexed { index, collection ->
-			var focused by remember(collection.title) { mutableStateOf(false) }
-			val hero = collection.cover.cinemaCardImage(true)
-			ButtonBase(
-				onClick = { expanded = collection },
-				modifier = Modifier.weight(1f).height(146.5.dp).discoveryFocus(focused, collectionShape).onFocusChanged { focused = it.isFocused }
-					.focusProperties { if (index == 0) left = menu; up = tab }
-					.border(if (focused) 2.dp else .7.dp, if (focused) CinemaText else Color(0x13FFFFFF), collectionShape),
-				shape = collectionShape,
-				colors = ButtonDefaults.colors(containerColor = Color(0xFF24262A), focusedContainerColor = Color(0xFF24262A)),
-			) {
-				AsyncImage(
-					model = hero?.getUrl(api, maxWidth = 1080), contentDescription = null, imageLoader = loader,
-					modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop,
-				)
-				Box(Modifier.matchParentSize().background(Brush.verticalGradient(
-					.24f to Color.Transparent, .83f to Color(0x8806070B), 1f to Color(0xC906070B),
-				)))
-				Column(Modifier.align(Alignment.BottomStart).padding(horizontal = 15.5.dp, vertical = 13.dp)) {
-					Text(
-						collection.label, color = Color(0xDAFFFFFF), fontWeight = FontWeight.Bold,
-						fontSize = 10.sp, letterSpacing = 1.3.sp, lineHeight = 13.sp,
-					)
-					Spacer(Modifier.height(6.dp))
-					Text(
-						collection.title, color = CinemaText, fontWeight = FontWeight.Bold,
-						fontSize = 22.sp, lineHeight = 25.sp, letterSpacing = (-.85).sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
-					)
+		collections.take(3).forEachIndexed { index, collection ->
+			CollectionTile(collection, Modifier.weight(1f).height(146.5.dp).focusProperties {
+				if (index == 0) left = menu
+				up = tab
+			}) { expanded = collection }
+		}
+		ViewAllTile(Modifier.width(100.dp).height(146.5.dp).focusProperties { up = tab }) { all = true }
+	}
+	if (all) DialogBase(true, { all = false }) {
+		val back = remember { FocusRequester() }
+		Column(Modifier.fillMaxSize().background(CinemaNight).padding(horizontal = 44.dp, vertical = 26.dp)) {
+			Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+				RequestButton("Back", Modifier.focusRequester(back)) { all = false }
+				Text("Collections", color = CinemaText, fontSize = 29.sp, fontWeight = FontWeight.SemiBold)
+			}
+			LazyColumn(contentPadding = PaddingValues(vertical = 18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+				posterRows(collections, { it.items.first().id.toString() + it.title }, columns = 3, gap = 14.dp) { index, collection ->
+					CollectionTile(collection, Modifier.fillMaxWidth().height(156.dp)
+						.focusProperties { if (index < 3) up = back }) { expanded = collection }
 				}
 			}
 		}
@@ -177,13 +168,56 @@ internal fun CollectionStrip(
 }
 
 @Composable
+private fun CollectionTile(collection: DiscoveryCollection, modifier: Modifier, open: () -> Unit) {
+	val api = koinInject<ApiClient>()
+	val loader = koinInject<ImageLoader>()
+	var focused by remember(collection.title) { mutableStateOf(false) }
+	val hero = collection.cover.cinemaCardImage(true)
+	ButtonBase(
+		onClick = open,
+		modifier = modifier.discoveryFocus(focused, collectionShape).onFocusChanged { focused = it.isFocused }
+			.border(if (focused) 2.dp else .7.dp, if (focused) org.jellyfin.androidtv.ui.base.CinemaIvory else Color(0x13FFFFFF), collectionShape),
+		shape = collectionShape,
+		colors = ButtonDefaults.colors(containerColor = Color(0xFF24262A), focusedContainerColor = Color(0xFF24262A)),
+	) {
+		AsyncImage(
+			model = hero?.getUrl(api, maxWidth = 1080), contentDescription = null, imageLoader = loader,
+			modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop,
+		)
+		Box(Modifier.matchParentSize().background(Brush.verticalGradient(
+			.24f to Color.Transparent, .83f to Color(0x8806070B), 1f to Color(0xC906070B),
+		)))
+		Column(Modifier.align(Alignment.BottomStart).padding(horizontal = 15.5.dp, vertical = 13.dp)) {
+			Text(
+				collection.label, color = Color(0xDAFFFFFF), maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold,
+				fontSize = 10.sp, letterSpacing = 1.3.sp, lineHeight = 13.sp,
+			)
+			Spacer(Modifier.height(6.dp))
+			Text(
+				collection.title, color = CinemaText, fontWeight = FontWeight.Bold,
+				fontSize = 20.sp, lineHeight = 25.sp, letterSpacing = (-.85).sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
+			)
+		}
+	}
+}
+
+// Keep all cuts together. A completed cut counts for its film, and unfinished films lead.
+internal fun collectionGroups(items: List<BaseItemDto>) = cinemaGroups(items).sortedBy { cuts ->
+	when {
+		cuts.any { it.userData?.played == true } -> 2
+		cuts.any { (it.userData?.playbackPositionTicks ?: 0L) > 0L } -> 0
+		else -> 1
+	}
+}
+
+@Composable
 private fun CollectionPage(collection: DiscoveryCollection, close: () -> Unit) {
 	val back = remember { FocusRequester() }
-	val groups = remember(collection) { cinemaGroups(collection.items).toList() }
+	val groups = remember(collection) { collectionGroups(collection.items) }
 	val open = rememberLibraryOpener()
 	val api = koinInject<ApiClient>()
 	val loader = koinInject<ImageLoader>()
-	var featured by remember(collection) { mutableStateOf(collection.cover) }
+	var featured by remember(collection) { mutableStateOf(groups.first().first()) }
 	Box(Modifier.fillMaxSize().background(CinemaNight)) {
 		Crossfade(featured, Modifier.align(Alignment.TopEnd).fillMaxWidth(.77f).height(315.dp),
 			tween(motionDuration(220)), label = "Collection backdrop") { item ->
@@ -265,7 +299,9 @@ internal fun LibraryTile(items: List<BaseItemDto>, modifier: Modifier, onClick: 
 	val title = item.name.orEmpty()
 	val kind = if (item.type == BaseItemKind.SERIES) "TV Show" else "Movie"
 	val metadata = listOfNotNull(kind, item.productionYear?.toString(), "${items.size} versions".takeIf { items.size > 1 })
-	PosterCell(title, metadata.joinToString("  ·  "), modifier, onClick) {
+	var holding by remember(item.id) { mutableStateOf(false) }
+	if (holding) org.jellyfin.androidtv.ui.home.TitleActions({ holding = false }, onClick, local = item)
+	PosterCell(title, metadata.joinToString("  ·  "), modifier, onClick, onHold = { holding = true }) {
 		Text(title, Modifier.align(Alignment.Center).padding(12.dp), color = CinemaText, maxLines = 5, overflow = TextOverflow.Ellipsis)
 		AsyncImage(
 			model = item.cinemaCardImage(false)?.getUrl(koinInject<ApiClient>(), maxWidth = 450),

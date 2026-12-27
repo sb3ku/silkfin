@@ -29,8 +29,7 @@ internal const val CONTINUE = "Continue Watching"
 internal const val BECAUSE = "Because You Watched"
 
 internal val HomeSectionType.shelf: String? get() = when (this) {
-	HomeSectionType.RESUME -> CONTINUE
-	HomeSectionType.NEXT_UP -> "Up Next"
+	HomeSectionType.RESUME, HomeSectionType.NEXT_UP -> CONTINUE
 	HomeSectionType.LATEST_MEDIA -> "Recently Added"
 	HomeSectionType.RESUME_AUDIO -> "Continue Listening"
 	HomeSectionType.ACTIVE_RECORDINGS -> "Recordings"
@@ -77,7 +76,9 @@ internal data class HomeLayout(
 	companion object {
 		// Respect Jellyfin sections enabled or removed since the user last edited this TV.
 		fun decode(available: List<String>, saved: String?): HomeLayout {
-			val entries = saved.orEmpty().split('|')
+			val legacy = saved.orEmpty().split('|')
+			val entries = if (legacy.any { it.trimStart('+', '-') == CONTINUE }) legacy else
+				legacy.map { if (it.trimStart('+', '-') == "Up Next") it.replace("Up Next", CONTINUE) else it }
 			val order = entries.map { it.trimStart('+', '-') }.filter { it in available }
 			val hidden = available.filter { "-$it" in entries }.toSet()
 			if (hidden.size == available.size) return HomeLayout(available)
@@ -94,7 +95,7 @@ internal fun HomeDialog(title: String, onDismiss: () -> Unit, content: @Composab
 				.silkPanel().padding(24.dp),
 			verticalArrangement = Arrangement.spacedBy(14.dp),
 		) {
-			Text(title, color = CinemaIvory, fontWeight = FontWeight.SemiBold, fontSize = 24.sp, maxLines = 1)
+			Text(title, color = CinemaIvory, fontWeight = FontWeight.SemiBold, fontSize = 24.sp, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
 			content()
 		}
 	}

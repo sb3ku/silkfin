@@ -28,6 +28,8 @@ import androidx.media3.common.TrackGroup;
 import androidx.media3.common.TrackSelectionOverride;
 import androidx.media3.common.TrackSelectionParameters;
 import androidx.media3.common.Tracks;
+import androidx.media3.common.text.Cue;
+import androidx.media3.common.text.CueGroup;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.datasource.DefaultDataSource;
 import androidx.media3.datasource.HttpDataSource;
@@ -89,18 +91,26 @@ public class VideoManager {
         mExoPlayerView.getSubtitleView().setStyle(subtitleStyle);
     }
 
-    /** Lift bottom-aligned text cues only while the controls cover the picture. */
+    private int subtitleClearance;
+    private float bitmapBottom;
+
+    /** Keep text and positioned DVD/PGS images clear of the transport. */
     void setSubtitleClearance(int pixels) {
         if (mExoPlayerView == null || mExoPlayerView.getSubtitleView() == null) return;
         float offset = userPreferences.get(UserPreferences.Companion.getSubtitlesOffsetPosition());
+        subtitleClearance = pixels;
         View captions = mExoPlayerView.getSubtitleView();
+        int lift = 0;
         if (pixels > 0 && captions.getHeight() > 0) {
             // The subtitle canvas can end above the bottom of the screen on letterboxed films.
             int[] position = new int[2];
             captions.getLocationInWindow(position);
-            int covered = position[1] + captions.getHeight() - (captions.getRootView().getHeight() - pixels);
+            int covered = position[1] - Math.round(captions.getTranslationY()) + captions.getHeight()
+                    - (captions.getRootView().getHeight() - pixels);
+            lift = PlaybackTrackKt.bitmapCaptionLift(covered, captions.getHeight(), bitmapBottom);
             offset = PlaybackTrackKt.subtitleOffset(offset, covered, captions.getHeight());
         }
+        captions.setTranslationY(-lift);
         mExoPlayerView.getSubtitleView().setBottomPaddingFraction(offset);
     }
 
@@ -159,6 +169,21 @@ public class VideoManager {
         }
 
         mExoPlayer.addListener(new Player.Listener() {
+            @Override
+            public void onCues(@NonNull CueGroup group) {
+                float bottom = 0f;
+                for (Cue cue : group.cues) {
+                    if (cue.bitmap == null || cue.line == Cue.DIMEN_UNSET) continue;
+                    float anchor = cue.lineAnchor == Cue.ANCHOR_TYPE_END ? 0f
+                            : cue.lineAnchor == Cue.ANCHOR_TYPE_MIDDLE ? .5f : 1f;
+                    float edge = cue.bitmapHeight == Cue.DIMEN_UNSET ? 1f : cue.line + anchor * cue.bitmapHeight;
+                    bottom = Math.max(bottom, Math.min(1f, edge));
+                }
+                if (bottom == bitmapBottom) return;
+                bitmapBottom = bottom;
+                if (subtitleClearance > 0) setSubtitleClearance(subtitleClearance);
+            }
+
             @Override
             public void onPlayerError(@NonNull PlaybackException error) {
                 Timber.e("***** Got error from player");

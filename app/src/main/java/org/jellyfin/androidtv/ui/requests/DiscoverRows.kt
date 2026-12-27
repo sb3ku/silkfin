@@ -386,7 +386,7 @@ private fun DiscoverRow(
 }
 
 @Composable
-private fun ViewAllTile(modifier: Modifier, onClick: () -> Unit) {
+internal fun ViewAllTile(modifier: Modifier, onClick: () -> Unit) {
 	val shape = RoundedCornerShape(8.dp)
 	var focused by remember { mutableStateOf(false) }
 	val ink = if (focused) CinemaNight else CinemaIvory

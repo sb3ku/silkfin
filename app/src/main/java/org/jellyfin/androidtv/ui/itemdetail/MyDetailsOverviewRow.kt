@@ -22,7 +22,8 @@ class MyDetailsOverviewRow @JvmOverloads constructor(
 ) : Row() {
 	var movieTabs: MovieTabs? = null
 	private val _actions = mutableListOf<TextUnderButton>()
-	val actions get() = _actions.toList()
+	internal var collectionAction: TextUnderButton? = null
+	val actions get() = _actions + listOfNotNull(collectionAction)
 	val visibleActions get() = _actions.count { it.isVisible }
 
 	fun needsCover(backdrop: BackdropBehavior): Boolean = when (item.type) {

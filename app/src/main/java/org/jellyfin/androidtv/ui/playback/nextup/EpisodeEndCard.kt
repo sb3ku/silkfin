@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -17,6 +19,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -32,6 +35,7 @@ import org.jellyfin.androidtv.ui.base.Text
 import org.jellyfin.androidtv.ui.composable.AsyncImage
 import org.jellyfin.androidtv.ui.itemdetail.detailNumber
 import org.jellyfin.androidtv.ui.presentation.cinemaCardImage
+import org.jellyfin.androidtv.ui.settings.SilkfinPrefs
 import org.jellyfin.androidtv.util.apiclient.JellyfinImage
 import org.jellyfin.androidtv.util.apiclient.getUrl
 import org.jellyfin.sdk.api.client.ApiClient
@@ -49,6 +53,7 @@ internal fun EpisodeEndCard(
 	hidden: Boolean,
 	modifier: Modifier = Modifier,
 	gap: String? = null,
+	backHint: Boolean = false,
 	action: @Composable () -> Unit,
 ) {
 	val image = if (hidden && thumbnail != null) episode.cinemaCardImage(true, hideEpisode = true) else thumbnail
@@ -101,6 +106,7 @@ internal fun EpisodeEndCard(
 				if (gap == null) {
 					Spacer(Modifier.height(10.dp))
 					action()
+					if (backHint) DismissHint(episode)
 				}
 			}
 		}
@@ -109,6 +115,21 @@ internal fun EpisodeEndCard(
 			Spacer(Modifier.height(10.dp))
 			action()
 		}
+	}
+}
+
+@Composable
+private fun DismissHint(episode: BaseItemDto) {
+	val context = LocalContext.current
+	val store = remember(episode.id) { SilkfinPrefs.store(context) }
+	val first = remember(store, episode.id) { !store.getBoolean("seen_play_next_back", false) }
+	if (!first) return
+	LaunchedEffect(store) { store.edit().putBoolean("seen_play_next_back", true).apply() }
+	Row(Modifier.width(139.dp).padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically,
+		horizontalArrangement = Arrangement.Center) {
+		Icon(painterResource(R.drawable.wave_back), null, Modifier.size(11.dp), tint = CinemaMuted)
+		Text("Back to dismiss", Modifier.padding(start = 4.dp), fontSize = 11.sp,
+			fontWeight = FontWeight.Medium, color = CinemaMuted, maxLines = 1)
 	}
 }
 

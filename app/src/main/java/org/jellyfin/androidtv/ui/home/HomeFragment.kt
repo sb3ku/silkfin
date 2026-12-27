@@ -181,8 +181,10 @@ class HomeFragment : Fragment() {
 				val access = org.jellyfin.androidtv.ui.requests.LocalRequestAccess.current
 				SideEffect { rowsSupportFragment?.requestAccess?.value = access }
 				rowsSupportFragment?.let { rows ->
-					rows.continuing?.let { item ->
-						ContinueActions(item, { rows.continuing = null }) { hide -> rows.dismissTitle(item, hide) }
+					rows.continuing?.let { card ->
+						val item = card.baseItem ?: return@let
+						TitleActions({ rows.continuing = null }, { rows.openHeldTitle(card) }, local = item,
+							remove = if (rows.holdingResume) { hide -> rows.dismissTitle(item, hide) } else null)
 					}
 				}
 				val drawer = LocalCinemaDrawer.current

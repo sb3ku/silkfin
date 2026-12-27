@@ -19,6 +19,7 @@ import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.HttpMethod
 import org.jellyfin.sdk.api.client.exception.InvalidStatusException
 import org.jellyfin.sdk.api.client.extensions.itemsApi
+import org.jellyfin.sdk.api.client.extensions.tvShowsApi
 import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.ItemFields
@@ -510,22 +511,35 @@ internal class RequestsClient(
 		return call("Episodes", mapOf("tmdbId" to tmdbShowId.toString(), "season" to season.toString())).seasonEpisodes()
 	}
 
-	// Seerr may mark a show complete before all episodes arrive. Only surface verified,
-	// playable matches from this user's latest Jellyfin library additions.
-	suspend fun completedTitles(): List<BaseItemDto> = withContext(Dispatchers.IO) {
-		val completed = items(null, RequestPage(filter = "completed".takeIf { libraryTools })).items
-			.filter { it.status == "Available" }.distinctBy { it.key }
-		if (completed.isEmpty()) return@withContext emptyList()
+	// Home is a small preview. My Library pages through completed requests and considers
+	// older imports too. Both require a live response from the paired companion.
+	suspend fun completedTitles() = readyPage(1, emptyList(), preview = true).titles.map { it.item }
+
+	suspend fun readyPage(page: Int, saved: List<RequestTitle>, preview: Boolean = false): ReadyPage = withContext(Dispatchers.IO) {
+		val requests = items(null, RequestPage(page, filter = "completed".takeIf { libraryTools }))
+		val years = requests.items.filter { it.status == "Available" }.mapNotNull { it.year }.toSet()
+		if (years.isEmpty()) return@withContext ReadyPage(emptyList(), requests.hasMore)
+		val catalog = mutableListOf<BaseItemDto>()
+		do {
+			verifySession()
+			val result = api.itemsApi.getItems(
+				recursive = true, enableTotalRecordCount = !preview, collapseBoxSetItems = false, years = years,
+				startIndex = catalog.size, limit = 250, imageTypeLimit = 1,
+				includeItemTypes = setOf(BaseItemKind.MOVIE, BaseItemKind.SERIES),
+				fields = setOf(ItemFields.PROVIDER_IDS),
+				sortBy = setOf(ItemSortBy.DATE_CREATED), sortOrder = setOf(SortOrder.DESCENDING),
+			).content
+			verifySession()
+			catalog.addAll(result.items)
+		} while (!preview && result.items.isNotEmpty() && catalog.size < result.totalRecordCount)
+		val titles = readyTitles(requests.items, catalog, saved, if (preview) 12 else Int.MAX_VALUE) { id ->
+			verifySession()
+			val episodes = api.tvShowsApi.getEpisodes(seriesId = id, enableImages = false, enableUserData = false).content.items
+			verifySession()
+			episodes
+		}
 		verifySession()
-		val recent = api.itemsApi.getItems(
-			recursive = true, enableTotalRecordCount = false, collapseBoxSetItems = false,
-			limit = 250, imageTypeLimit = 1,
-			includeItemTypes = setOf(BaseItemKind.MOVIE, BaseItemKind.SERIES),
-			fields = setOf(ItemFields.GENRES, ItemFields.PROVIDER_IDS),
-			sortBy = setOf(ItemSortBy.DATE_CREATED), sortOrder = setOf(SortOrder.DESCENDING),
-		).content.items
-		verifySession()
-		completed.mapNotNull { recent.matchingVersions(it.copy(id = null)).firstOrNull() }.take(12)
+		ReadyPage(titles, requests.hasMore)
 	}
 
 	suspend fun librarySeries(page: Int) = withContext(Dispatchers.IO) {

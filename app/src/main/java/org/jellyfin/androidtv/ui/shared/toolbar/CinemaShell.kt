@@ -449,7 +449,7 @@ internal fun CinemaShell(
 			}
 		}
 
-		if (personal) org.jellyfin.androidtv.ui.home.PersonalLibrary(shortcuts = {
+		if (personal) org.jellyfin.androidtv.ui.home.PersonalLibrary(client = access.client.takeIf { user?.policy?.enableMediaPlayback == true }, shortcuts = {
 			if (shortcuts.isNotEmpty()) {
 				val first = remember { FocusRequester() }
 				Row(

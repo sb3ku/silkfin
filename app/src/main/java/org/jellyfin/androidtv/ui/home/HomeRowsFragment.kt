@@ -105,9 +105,22 @@ class HomeRowsFragment : RowsSupportFragment(), AudioEventListener, View.OnKeyLi
 	private val images by inject<ImageLoader>()
 	private var prefetch: Job? = null
 	private var refresh: Job? = null
+	private var continueAdapter: HomeResumeAdapter? = null
 	private var restoration: Job? = null
 	internal val requestAccess = MutableStateFlow(RequestAccess(checking = true))
-	internal var continuing by mutableStateOf<BaseItemDto?>(null)
+	internal var continuing by mutableStateOf<BaseRowItem?>(null)
+	internal val holdingResume get() = currentRow?.adapter is HomeResumeAdapter
+
+	private fun holdTitle(card: BaseRowItem) {
+		if (card.baseItem != null && continuing == null) continuing = card
+	}
+
+	internal fun openHeldTitle(card: BaseRowItem) {
+		val media = card.baseItem ?: return
+		rememberCard(media, currentRow)
+		if (card is CinemaVersions) versions = card.choices
+		else navigationRepository.navigate(Destinations.itemDetails(media.id))
+	}
 	internal var column by mutableStateOf(0)
 		private set
 
@@ -194,11 +207,10 @@ class HomeRowsFragment : RowsSupportFragment(), AudioEventListener, View.OnKeyLi
 					when (section) {
 						HomeSectionType.LATEST_MEDIA -> rows.add(helper.loadRecentlyAdded(views))
 						HomeSectionType.LIBRARY_TILES_SMALL, HomeSectionType.LIBRARY_BUTTONS -> Unit // Libraries live in the rail.
-						HomeSectionType.RESUME -> rows.add(helper.loadResumeVideo())
+						HomeSectionType.RESUME, HomeSectionType.NEXT_UP -> rows.add(helper.loadResumeVideo(homesections))
 						HomeSectionType.RESUME_AUDIO -> rows.add(helper.loadResumeAudio())
 						HomeSectionType.RESUME_BOOK -> Unit // Books are not (yet) supported
 						HomeSectionType.ACTIVE_RECORDINGS -> rows.add(helper.loadLatestLiveTvRecordings())
-						HomeSectionType.NEXT_UP -> rows.add(helper.loadNextUp())
 						HomeSectionType.LIVE_TV -> if (currentUser.policy?.enableLiveTvAccess == true) {
 							rows.add(HomeFragmentLiveTVRow(requireActivity(), userRepository))
 							rows.add(helper.loadOnNow())
@@ -225,7 +237,7 @@ class HomeRowsFragment : RowsSupportFragment(), AudioEventListener, View.OnKeyLi
 			withContext(Dispatchers.Main) {
 				if (!isAdded || currentUser.id != userRepository.currentUser.value?.id) return@withContext
 				libraries = views
-				val cardPresenter = CardPresenter()
+				val cardPresenter = CardPresenter().apply { onHold = ::holdTitle }
 
 				// Add rows in order
 				if (home) {
@@ -233,10 +245,6 @@ class HomeRowsFragment : RowsSupportFragment(), AudioEventListener, View.OnKeyLi
 					nowPlaying.addToRowsAdapter(requireContext(), cardPresenter, adapter as MutableObjectAdapter<Row>)
 				}
 				for (row in rows) {
-					if (row is HomeFragmentBrowseRowDefRow) row.onContinueHold = { card ->
-						card.baseItem?.let { rememberCard(it, currentRow) }
-						continuing = card.baseItem
-					}
 					row.addToRowsAdapter(requireContext(), cardPresenter, adapter as MutableObjectAdapter<Row>)
 				}
 
@@ -246,6 +254,20 @@ class HomeRowsFragment : RowsSupportFragment(), AudioEventListener, View.OnKeyLi
 				for (i in 0 until rowsAdapter.size()) {
 					val listRow = rowsAdapter.get(i) as? ListRow ?: continue
 					val itemAdapter = listRow.adapter as? ItemRowAdapter ?: continue
+					if (itemAdapter is HomeResumeAdapter) {
+						// Retain the adapter even when empty, so the first playback can bring this shelf back.
+						continueAdapter = itemAdapter
+						itemAdapter.onRefresh = {
+							if (currentRow === listRow) {
+								val selected = currentItem?.baseItem?.storyId
+								val updated = itemAdapter.firstOrNull { (it as? ContinueCard)?.title?.storyId == selected }
+								if (updated is ContinueCard) {
+									column = itemAdapter.indexOf(updated)
+									if (currentItem != updated) currentItem = updated
+								}
+							}
+						}
+					}
 					if (itemAdapter.queryType == QueryType.LiveTvProgram && i > 0) {
 						val previousRow = rowsAdapter.get(i - 1)
 						if (previousRow != null) itemAdapter.setSiblingRow(previousRow)
@@ -258,7 +280,7 @@ class HomeRowsFragment : RowsSupportFragment(), AudioEventListener, View.OnKeyLi
 				val picks = picks().sortedBy { deferredPicks.indexOf(it.shelf) }
 				withContext(Dispatchers.Main) {
 					if (!isAdded || currentUser.id != userRepository.currentUser.value?.id) return@withContext
-					val presenter = CardPresenter()
+					val presenter = CardPresenter().apply { onHold = ::holdTitle }
 					for (pick in picks) pick.addToRowsAdapter(requireContext(), presenter, adapter as MutableObjectAdapter<Row>)
 				}
 			}
@@ -339,7 +361,7 @@ class HomeRowsFragment : RowsSupportFragment(), AudioEventListener, View.OnKeyLi
 
 		if (!justLoaded) {
 			//Re-retrieve anything that needs it but delay slightly so we don't take away gui landing
-			refreshCurrentItem()
+			if (currentRow?.adapter !is HomeResumeAdapter) refreshCurrentItem()
 			refreshRows()
 		} else {
 			justLoaded = false
@@ -364,10 +386,15 @@ class HomeRowsFragment : RowsSupportFragment(), AudioEventListener, View.OnKeyLi
 		if (!force && refresh?.isActive == true) return
 		refresh?.cancel()
 		refresh = lifecycleScope.launch {
-			delay(if (delayed) 1500L else 280L)
+			delay(280L)
+			continueAdapter?.Retrieve()
+			if (delayed) delay(1220L)
 			val loaded = (0 until adapter.size()).mapNotNull { (adapter[it] as? ListRow)?.adapter as? ItemRowAdapter }
 			withContext(Dispatchers.IO) {
-				for (row in loaded) if (force) row.Retrieve() else row.ReRetrieveIfNeeded()
+				for (row in loaded) {
+					if (row is HomeResumeAdapter) continue
+					if (force) row.Retrieve() else row.ReRetrieveIfNeeded()
+				}
 			}
 		}
 	}
@@ -406,7 +433,8 @@ class HomeRowsFragment : RowsSupportFragment(), AudioEventListener, View.OnKeyLi
 					val items = row.adapter as? ItemRowAdapter ?: continue
 					val loaded = items.totalItems > 0 && items.itemsLoaded >= items.totalItems
 					val position = target.restoreColumn(items.size(), loaded || attempt >= 28) {
-						(items[it] as? BaseRowItem)?.baseItem?.id
+						val media = (items[it] as? BaseRowItem)?.baseItem
+						if (items is HomeResumeAdapter && media?.storyId == target.item.storyId) target.item.id else media?.id
 					}
 					if (position == null) {
 						if (items.size() in 1..target.column) items.loadMoreItemsIfNeeded(items.size() - 1)
@@ -444,6 +472,11 @@ class HomeRowsFragment : RowsSupportFragment(), AudioEventListener, View.OnKeyLi
 		val adapter = currentRow?.adapter as? ItemRowAdapter ?: return
 		val item = currentItem ?: return
 		if (item is CinemaVersions) return
+		if (adapter is HomeResumeAdapter) {
+			// A single-item refresh would overwrite the story marker and cannot resolve a successor.
+			if (refresh?.isActive != true) adapter.Retrieve()
+			return
+		}
 
 		Timber.i("Refresh item ${item.getFullName(requireContext())}")
 		adapter.refreshItem(api, this, item)
@@ -475,7 +508,7 @@ class HomeRowsFragment : RowsSupportFragment(), AudioEventListener, View.OnKeyLi
 			if (row !is ListRow) return
 			item.baseItem?.let { media ->
 				rememberCard(media, row)
-				if (row.adapter is HomeResumeAdapter && item !is CinemaVersions && media.canResumeDirectly()) {
+				if (row.adapter is HomeResumeAdapter && item !is CinemaVersions && media.canResumeDirectly((item as? ContinueCard)?.nextUp == true)) {
 					player.retrieveAndPlay(media.id, false, requireContext())
 					return
 				}

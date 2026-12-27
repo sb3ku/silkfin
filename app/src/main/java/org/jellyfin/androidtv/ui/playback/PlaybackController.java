@@ -251,11 +251,28 @@ public class PlaybackController implements PlaybackControllerNotifiable {
     }
 
     public boolean hasNextItem() {
-        return mItems != null && mCurrentIndex < mItems.size() - 1;
+        return mItems != null && mCurrentIndex >= 0 && mCurrentIndex < mItems.size() - 1
+                && VideoQueueManagerKt.availableForQueue(mItems.get(mCurrentIndex + 1));
     }
 
     public BaseItemDto getNextItem() {
         return hasNextItem() ? mItems.get(mCurrentIndex + 1) : null;
+    }
+
+    public boolean canReplay() {
+        return !wasSeeking && currentSkipPos == 0 && canSeek() && hasInitializedVideoManager() && (isPlaying() || isPaused());
+    }
+
+    public boolean canRestart() {
+        return isPaused() && canSeek() && mCurrentStreamInfo != null && !wasSeeking && currentSkipPos == 0
+                && getCurrentPosition() > 0 && getDuration() > 0 && hasInitializedVideoManager();
+    }
+
+    @Nullable
+    public BaseItemDto getPausedNextEpisode() {
+        VideoQueueManager queue = videoQueueManager.getValue();
+        if (!isPaused() || isLiveTv || !ownsQueue(queue) || queue.getShuffled() || queue.getSleepTimer().stopAfterItem()) return null;
+        return SkipOverlayViewKt.creditsEpisode(getCurrentlyPlayingItem(), getNextItem());
     }
 
     public boolean hasPreviousItem() {
@@ -921,7 +938,7 @@ public class PlaybackController implements PlaybackControllerNotifiable {
     public void next() {
         credits = null;
         Timber.d("Next called.");
-        if (mCurrentIndex < mItems.size() - 1) {
+        if (hasNextItem()) {
             stop();
             resetPlayerErrors();
             mCurrentIndex++;
@@ -1230,7 +1247,8 @@ public class PlaybackController implements PlaybackControllerNotifiable {
         if (offer != null && (curItem == null || nextItem == null || !offer.matches(curItem.getId(), nextItem.getId()))) {
             offer = null;
         }
-        if (nextItem == null || curItem == null || !ownsQueue(queue) || queue.getSleepTimer().stopAfterItem()
+        if (nextItem == null || curItem == null
+                || !ownsQueue(queue) || queue.getSleepTimer().stopAfterItem()
                 || (offer != null && offer.getDismissed())) {
             endPlayback(true);
             return;
@@ -1302,13 +1320,11 @@ public class PlaybackController implements PlaybackControllerNotifiable {
         if (caption != null && caption.getReplacement() == mCurrentStreamInfo) {
             caption.setReady(true);
             DownloadedCaptionKt.onCaptionTracksChanged(this);
-        } else if (!burningSubs) {
-            // Make sure the requested subtitles are enabled when external/embedded
-            Integer currentSubtitleIndex = mCurrentOptions.getSubtitleStreamIndex();
-            if (currentSubtitleIndex == null) currentSubtitleIndex = -1;
-            PlaybackControllerHelperKt.setSubtitleIndex(this, currentSubtitleIndex, true);
-        } else {
+        } else if (burningSubs) {
             PlaybackControllerHelperKt.disableDefaultSubtitles(this);
+        } else if (replayUntil < 0L || getSubtitleStreamIndex() != -1) {
+            // Preserve a temporary replay override through rebuffering. Its reported track remains off.
+            PlaybackControllerHelperKt.setSubtitleIndex(this, getSubtitleStreamIndex(), true);
         }
 
         if (!isTranscoding()) {

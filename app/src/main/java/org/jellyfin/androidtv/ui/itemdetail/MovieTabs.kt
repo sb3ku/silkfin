@@ -38,6 +38,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.jellyfin.androidtv.R
+import org.jellyfin.androidtv.ui.TextUnderButton
 import org.jellyfin.androidtv.auth.repository.SessionRepository
 import org.jellyfin.androidtv.auth.repository.UserRepository
 import org.jellyfin.androidtv.data.model.DataRefreshService
@@ -591,6 +592,25 @@ class MovieTabs @JvmOverloads constructor(
 				}
 			}
 		}
+		// Share Timeline's verified membership and refreshes. A remote-only sequel
+		// should never add a shortcut or displace the current focus.
+		if (row.item.type == BaseItemKind.MOVIE) {
+			val timeline = tabs.first { it.id == TIMELINE }.items
+			row.collectionAction = TextUnderButton.create(context, R.drawable.wave_grid,
+				label = context.getString(R.string.movie_open_collection)) {
+				val group = timeline?.takeIf { it.size() > 0 }?.get(0) as? Franchise ?: return@create
+				if (row.item.id == host.mBaseItem.id && group.containsLibraryGroup(row.item)) {
+					host.showFranchise(container, group) { selection.restoreCard = false }
+				}
+			}.apply {
+				styleMovieAction(R.drawable.wave_grid, primary = false)
+				isVisible = false
+			}
+		}
+		fun syncCollection(adapter: ArrayObjectAdapter) {
+			val group = adapter.takeIf { it.size() > 0 }?.get(0) as? Franchise
+			row.collectionAction?.isVisible = group?.containsLibraryGroup(row.item) == true
+		}
 		// Avoid empty tabs on servers without a collection, trailer or bonus clips.
 		// Never move focus as a late response arrives. Restore focus only on a return.
 		tabs.forEachIndexed { index, tab ->
@@ -598,6 +618,7 @@ class MovieTabs @JvmOverloads constructor(
 			val adapter = tab.items as ArrayObjectAdapter
 			val button = ui.tabRow.getChildAt(index)
 			button.isVisible = selection.section == tab.id || adapter.size() > 0
+			if (tab.id == TIMELINE) syncCollection(adapter)
 			if (adapter.size() > 0) return@forEachIndexed
 			host.viewLifecycleOwner.lifecycleScope.launch {
 				val client = if (tab.id == TIMELINE && row.item.type == BaseItemKind.MOVIE && row.item.tmdbNumber() != null)
@@ -625,6 +646,7 @@ class MovieTabs @JvmOverloads constructor(
 				button.isVisible = true
 				if (tab === current) updateVisibility()
 				if (tab.id != TIMELINE) return@launch
+				syncCollection(adapter)
 				// The detail fragment can survive playback. Refresh completion once
 				// on return, keeping the rail and its selected card in place.
 				var lastPlayback = refresh.lastPlayback
@@ -636,6 +658,7 @@ class MovieTabs @JvmOverloads constructor(
 					} catch (_: ApiClientException) { null } ?: return@repeatOnLifecycle
 					lastPlayback = refresh.lastPlayback
 					adapter.replace(0, updated)
+					syncCollection(adapter)
 				}
 			}
 		}

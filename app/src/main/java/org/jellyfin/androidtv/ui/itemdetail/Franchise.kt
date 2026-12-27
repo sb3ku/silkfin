@@ -71,8 +71,17 @@ internal data class Franchise(
 	val count = releases.size + missing.size
 	val progress = watched.toFloat() / count
 	val summary = "$watched of $count watched" + if (missing.isEmpty()) "" else "   ·   ${missing.size} outside library"
-	val next = releases.indices.firstOrNull { !releases[it].watched && releases[it].resumePosition > 0L }
-		?: releases.indexOfFirst { !it.watched }.coerceAtLeast(0)
+	val next = releases.indices.minBy { index ->
+		val film = releases[index]
+		when {
+			!film.canPlayFromCollection -> 3
+			film.watched -> 2
+			film.resumePosition > 0L -> 0
+			else -> 1
+		}
+	}
+	fun containsLibraryGroup(anchor: BaseItemDto) = releases.any { it.id == anchor.id } &&
+		releases.any { it.id != anchor.id && it.canPlayFromCollection }
 	val years = (releases.mapNotNull { it.releaseYear } + missing.mapNotNull { it.year }).sorted().let { years ->
 		listOfNotNull(years.firstOrNull(), years.lastOrNull()).distinct().joinToString(" – ")
 	}
@@ -203,6 +212,7 @@ internal fun FranchiseScreen(franchise: Franchise, close: () -> Unit, open: (Bas
 	val cards = remember(franchise) { List(releases.size) { FocusRequester() } }
 	val rail = rememberLazyListState(initialFirstVisibleItemIndex = (selected - 1).coerceAtLeast(0))
 	val reduceMotion = SilkfinPrefs.reduceMotion(LocalContext.current)
+	LaunchedEffect(Unit) { action.requestFocus() }
 	LaunchedEffect(byStory, franchise) { rail.scrollToItem((selected - 1).coerceAtLeast(0)) }
 	val playable = feature.local?.canPlayFromCollection == true
 	val label = when {

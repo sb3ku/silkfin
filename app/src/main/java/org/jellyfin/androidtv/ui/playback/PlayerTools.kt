@@ -8,10 +8,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import org.jellyfin.androidtv.data.model.ChapterItemInfo
 import org.jellyfin.androidtv.ui.home.cinemaRange
 import org.jellyfin.androidtv.ui.itemdetail.formatMbps
 import org.jellyfin.androidtv.ui.playback.overlay.action.PlaybackChoice
 import org.jellyfin.androidtv.ui.playback.overlay.action.PlaybackMenu
+import org.jellyfin.androidtv.util.sdk.buildChapterItems
 import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.MediaStream
@@ -20,14 +22,23 @@ import org.jellyfin.sdk.model.api.PlayMethod
 import org.jellyfin.sdk.model.api.SubtitleDeliveryMethod
 import java.util.Locale
 
+// Keep every seek target, but never bind episode stills or reveal chapter names in spoiler mode.
+internal fun BaseItemDto.playbackChapters(hidden: Boolean): List<ChapterItemInfo> =
+	if (!hidden) buildChapterItems() else chapters.orEmpty().mapIndexed { index, chapter ->
+		ChapterItemInfo(id, "Chapter ${index + 1}", chapter.startPositionTicks, null)
+	}
+
 internal fun replayStart(position: Long) = (position - 10_000L).coerceAtLeast(0L)
 
-internal fun replayCaption(streams: List<MediaStream>, audio: Int): MediaStream? {
+internal fun replayCaption(
+	streams: List<MediaStream>, audio: Int, active: Int = -1, supported: (MediaStream) -> Boolean = { true },
+): MediaStream? {
+	if (active != -1) return null
 	val language = streams.firstOrNull { it.type == MediaStreamType.AUDIO && it.index == audio }?.language
 	return streams.filter {
 		it.type == MediaStreamType.SUBTITLE && !it.isForced && !it.isCommentary() &&
 			when (it.deliveryMethod) {
-				SubtitleDeliveryMethod.EMBED, SubtitleDeliveryMethod.EXTERNAL, SubtitleDeliveryMethod.HLS -> true
+				SubtitleDeliveryMethod.EMBED, SubtitleDeliveryMethod.EXTERNAL, SubtitleDeliveryMethod.HLS -> supported(it)
 				else -> false
 			}
 	}.maxByOrNull {
@@ -42,22 +53,25 @@ internal fun replayCaption(streams: List<MediaStream>, audio: Int): MediaStream?
 
 // Use the existing track mapping, but keep the reported and remembered selection unchanged.
 // The end point is on the media clock so pauses, buffering and playback speed all work.
+@OptIn(UnstableApi::class)
 internal fun PlaybackController.replayDialogue() {
 	val source = currentStreamInfo ?: return
-	if (!canSeek() || !hasInitializedVideoManager() || (!isPlaying && !isPaused)) return
+	if (!canReplay()) return
 	val end = currentPosition
-	val caption = if (subtitleStreamIndex == -1 && mVideoManager.isSeekable && !burningSubs &&
+	val caption = if (end > 0L && pendingCaption == null && mVideoManager.isSeekable && !burningSubs &&
 		!shouldBurnInSubtitles(source.playMethod)) {
-		replayCaption(source.mediaSource?.mediaStreams.orEmpty(), audioStreamIndex)
+		replayCaption(source.mediaSource?.mediaStreams.orEmpty(), audioStreamIndex, subtitleStreamIndex) {
+			captionGroup(it)?.isTrackSupported(0) == true
+		}
 	} else null
 	seek(replayStart(end))
 	fragment?.hide()
-	if (caption != null && isPlaying && currentStreamInfo === source) {
-		setSubtitleIndex(caption.index)
-		if (subtitleStreamIndex == caption.index) {
-			mCurrentOptions.subtitleStreamIndex = -1
-			replayUntil = end
-		}
+	// A paused player often enters buffering immediately after the seek. Use the
+	// renderer directly so this never changes the reported index or series settings.
+	if (caption != null && !isPaused && currentStreamInfo === source) {
+		val group = captionGroup(caption)?.takeIf { it.isTrackSupported(0) } ?: return
+		replayUntil = end
+		selectCaptionGroup(group)
 	}
 }
 
@@ -80,7 +94,7 @@ class SleepTimer {
 
 	fun clear() = set(0, 0)
 	fun expired(now: Long) = deadline.value > 0 && now >= deadline.value
-	fun stopAfterItem() = minutes == -1 || expired(SystemClock.elapsedRealtime())
+	fun stopAfterItem() = minutes == -1 || (minutes > 0 && expired(SystemClock.elapsedRealtime()))
 
 	internal suspend fun watch(onExpiry: () -> Unit): Unit = deadline.collectLatest { at ->
 		if (at == 0L) return@collectLatest

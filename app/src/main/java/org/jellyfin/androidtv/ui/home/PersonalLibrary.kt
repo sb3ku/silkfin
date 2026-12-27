@@ -4,6 +4,7 @@ import android.content.SharedPreferences
 import android.view.ViewGroup
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.*
@@ -37,7 +38,11 @@ import org.jellyfin.androidtv.ui.base.dialog.DialogBase
 import org.jellyfin.androidtv.ui.navigation.Destinations
 import org.jellyfin.androidtv.ui.navigation.NavigationRepository
 import org.jellyfin.androidtv.ui.presentation.CinemaShelfCard
+import org.jellyfin.androidtv.ui.requests.LocalRequestAccess
 import org.jellyfin.androidtv.ui.requests.PosterGridScroll
+import org.jellyfin.androidtv.ui.requests.ReadyTitle
+import org.jellyfin.androidtv.ui.requests.RequestsClient
+import org.jellyfin.androidtv.ui.requests.rememberSavedTitles
 import org.jellyfin.androidtv.ui.requests.posterRows
 import org.jellyfin.androidtv.ui.requests.RequestButton
 import org.jellyfin.androidtv.ui.search.composable.SearchTextInput
@@ -55,6 +60,14 @@ internal const val FEATURED = "featured"
 internal const val STARS = "stars."
 private val presets = listOf("Movie Night", "Watch with Family", "Weekend")
 private val special = listOf("History", "Rated", "Featured", "Not interested")
+// A pre-existing custom list can have the same name as a newly introduced section.
+internal data class LibrarySection(val name: String, val arrivals: Boolean = false)
+internal fun librarySections(custom: Set<String>, paired: Boolean) = buildList {
+	add(LibrarySection(special.first()))
+	if (paired) add(LibrarySection(READY_TO_WATCH, arrivals = true))
+	(special.drop(1) + presets + custom.sorted()).forEach { add(LibrarySection(it)) }
+}
+
 private fun listKey(name: String) = "list.$name"
 internal fun SharedPreferences.members(key: String) = getStringSet(key, null).orEmpty().toSet()
 internal fun SharedPreferences.scores() = all.mapNotNull { (key, value) ->
@@ -63,7 +76,7 @@ internal fun SharedPreferences.scores() = all.mapNotNull { (key, value) ->
 }.toMap()
 internal fun validListName(value: String, existing: Collection<String>) =
 	value.trim().length in 1..24 && value.none { it.isISOControl() } &&
-		(existing + special).none { it.equals(value.trim(), true) }
+		(existing + special + READY_TO_WATCH).none { it.equals(value.trim(), true) }
 
 private fun SharedPreferences.toggle(key: String, id: String) {
 	val ids = members(key)
@@ -90,7 +103,7 @@ internal fun Fragment.personalActions(media: BaseItemDto) {
 }
 
 @Composable
-private fun EditTitle(media: BaseItemDto, close: () -> Unit) {
+internal fun EditTitle(media: BaseItemDto, close: () -> Unit) {
 	val prefs = SilkfinPrefs.store(LocalContext.current)
 	val id = media.id.toString()
 	var rating by remember { mutableIntStateOf(prefs.getInt(STARS + id, 0)) }
@@ -156,33 +169,57 @@ private fun EditTitle(media: BaseItemDto, close: () -> Unit) {
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-internal fun PersonalLibrary(shortcuts: @Composable () -> Unit, preview: Boolean = false, close: () -> Unit) {
+internal fun PersonalLibrary(
+	shortcuts: @Composable () -> Unit,
+	preview: Boolean = false,
+	client: RequestsClient? = LocalRequestAccess.current.client,
+	close: () -> Unit,
+) = key(SilkfinPrefs.current()) {
 	val prefs = SilkfinPrefs.store(LocalContext.current)
 	val api = koinInject<ApiClient>()
 	val navigation = koinInject<NavigationRepository>()
 	val scores = remember { prefs.scores() }
-	val groups = remember { special + presets + prefs.members(SHELVES).sorted() }
-	var section by remember { mutableStateOf(groups.first()) }
+	val groups = remember(client) { librarySections(prefs.members(SHELVES), paired = client != null) }
+	var selectedSection by remember { mutableStateOf(groups.first()) }
+	val section = selectedSection.takeIf { it in groups } ?: groups.first()
+	val arrivals = client?.takeIf { section.arrivals }
+	val saved = arrivals?.let { rememberSavedTitles(it).titles }.orEmpty()
 	var page by remember(section) { mutableIntStateOf(0) }
 	var retry by remember { mutableIntStateOf(0) }
-	val history = section == special.first()
+	val history = section.name == special.first()
 	val ids = remember(section) {
-		when (section) {
+		if (section.arrivals) return@remember emptyList<UUID>()
+		when (section.name) {
 			"History" -> emptyList()
 			"Rated" -> scores.keys.sortedByDescending { scores[it] }
-			else -> prefs.members(when (section) {
+			else -> prefs.members(when (section.name) {
 				"Featured" -> FEATURED
 				"Not interested" -> MUTED
-				else -> listKey(section)
+				else -> listKey(section.name)
 			}).mapNotNull { runCatching { UUID.fromString(it) }.getOrNull() }.sorted()
 		}
 	}
 	val batch = 36
-	var hasMore by remember(section, page) { mutableStateOf(false) }
-	var failed by remember(section, page, retry) { mutableStateOf(false) }
-	var items by remember(section, page, retry) { mutableStateOf<List<BaseItemDto>?>(null) }
-	LaunchedEffect(section, page, retry) {
+	var hasMore by remember(section, page, retry, arrivals) { mutableStateOf(false) }
+	var failed by remember(section, page, retry, arrivals) { mutableStateOf(false) }
+	var items by remember(section, page, retry, arrivals) { mutableStateOf<List<BaseItemDto>?>(null) }
+	var ready by remember(section, page, retry, arrivals) { mutableStateOf(emptyMap<UUID, ReadyTitle>()) }
+	var versions by remember(section, page, retry, arrivals) { mutableStateOf(emptyList<BaseItemDto>()) }
+	fun details(id: UUID) {
+		if (arrivals != null && arrivals.listKey != SilkfinPrefs.current()) return
+		close()
+		navigation.navigate(Destinations.itemDetails(id))
+	}
+	if (versions.isNotEmpty()) CinemaVersionPicker(versions, dismiss = { versions = emptyList() }, choose = ::details)
+	LaunchedEffect(section, page, retry, arrivals, saved) {
 		try {
+			if (arrivals != null) {
+				val result = arrivals.readyPage(page + 1, saved)
+				hasMore = result.hasMore
+				ready = result.titles.associateBy { it.item.id }
+				items = result.titles.map { it.item }
+				return@LaunchedEffect
+			}
 			val slice = ids.drop(page * batch).take(batch)
 			if (!history && slice.isEmpty()) { items = emptyList(); return@LaunchedEffect }
 			val titles = withContext(Dispatchers.IO) {
@@ -220,15 +257,21 @@ internal fun PersonalLibrary(shortcuts: @Composable () -> Unit, preview: Boolean
 				LazyColumn(Modifier.width(180.dp).padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
 					items(groups) { group ->
 						val active = section == group
-						RequestButton(group, Modifier.fillMaxWidth().semantics { selected = active }, active = active) { section = group }
+						val label = if (!group.arrivals && client != null && group.name.equals(READY_TO_WATCH, true)) "List · ${group.name}" else group.name
+						RequestButton(label, Modifier.fillMaxWidth().semantics { selected = active }, active = active) {
+							if (active && group.arrivals) retry++ else selectedSection = group
+						}
 					}
 				}
 				val visible = items.orEmpty()
 				when {
-					failed -> RequestButton("Retry") { retry++ }
-					items == null -> Text("Loading…", color = CinemaMuted)
-					visible.isEmpty() -> Text(if (history) "No viewing history on this page."
-						else "Open a film or series, then choose More → Lists & rating.", color = CinemaMuted, fontSize = 16.sp)
+					failed -> RequestButton(if (section.arrivals) "Couldn’t check requests   ·   Retry" else "Retry") { retry++ }
+					items == null -> Text(if (section.arrivals) "Checking your Jellyfin library…" else "Loading…", color = CinemaMuted)
+					visible.isEmpty() -> Text(when {
+						history -> "No viewing history on this page."
+						section.arrivals -> "No playable requests on this page. Titles appear after Jellyfin imports them."
+						else -> "Open a film or series, then choose More → Lists & rating."
+					}, color = CinemaMuted, fontSize = 16.sp)
 					else -> key(section, page) {
 						BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
 							val rowHeight = maxHeight / 2
@@ -236,13 +279,20 @@ internal fun PersonalLibrary(shortcuts: @Composable () -> Unit, preview: Boolean
 								LazyColumn {
 									posterRows(visible, { it.id }, columns = 3, gap = 12.dp) { _, item ->
 										var focused by remember { mutableStateOf(false) }
+										val arrival = ready[item.id]
+										fun openTitle() {
+											if (arrival != null && arrival.versions.size > 1) versions = arrival.versions
+											else details(item.id)
+										}
+										var held by remember(item.id) { mutableStateOf(false) }
+										if (held) CompositionLocalProvider(LocalRequestAccess provides org.jellyfin.androidtv.ui.requests.RequestAccess(client)) {
+											TitleActions({ held = false }, ::openTitle, local = item)
+										}
 										// Keep the glow and every caption in the scroll target. The artwork owns the focus border.
 										Column(
 											Modifier.fillMaxWidth().heightIn(min = rowHeight).onFocusChanged { focused = it.hasFocus }
-												.clickable(interactionSource = null, indication = null, role = Role.Button) {
-													close()
-													navigation.navigate(Destinations.itemDetails(item.id))
-												}
+												.combinedClickable(interactionSource = null, indication = null, role = Role.Button,
+													onLongClick = { held = true }, onClick = ::openTitle)
 												.padding(top = 10.dp, bottom = 2.dp),
 											verticalArrangement = Arrangement.Center,
 											horizontalAlignment = Alignment.CenterHorizontally,
@@ -250,7 +300,7 @@ internal fun PersonalLibrary(shortcuts: @Composable () -> Unit, preview: Boolean
 											Column {
 												CinemaShelfCard(item, focused, true)
 												val date = if (history) item.userData?.lastPlayedDate?.format(DateTimeFormatter.ofPattern("d MMM yyyy", java.util.Locale.ENGLISH)) else null
-												val label = listOfNotNull(date, scores[item.id]?.let { "$it ★" }).joinToString("   ·   ")
+												val label = arrival?.caption ?: listOfNotNull(date, scores[item.id]?.let { "$it ★" }).joinToString("   ·   ")
 												Text(label, Modifier.padding(start = 1.5.dp, top = 2.dp),
 													color = if (focused) CinemaIvory else CinemaMuted, fontSize = 12.sp,
 													maxLines = 1, overflow = TextOverflow.Ellipsis)

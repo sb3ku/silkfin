@@ -81,15 +81,19 @@ internal fun Fragment.myListAction(media: BaseItemDto, ready: (saved: Boolean, t
 	val sessions by inject<SessionRepository>()
 	val session = sessions.currentSession.value ?: return
 	if (sessions.state.value != SessionRepositoryState.READY) return
-	val tmdb = media.providerIds?.entries?.firstOrNull { it.key.equals("tmdb", true) }?.value?.toIntOrNull() ?: return
-	val kind = when (media.type) {
-		BaseItemKind.MOVIE -> "movie"
-		BaseItemKind.SERIES -> "tv"
-		else -> return
-	}
-	val item = requestShortcut(media.name, kind, tmdb)?.copy(year = media.productionYear) ?: return
+	val item = media.savedTitle() ?: return
 	val list = SavedTitles(requireContext(), savedTitlesKey(session))
 	ready(list.titles.any { it.key == item.key }) {
 		if (sessions.currentSession.value === session && sessions.state.value == SessionRepositoryState.READY) list.toggle(item)
 	}
+}
+
+internal fun BaseItemDto.savedTitle(): RequestTitle? {
+	val tmdb = providerIds?.entries?.firstOrNull { it.key.equals("tmdb", true) }?.value?.toIntOrNull() ?: return null
+	val kind = when (type) {
+		BaseItemKind.MOVIE -> "movie"
+		BaseItemKind.SERIES -> "tv"
+		else -> return null
+	}
+	return requestShortcut(name, kind, tmdb)?.copy(year = productionYear)
 }

@@ -8,12 +8,30 @@ import org.jellyfin.androidtv.ui.playback.VideoQueueManager
 import org.jellyfin.androidtv.ui.playback.VideoSpeedController
 import org.jellyfin.androidtv.ui.playback.infoMenu
 import org.jellyfin.androidtv.ui.playback.overlay.CustomPlaybackTransportControlGlue
-import org.jellyfin.androidtv.ui.playback.replayDialogue
 import org.jellyfin.androidtv.ui.playback.segment.MediaSegmentAction
 import org.jellyfin.androidtv.ui.playback.segment.MediaSegmentRepository
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.MediaSegmentType
 import org.koin.android.ext.android.inject
+
+internal fun restartMenu(restart: () -> Unit) = PlaybackMenu("Start over?", listOf(
+	PlaybackChoice("Cancel"),
+	PlaybackChoice("Restart", "Play from the beginning", select = restart),
+))
+
+internal class RestartAction(context: Context, glue: CustomPlaybackTransportControlGlue) :
+	PlaybackMenuAction(context, glue, R.drawable.wave_restart, "Restart") {
+	override fun menu(controller: PlaybackController, context: Context): PlaybackMenu? {
+		val source = controller.currentStreamInfo ?: return null
+		if (!controller.canRestart()) return null
+		return restartMenu {
+			if (controller.hasFragment() && controller.currentStreamInfo === source && controller.canRestart()) {
+				controller.fragment?.hide()
+				controller.seek(0L)
+			}
+		}
+	}
+}
 
 internal class MoreAction(
 	context: Context,
@@ -42,9 +60,6 @@ internal class MoreAction(
 		val queue by controller.fragment.inject<VideoQueueManager>()
 		val source = controller.currentStreamInfo
 		return PlaybackMenu("More", buildList {
-			add(PlaybackChoice("What did they say?", "Replay 10 seconds with captions if available") {
-				if (controller.currentStreamInfo === source) controller.replayDialogue()
-			})
 			add(queue.sleepTimer.menu(controller.currentlyPlayingItem?.type == BaseItemKind.EPISODE))
 			val info = controller.infoMenu()
 			add(PlaybackChoice(info.title, info.choices.first().detail, page = info))

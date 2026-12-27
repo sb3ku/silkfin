@@ -103,6 +103,19 @@ class PlayerToolsTests : FunSpec({
 		preferredAudioIndex(listOf(described), 1, null) shouldBe null
 	}
 
+	test("Replay keeps selected Polish or English subtitles and only adds captions when off") {
+		val audio = track(1, "Main").apply { every { language } returns "pol" }
+		val pl = track(2, "Polish", MediaStreamType.SUBTITLE).apply { every { language } returns "pol" }
+		val en = track(3, "English", MediaStreamType.SUBTITLE)
+		val tracks = listOf(audio, en, pl)
+		replayCaption(tracks, 1, 2) shouldBe null
+		replayCaption(tracks, 1, 3) shouldBe null
+		replayCaption(tracks, 1, -1)?.index shouldBe 2
+		replayCaption(tracks, 1, -1) { it.index != 2 }?.index shouldBe 3
+		replayCaption(tracks, 1, -1) { false } shouldBe null
+		replayCaption(listOf(audio), 1, -1) shouldBe null
+	}
+
 	test("Replay prefers dialogue captions in the audio language and never triggers burn-in") {
 		val english = track(1, "Main")
 		val other = track(2, "German", MediaStreamType.SUBTITLE).apply { every { language } returns "deu" }

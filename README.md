@@ -16,6 +16,19 @@ Built on [Jellyfin for Android TV 0.20.2](https://github.com/jellyfin/jellyfin-a
 
 [Explore the gallery and installation guide](https://sb3ku.github.io/silkfin/) · [Release history](CHANGES.md)
 
+## New in 2.6 · A new player and faster shortcuts
+
+Pause a film or episode to try the new player. Play sits between the ten-second controls, chapter information stays on the left, and subtitles, audio and playback settings sit together on the right.
+
+- **Replay dialogue.** Tap Rewind for ten seconds. Hold OK on Rewind to replay with captions. Silkfin keeps your chosen track or temporarily uses an available track when captions are off. Without a compatible track it just replays. Nothing downloads.
+- **Pause and seek.** Restart asks first, with Cancel selected. Next episode names the next playable episode when the queue has one. The selected time sits above the center preview. Back cancels the seven-second Play next countdown.
+- **Browse with the remote.** Hold OK on a poster for Details and saving options. Continue Watching also lets you hide a title without losing your place. The shortcut menu has no deletion controls.
+- **Explore collections.** Open Collection from a matching movie, or choose View all at the end of the collection row in Discover. Resume an unfinished film first, then move to the next unwatched one.
+- **Continue Watching.** Each series has one card. An unfinished episode takes priority. When you finish it, the card can change to Next up.
+- **Ready to watch.** With the optional paired Seerr companion, open My Library to find completed requests that match playable items in Jellyfin. Saved titles are marked On My List. Multiple editions stay together.
+
+The existing six sidebar destinations, spoiler controls and hold-to-confirm safeguards remain in place. The companion is unchanged.
+
 ## New in 2.5 · From Home to the next episode
 
 Silkfin 2.5 makes the TV remote easier to follow from the first poster to the next episode.
@@ -90,11 +103,11 @@ For read-only media, turn off **Save subtitles into media folders** in the Jelly
 | On the TV | In Silkfin |
 | --- | --- |
 | **Finding a film** | Open Movies or TV Shows from the sidebar. Choose My Library → Genres to browse by genre. |
-| **Picking up a series** | Continue Watching keeps one unfinished episode per show. The most recently played episode gets the spot. Switch seasons right on the series page. |
+| **Picking up a series** | Continue Watching keeps one card per show and follows it from Resume to Next up. Switch seasons right on the series page. |
 | **Deciding what to watch** | The TV uses your playback history, shared genres and community ratings to suggest titles from your own library. |
 | **Checking a movie** | Cast, chapters, similar films and file details share one screen. Check the codec, HDR format, bitrate or audio channels before pressing Play. |
 | **Finding a scene** | A seven-frame strip shows where you’re seeking. It uses Jellyfin Trickplay, with chapter artwork as a fallback when available. |
-| **Reading subtitles** | Adjust text size, color, outline and position during playback. Picture subtitles and text burned into the video keep their original appearance. |
+| **Reading subtitles** | Adjust text size, color, outline and position during playback. DVD and PGS captions move clear of the controls when rendered by the player. Subtitles burned into the video cannot move. |
 
 <table>
 <tr>

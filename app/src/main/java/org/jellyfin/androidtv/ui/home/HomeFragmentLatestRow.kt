@@ -30,7 +30,7 @@ class HomeFragmentLatestRow(
 			.map { item ->
 				// Create query and add it to a new row
 				val request = GetLatestMediaRequest(
-					fields = ItemRepository.browseFields,
+					fields = ItemRepository.browseFields + org.jellyfin.sdk.model.api.ItemFields.PROVIDER_IDS,
 					imageTypeLimit = 1,
 					parentId = item.id,
 					groupItems = true,

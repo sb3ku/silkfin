@@ -106,7 +106,7 @@ private val shade = Brush.verticalGradient(
 )
 
 @Composable
-internal fun CinemaShelfCard(item: BaseItemDto, focused: Boolean, landscape: Boolean, versions: Int = 1, hasOptions: Boolean = false) {
+internal fun CinemaShelfCard(item: BaseItemDto, focused: Boolean, landscape: Boolean, versions: Int = 1, hasOptions: Boolean = false, nextUp: Boolean = false) {
 	val context = LocalContext.current
 	val hide = SilkfinPrefs.hideEpisode(context, item)
 	val reduced = SilkfinPrefs.reduceMotion(context)
@@ -115,11 +115,11 @@ internal fun CinemaShelfCard(item: BaseItemDto, focused: Boolean, landscape: Boo
 	val loader = koinInject<ImageLoader>()
 	val episode = item.type == BaseItemKind.EPISODE
 	val title = if (episode) item.seriesName?.takeIf(String::isNotBlank) ?: if (hide) "Episode" else item.name else item.name
-	val progress = item.progressFraction()
+	val progress = if (nextUp) 0f else item.progressFraction()
 	val episodeNumber = if (episode && item.indexNumber != null) {
 		listOfNotNull(item.parentIndexNumber?.let { "S$it" }, "E${item.indexNumber}").joinToString(" ")
 	} else null
-	val remaining = cinemaShelfCaption(null, item.runTimeTicks, progress)
+	val remaining = if (nextUp) "Next up" else cinemaShelfCaption(null, item.runTimeTicks, progress)
 	val showLogo = still?.type == ImageType.BACKDROP || (landscape && episode && still?.type == ImageType.PRIMARY)
 	val posterFallback = landscape && !episode && still?.type == ImageType.PRIMARY
 	val factor = when (context.spacing()) { 1 -> .88f; 2 -> 1.07f; else -> 1f }
@@ -131,7 +131,11 @@ internal fun CinemaShelfCard(item: BaseItemDto, focused: Boolean, landscape: Boo
 	val ambient = LocalHomeTint.current
 	val lift = animateFloatAsState(if (focused) 1f else 0f, tween(if (reduced) 0 else if (focused) 230 else 170, easing = FastOutSlowInEasing), label = "Card lift")
 	// The Leanback holder clips its ComposeView. Animate the crop inside the border.
-	Column(Modifier.width(width).semantics(mergeDescendants = true) { contentDescription = if (hasOptions) "${title.orEmpty()}. Hold OK for options" else title.orEmpty() }) {
+	Column(Modifier.width(width).semantics(mergeDescendants = true) {
+		contentDescription = listOfNotNull(
+			title, episodeNumber, "Next up".takeIf { nextUp }, "Hold OK for options".takeIf { hasOptions },
+		).joinToString(". ")
+	}) {
 		ItemCard(
 			image = {
 				if (still == null || imageState is AsyncImagePainter.State.Error) {

@@ -2,9 +2,30 @@
 package org.jellyfin.androidtv.ui.playback
 
 import android.content.SharedPreferences
+import org.jellyfin.androidtv.util.sdk.canPlay
 import org.jellyfin.sdk.model.api.BaseItemDto
+import org.jellyfin.sdk.model.api.BaseItemKind
+import org.jellyfin.sdk.model.api.LocationType
 import org.jellyfin.sdk.model.api.MediaStream
 import org.jellyfin.sdk.model.api.MediaStreamType
+import java.util.UUID
+
+internal fun BaseItemDto.availableForQueue() = type != BaseItemKind.EPISODE ||
+	(canPlay() && locationType != LocationType.OFFLINE && (mediaSourceCount ?: mediaSources?.size ?: 1) > 0)
+
+// The player advances the index before handing off to Next Up or Still Watching.
+// A remote play request can replace the entire queue while the end card is visible.
+internal class QueueTarget(private val queue: VideoQueueManager, private val id: UUID) {
+	private val items = queue.getCurrentVideoQueue()
+	private val position = queue.getCurrentMediaPosition()
+
+	fun canStart(loaded: BaseItemDto?): Boolean {
+		val target = items.getOrNull(position) ?: return false
+		return target.id == id && loaded?.id == id && queue.getCurrentVideoQueue() === items &&
+			queue.getCurrentMediaPosition() == position && target.availableForQueue() &&
+			loaded.availableForQueue() && !queue.sleepTimer.stopAfterItem()
+	}
+}
 
 class VideoQueueManager {
 	val sleepTimer = SleepTimer()

@@ -11,6 +11,14 @@ internal const val CHAPTER_INSET_DP = 237
 internal fun subtitleOffset(preference: Float, covered: Int, height: Int): Float =
 	if (height <= 0 || covered <= 0) preference else maxOf(preference, minOf(0.7f, covered.toFloat() / height))
 
+// DVD/PGS cues use a fixed position, so Media3 ignores text padding. Move
+// only the overlap with controls, leaving top captions and the video untouched.
+internal fun bitmapCaptionLift(covered: Int, height: Int, bottom: Float): Int {
+	if (covered <= 0 || height <= 0 || bottom !in 0f..1f) return 0
+	val edge = (bottom * height).toInt()
+	return (edge - (height - covered)).coerceIn(0, (height * .7f).toInt())
+}
+
 private val commentary = Regex("""\b(commentar(?:y|ies)|komentarz|commentaire)\b""", RegexOption.IGNORE_CASE)
 
 internal fun MediaStream.isCommentary() =

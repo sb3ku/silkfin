@@ -53,6 +53,7 @@ import org.jellyfin.androidtv.ui.composable.modifier.overscan
 import org.jellyfin.androidtv.ui.home.CinemaTitle
 import org.jellyfin.androidtv.ui.navigation.Destinations
 import org.jellyfin.androidtv.ui.navigation.NavigationRepository
+import org.jellyfin.androidtv.ui.playback.QueueTarget
 import org.jellyfin.androidtv.ui.playback.VideoQueueManager
 import org.jellyfin.androidtv.ui.playback.episodeGap
 import org.jellyfin.androidtv.ui.requests.rememberRequestAccess
@@ -73,6 +74,7 @@ fun NextUpScreen(itemId: UUID, remainingMs: Int = -1) {
 	val navigation = koinInject<NavigationRepository>()
 	val background = koinInject<BackgroundService>()
 	val queue = koinInject<VideoQueueManager>()
+	val target = remember(queue, itemId) { QueueTarget(queue, itemId) }
 	val viewModel = koinViewModel<NextUpViewModel>()
 	val state by viewModel.state.collectAsState()
 	val loaded by viewModel.item.collectAsState()
@@ -81,7 +83,7 @@ fun NextUpScreen(itemId: UUID, remainingMs: Int = -1) {
 	LaunchedEffect(queue) { queue.sleepTimer.watch { viewModel.close() } }
 	LaunchedEffect(state) {
 		when (state) {
-			NextUpState.PLAY_NEXT -> if (queue.sleepTimer.stopAfterItem()) navigation.goBack()
+			NextUpState.PLAY_NEXT -> if (!target.canStart(loaded?.baseItem)) navigation.goBack()
 			else navigation.navigate(Destinations.videoPlayer(0), true)
 			NextUpState.CLOSE, NextUpState.NO_DATA -> navigation.goBack()
 			else -> Unit
@@ -182,7 +184,7 @@ fun NextUpOverlay(
 			automatic = false
 			onCancel()
 		}
-		EpisodeEndCard(item.baseItem, item.thumbnail, hideSpoilers, modifier.overscan(), gap) {
+		EpisodeEndCard(item.baseItem, item.thumbnail, hideSpoilers, modifier.overscan(), gap, backHint = true) {
 			if (gap == null) {
 				EpisodePlayAction(
 					progress = { if (automatic) countdown.value else 1f },

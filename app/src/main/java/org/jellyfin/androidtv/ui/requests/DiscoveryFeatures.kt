@@ -197,6 +197,7 @@ internal fun DiscoveryFeature(
 	)
 	ButtonBase(
 		onClick = { onSelect(picks[picks.featureIndex(selection)].item) },
+		onLongClick = titleHold(pick.item) { onSelect(pick.item) },
 		modifier = Modifier.fillMaxWidth().heightIn(min = height).focusRequester(focus).onFocusChanged {
 			focused = it.isFocused
 			if (it.isFocused) selection = pick.identity

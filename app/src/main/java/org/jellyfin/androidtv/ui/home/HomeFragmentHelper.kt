@@ -6,6 +6,7 @@ import java.time.LocalDateTime
 import org.jellyfin.androidtv.R
 import org.jellyfin.androidtv.auth.repository.UserRepository
 import org.jellyfin.androidtv.constant.ChangeTriggerType
+import org.jellyfin.androidtv.constant.HomeSectionType
 import org.jellyfin.androidtv.data.repository.ItemRepository
 import org.jellyfin.androidtv.preference.UserPreferences
 import org.jellyfin.androidtv.ui.browsing.BrowseRowDef
@@ -95,7 +96,10 @@ class HomeFragmentHelper(
 		return HomeFragmentLatestRow(userRepository, userViews)
 	}
 
-	fun loadResume(title: String, includeMediaTypes: Collection<MediaType>): HomeFragmentRow {
+	private fun loadResume(
+		title: String, includeMediaTypes: Collection<MediaType>,
+		progress: Boolean = true, nextUp: GetNextUpRequest? = null,
+	): HomeFragmentRow {
 		val query = GetResumeItemsRequest(
 			limit = ITEM_LIMIT_RESUME,
 			fields = ItemRepository.browseFields,
@@ -105,11 +109,17 @@ class HomeFragmentHelper(
 			excludeItemTypes = setOf(BaseItemKind.AUDIO_BOOK),
 		)
 
-		return HomeFragmentBrowseRowDefRow(BrowseRowDef(title, query, 0, false, true, arrayOf(ChangeTriggerType.TvPlayback, ChangeTriggerType.MoviePlayback)))
+		return HomeFragmentBrowseRowDefRow(
+			BrowseRowDef(title, query, 0, false, true, arrayOf(ChangeTriggerType.TvPlayback, ChangeTriggerType.MoviePlayback)),
+			progress, nextUp,
+		)
 	}
 
-	fun loadResumeVideo(): HomeFragmentRow {
-		return loadResume(context.getString(R.string.lbl_continue_watching), listOf(MediaType.VIDEO))
+	fun loadResumeVideo(sections: List<HomeSectionType>): HomeFragmentRow {
+		return loadResume(
+			CONTINUE, listOf(MediaType.VIDEO), progress = HomeSectionType.RESUME in sections,
+			nextUp = if (HomeSectionType.NEXT_UP in sections) nextUpQuery() else null,
+		)
 	}
 
 	fun loadResumeAudio(): HomeFragmentRow {
@@ -126,19 +136,17 @@ class HomeFragmentHelper(
 		return HomeFragmentBrowseRowDefRow(BrowseRowDef(context.getString(R.string.lbl_recordings), query))
 	}
 
-	fun loadNextUp(): HomeFragmentRow {
+	private fun nextUpQuery(): GetNextUpRequest {
 		val maxDays = userPreferences[UserPreferences.homeNextUpMaxDays]
 		val nextUpDateCutoff = maxDays.takeIf { it > 0 }?.let { LocalDateTime.now().minusDays(it.toLong()) }
 
-		val query = GetNextUpRequest(
+		return GetNextUpRequest(
 			imageTypeLimit = 1,
 			limit = ITEM_LIMIT_NEXT_UP,
 			enableResumable = false,
-			fields = ItemRepository.browseFields,
+			fields = ItemRepository.browseFields + ItemFields.MEDIA_SOURCE_COUNT,
 			nextUpDateCutoff = nextUpDateCutoff,
 		)
-
-		return HomeFragmentBrowseRowDefRow(BrowseRowDef(context.getString(R.string.lbl_next_up), query, arrayOf(ChangeTriggerType.TvPlayback)))
 	}
 
 	fun loadOnNow(): HomeFragmentRow {

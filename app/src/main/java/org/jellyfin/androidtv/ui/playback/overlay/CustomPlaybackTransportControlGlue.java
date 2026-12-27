@@ -38,6 +38,7 @@ import org.jellyfin.androidtv.ui.playback.overlay.action.PlayPauseAction;
 import org.jellyfin.androidtv.ui.playback.overlay.action.MoreAction;
 import org.jellyfin.androidtv.ui.playback.overlay.action.PreviousLiveTvChannelAction;
 import org.jellyfin.androidtv.ui.playback.overlay.action.RecordAction;
+import org.jellyfin.androidtv.ui.playback.overlay.action.RestartAction;
 import org.jellyfin.androidtv.ui.playback.overlay.action.RewindAction;
 import org.jellyfin.androidtv.ui.playback.overlay.action.SelectAudioAction;
 import org.jellyfin.androidtv.ui.playback.overlay.action.SelectQualityAction;
@@ -61,6 +62,7 @@ public class CustomPlaybackTransportControlGlue extends PlaybackTransportControl
     private ClosedCaptionsAction closedCaptionsAction;
     private SelectQualityAction selectQualityAction;
     private MoreAction moreAction;
+    private RestartAction restartAction;
     private ChapterAction chapterAction;
 
     // TV actions
@@ -111,6 +113,7 @@ public class CustomPlaybackTransportControlGlue extends PlaybackTransportControl
 
         closedCaptionsAction.dismissPopup();
         moreAction.dismissPopup();
+        restartAction.dismissPopup();
         selectAudioAction.dismissPopup();
         selectQualityAction.dismissPopup();
         playbackFocus = null;
@@ -199,6 +202,7 @@ public class CustomPlaybackTransportControlGlue extends PlaybackTransportControl
         closedCaptionsAction = new ClosedCaptionsAction(context, this);
         selectQualityAction = new SelectQualityAction(context, this, KoinJavaComponent.get(UserPreferences.class));
         moreAction = new MoreAction(context, this, playbackController);
+        restartAction = new RestartAction(context, this);
         chapterAction = new ChapterAction(context, this);
         chapterAction.setLabels(new String[]{context.getString(R.string.lbl_chapters)});
 
@@ -300,6 +304,7 @@ public class CustomPlaybackTransportControlGlue extends PlaybackTransportControl
         if (icon == R.drawable.wave_cc) onCustomActionClicked(closedCaptionsAction, anchor);
         else if (icon == R.drawable.wave_audio) onCustomActionClicked(selectAudioAction, anchor);
         else if (icon == R.drawable.wave_quality) onCustomActionClicked(selectQualityAction, anchor);
+        else if (icon == R.drawable.wave_restart) onCustomActionClicked(restartAction, anchor);
         else if (icon == R.drawable.wave_dots) onCustomActionClicked(moreAction, anchor);
     }
 

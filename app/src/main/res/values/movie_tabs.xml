@@ -12,4 +12,5 @@
     <string name="detail_list_add">Add to My List</string>
     <string name="detail_list_remove">Remove from My List</string>
     <string name="detail_play_episode_start">Play %1$s from the beginning</string>
+    <string name="movie_open_collection">Collection</string>
 </resources>

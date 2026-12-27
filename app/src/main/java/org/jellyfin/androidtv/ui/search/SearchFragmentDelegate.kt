@@ -26,13 +26,13 @@ class SearchFragmentDelegate(
 ) {
 	val rowsAdapter = MutableObjectAdapter<Row>(CustomListRowPresenter())
 
-	fun showResults(searchResultGroups: Collection<SearchResultGroup>) {
+	fun showResults(searchResultGroups: Collection<SearchResultGroup>, hold: (BaseRowItem) -> Unit) {
 		rowsAdapter.clear()
 		for ((labelRes, baseItems) in searchResultGroups) {
 			val adapter = ItemRowAdapter(
 				context,
 				baseItems.toList(),
-				CardPresenter(),
+				CardPresenter().apply { onHold = hold },
 				rowsAdapter,
 				QueryType.Search
 			).apply {

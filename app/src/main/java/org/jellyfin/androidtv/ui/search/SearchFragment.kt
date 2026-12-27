@@ -37,14 +37,20 @@ import androidx.fragment.app.Fragment
 import androidx.fragment.compose.AndroidFragment
 import androidx.fragment.compose.content
 import androidx.leanback.app.RowsSupportFragment
+import androidx.leanback.widget.ListRow
 import androidx.leanback.widget.ListRowPresenter
+import kotlinx.coroutines.delay
+import org.jellyfin.androidtv.ui.settings.SilkfinPrefs
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import org.jellyfin.androidtv.ui.base.CinemaMuted
 import org.jellyfin.androidtv.ui.base.CinemaText
 import org.jellyfin.androidtv.ui.base.Text
 import org.jellyfin.androidtv.ui.base.button.ButtonBase
 import org.jellyfin.androidtv.ui.home.CinemaVersionPicker
 import org.jellyfin.androidtv.ui.home.CinemaVersions
+import org.jellyfin.androidtv.ui.home.TitleActions
+import org.jellyfin.androidtv.ui.itemhandling.BaseRowItem
 import org.jellyfin.androidtv.ui.navigation.Destinations
 import org.jellyfin.androidtv.ui.navigation.NavigationRepository
 import org.jellyfin.androidtv.ui.requests.LocalRequestAccess
@@ -64,6 +70,15 @@ class SearchFragment : Fragment() {
 		const val EXTRA_QUERY = "query"
 	}
 
+	// The results view is detached while Details is open. Keep the title identity
+	// on this fragment, so a reordered row cannot restore a different film.
+	private data class ResultAnchor(val profile: String, val item: java.util.UUID)
+	private var returnTo: ResultAnchor? = null
+
+	private fun rememberResult(card: BaseRowItem) {
+		returnTo = ResultAnchor(SilkfinPrefs.current() ?: return, card.baseItem?.id ?: return)
+	}
+
 	override fun onCreateView(
 		inflater: LayoutInflater,
 		container: ViewGroup?,
@@ -78,11 +93,51 @@ class SearchFragment : Fragment() {
 		var query by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
 		val textInputFocusRequester = remember { FocusRequester() }
 		val resultFocusRequester = remember { FocusRequester() }
+		var held by remember { mutableStateOf<BaseRowItem?>(null) }
 		val speechRecognizerAvailability = rememberSpeechRecognizerAvailability()
+		var rowsSupportFragment by remember { mutableStateOf<RowsSupportFragment?>(null) }
+		val restoring = remember { returnTo }
+		LaunchedEffect(rowsSupportFragment, results) {
+			val rows = rowsSupportFragment ?: return@LaunchedEffect
+			viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+				val anchor = returnTo ?: return@repeatOnLifecycle
+				// Enter the Compose focus group before selecting a Leanback child. Selection
+				// alone can leave a poster without a focus ring until the next key press.
+				repeat(36) {
+					delay(40)
+					if (returnTo !== anchor || anchor.profile != SilkfinPrefs.current()) return@repeatOnLifecycle
+					val shelves = searchFragmentDelegate.rowsAdapter
+					for (i in 0 until shelves.size()) {
+						val list = (shelves[i] as? ListRow)?.adapter ?: continue
+						val index = (0 until list.size()).firstOrNull {
+							(list[it] as? BaseRowItem)?.baseItem?.id == anchor.item
+						} ?: continue
+						if (rows.view?.hasWindowFocus() != true) break
+						if (rows.view?.hasFocus() != true) resultFocusRequester.requestFocus()
+						if (rows.selectedPosition != i) rows.setSelectedPosition(i, false)
+						val grid = (rows.findRowViewHolderByPosition(i) as? ListRowPresenter.ViewHolder)?.gridView ?: break
+						if (grid.selectedPosition != index) grid.selectedPosition = index
+						val card = grid.findViewHolderForAdapterPosition(index)?.itemView ?: break
+						if (!card.hasFocus()) {
+							card.requestFocus()
+							break
+						}
+						if (returnTo === anchor) returnTo = null
+						return@repeatOnLifecycle
+					}
+				}
+				if (returnTo === anchor) {
+					returnTo = null
+					if (rows.view?.hasFocus() != true) textInputFocusRequester.requestFocus()
+				}
+			}
+		}
 
 		LaunchedEffect(Unit) {
 			val extraQuery = arguments?.getString(EXTRA_QUERY)
-			if (!extraQuery.isNullOrBlank()) {
+			if (restoring != null) {
+				viewModel.searchImmediately(query.text)
+			} else if (!extraQuery.isNullOrBlank()) {
 				query = query.copy(text = extraQuery)
 				viewModel.searchImmediately(extraQuery)
 				resultFocusRequester.requestFocus()
@@ -91,11 +146,11 @@ class SearchFragment : Fragment() {
 			}
 
 			viewModel.searchResultsFlow.collect { results ->
-				searchFragmentDelegate.showResults(results)
+				searchFragmentDelegate.showResults(results) { held = it }
 			}
 		}
 
-		CinemaShell(CinemaPage.Search, textInputFocusRequester) { menu ->
+		CinemaShell(CinemaPage.Search, textInputFocusRequester, onRemoteInput = { returnTo = null }, returningToCard = restoring != null) { menu ->
 			val canSearchAll = LocalRequestAccess.current.client != null
 			val canRequest = canSearchAll && requestSearchTerm(query.text) != null
 			val keyboard = LocalSoftwareKeyboardController.current
@@ -113,9 +168,20 @@ class SearchFragment : Fragment() {
 				}
 			}
 			var versions by remember { mutableStateOf<CinemaVersions?>(null) }
+			held?.let { card ->
+				card.baseItem?.let { item ->
+					TitleActions({ held = null }, {
+						if (card is CinemaVersions) versions = card else {
+							rememberResult(card)
+							navigation.navigate(Destinations.itemDetails(item.id))
+						}
+					}, local = item)
+				}
+			}
 			versions?.let { row ->
 				CinemaVersionPicker(row.choices, { versions = null }) {
 					versions = null
+					rememberResult(row)
 					navigation.navigate(Destinations.itemDetails(it))
 				}
 			}
@@ -192,7 +258,6 @@ class SearchFragment : Fragment() {
 				// The leanback code has its own awful focus handling that doesn't work properly with Compose view inteop to workaround this
 				// issue we add custom behavior that only allows focus exit when the current selected row is the first one. Additionally when
 				// we do switch the focus, we reset the leanback state so it won't cause weird behavior when focus is regained
-				var rowsSupportFragment by remember { mutableStateOf<RowsSupportFragment?>(null) }
 
 				AndroidFragment<RowsSupportFragment>(
 					modifier = Modifier
@@ -223,7 +288,10 @@ class SearchFragment : Fragment() {
 						fragment.adapter = searchFragmentDelegate.rowsAdapter
 						fragment.setOnItemViewClickedListener { holder, item, rowHolder, row ->
 							if (item is CinemaVersions) versions = item
-							else searchFragmentDelegate.onItemViewClickedListener.onItemClicked(holder, item, rowHolder, row as? androidx.leanback.widget.Row)
+							else {
+								if (item is BaseRowItem) rememberResult(item)
+								searchFragmentDelegate.onItemViewClickedListener.onItemClicked(holder, item, rowHolder, row as? androidx.leanback.widget.Row)
+							}
 						}
 						fragment.setOnItemViewSelectedListener { holder, item, rowHolder, row ->
 							val grid = (rowHolder as? ListRowPresenter.ViewHolder)?.gridView

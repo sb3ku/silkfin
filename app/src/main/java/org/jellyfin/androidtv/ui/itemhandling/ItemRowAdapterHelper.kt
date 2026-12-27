@@ -78,12 +78,12 @@ fun <T : Any> ItemRowAdapter.setItems(
 fun ItemRowAdapter.retrieveResumeItems(api: ApiClient, query: GetResumeItemsRequest) {
 	ProcessLifecycleOwner.get().lifecycleScope.launch {
 		runCatching {
+			if (this@retrieveResumeItems is HomeResumeAdapter) return@runCatching this@retrieveResumeItems.load(api, query)
 			val response = withContext(Dispatchers.IO) {
 				api.itemsApi.getResumeItems(query).content
 			}
 
-			val titles = continueTitles(response.items)
-			val visible = (this@retrieveResumeItems as? HomeResumeAdapter)?.visible(titles) ?: titles
+			val visible = continueTitles(response.items)
 			setItems(
 				items = visible,
 				transform = { item, _ ->

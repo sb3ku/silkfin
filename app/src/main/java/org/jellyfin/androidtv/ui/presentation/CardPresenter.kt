@@ -48,6 +48,7 @@ import org.jellyfin.androidtv.ui.composable.item.ItemCard
 import org.jellyfin.androidtv.ui.composable.item.ItemCardBaseItemOverlay
 import org.jellyfin.androidtv.ui.composable.item.ItemPreview
 import org.jellyfin.androidtv.ui.home.CinemaVersions
+import org.jellyfin.androidtv.ui.home.ContinueCard
 import org.jellyfin.androidtv.ui.itemhandling.BaseItemDtoBaseRowItem
 import org.jellyfin.androidtv.ui.itemhandling.BaseRowItem
 import org.jellyfin.androidtv.ui.itemhandling.BaseRowType
@@ -109,7 +110,7 @@ class CardPresenter @JvmOverloads constructor(
 			composeView.setOnLongClickListener {
 				val item = _item.value
 				val hold = onHold
-				if (item != null && hold != null) {
+				if (item != null && hold != null && item.baseItem?.isCinemaVideo() == true) {
 					hold(item)
 					true
 				} else composeView.context.getActivity()?.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MENU)) ?: false
@@ -121,7 +122,8 @@ class CardPresenter @JvmOverloads constructor(
 				val media = item?.baseItem
 				if (cinemaShelf && media != null && media.isCinemaVideo()) {
 					CinemaShelfCard(media, focused, landscape = imageType == ImageType.THUMB,
-						versions = (item as? CinemaVersions)?.choices?.size ?: 1, hasOptions = onHold != null)
+						versions = (item as? CinemaVersions)?.choices?.size ?: 1, hasOptions = onHold != null,
+						nextUp = (item as? ContinueCard)?.nextUp == true)
 					return@setContent
 				}
 

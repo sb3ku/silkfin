@@ -61,13 +61,13 @@ internal fun RequestButton(
 	val destructive = holdProgress != null
 	val border = when {
 		destructive -> Color(0x75F39AA0)
-		active -> Color(0x80FFFFFF)
+		active -> Color(0x28FFFFFF)
 		else -> Color(0x20FFFFFF)
 	}
 	val palette = if (destructive) ButtonDefaults.colors(
 		containerColor = Color(0xFF66363B), contentColor = Color(0xFFFFE6E5),
 		focusedContainerColor = Color.Transparent, focusedContentColor = Color(0xFF361216),
-	) else ButtonDefaults.colors(containerColor = if (active) Color(0x38FFFFFF) else Color(0x18FFFFFF))
+	) else ButtonDefaults.colors(containerColor = if (active) Color(0xFF35363B) else Color(0x18FFFFFF))
 	val fill = if (focused && holdProgress != null) Modifier.clip(CircleShape).drawBehind {
 		drawRect(Color(0xFFE6A5AB))
 		drawRect(Color(0xFFFFECE4), size = Size(size.width * holdProgress(), size.height))
@@ -232,12 +232,12 @@ internal fun <T> LazyListScope.posterRows(
 // to the remaining height when provider filters or a larger font reduce the viewport.
 @Composable
 internal fun PosterCell(
-	title: String, caption: String, modifier: Modifier, onClick: () -> Unit, artwork: @Composable BoxScope.() -> Unit,
+	title: String, caption: String, modifier: Modifier, onClick: () -> Unit, onHold: (() -> Unit)? = null, artwork: @Composable BoxScope.() -> Unit,
 ) {
 	var focused by remember { mutableStateOf(false) }
 	val shape = RoundedCornerShape(11.dp)
 	ButtonBase(
-		onClick = onClick, modifier = modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused },
+		onClick = onClick, onLongClick = onHold, modifier = modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused },
 		shape = RectangleShape,
 		colors = ButtonDefaults.colors(containerColor = Color.Transparent, focusedContainerColor = Color.Transparent),
 	) {
@@ -258,7 +258,7 @@ internal fun PosterCell(
 
 @Composable
 internal fun RequestTile(item: RequestTitle, modifier: Modifier, caption: String = item.metadata, onClick: () -> Unit) {
-	PosterCell(item.title, caption, modifier, onClick) {
+	PosterCell(item.title, caption, modifier, onClick, titleHold(item, onClick)) {
 		RequestPoster(item, Modifier.fillMaxSize())
 		ReleasePill(item, Modifier.align(Alignment.TopStart).padding(6.dp))
 	}
@@ -273,7 +273,7 @@ internal fun DiscoveryTile(item: RequestTitle, modifier: Modifier, onClick: () -
 	val shape = RoundedCornerShape(8.dp)
 	var focused by remember { mutableStateOf(false) }
 	ButtonBase(
-		onClick = onClick,
+		onClick = onClick, onLongClick = titleHold(item, onClick),
 		modifier = modifier.discoveryFocus(focused, shape).onFocusChanged { focused = it.isFocused }
 			.border(if (focused) 2.dp else .7.dp, if (focused) CinemaIvory else Color(0x18FFFFFF), shape)
 			.semantics { contentDescription = listOfNotNull(item.title, item.metadata, releaseLabel(item.releaseDate), status).joinToString() },
@@ -317,4 +317,13 @@ private fun DiscoveryBadge(state: DownloadBadge, modifier: Modifier) {
 			Icon(painterResource(icon), null, Modifier.size(11.dp), if (available) Color(0xFFA6E5C4) else CinemaIvory)
 		}
 	}
+}
+
+// Only catalog tiles use this shortcut. Existing requests keep their PIN-gated controls.
+@Composable
+internal fun titleHold(item: RequestTitle, details: () -> Unit): (() -> Unit)? {
+	if (item.id != null) return null
+	var showing by remember(item.key) { mutableStateOf(false) }
+	if (showing) org.jellyfin.androidtv.ui.home.TitleActions({ showing = false }, details, catalog = item)
+	return { showing = true }
 }

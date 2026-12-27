@@ -331,7 +331,7 @@ internal fun ViewRowDetailsBinding.bindCredits(row: MyDetailsOverviewRow, endTim
 }
 
 /** Keep a fixed footprint when focus moves between playback and More. */
-private fun TextUnderButton.styleMovieAction(@DrawableRes icon: Int, primary: Boolean) {
+internal fun TextUnderButton.styleMovieAction(@DrawableRes icon: Int, primary: Boolean) {
 	val button = binding.root
 	button.setBackgroundResource(if (primary) R.drawable.movie_tab_action else R.drawable.movie_detail_action)
 	button.minimumWidth = (if (primary) 116 else 88).dp(context)

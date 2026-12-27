@@ -185,6 +185,7 @@ private class PlaybackPicker(context: Context, private val root: PlaybackMenu, v
 			"Subtitles" -> R.drawable.wave_cc
 			"Playback quality" -> R.drawable.wave_quality
 			"More" -> R.drawable.wave_dots
+			"Start over?" -> R.drawable.wave_restart
 			else -> R.drawable.wave_left
 		}
 		panel.addView(LinearLayout(context).apply {

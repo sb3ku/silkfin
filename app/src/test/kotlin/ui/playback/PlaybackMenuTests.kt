@@ -19,6 +19,14 @@ import org.jellyfin.sdk.model.api.MediaStream
 import org.jellyfin.sdk.model.api.MediaStreamType
 
 class PlaybackMenuTests : FunSpec({
+	test("DVD subtitle images keep their size and clear both controls and preview frames") {
+		bitmapCaptionLift(172, 540, .875f) shouldBe 104
+		bitmapCaptionLift(237, 540, .875f) shouldBe 169
+		bitmapCaptionLift(172, 540, .25f) shouldBe 0
+		bitmapCaptionLift(0, 540, .875f) shouldBe 0
+		bitmapCaptionLift(172, 0, .875f) shouldBe 0
+	}
+
 	test("Side menus keep captions in the open part of the picture and respect existing margins") {
 		captionEndPadding(960, 0, 390, 8) shouldBe 390
 		captionEndPadding(760, 100, 390, 8) shouldBe 290

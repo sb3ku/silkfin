@@ -156,7 +156,7 @@ internal fun SeekStrip(
 			} else null
 			if (!valid && fallback == null) continue
 			val shape = RoundedCornerShape(6.dp)
-			Box(Modifier.align(Alignment.Center).offset(x = x.dp)
+			Box(Modifier.align(Alignment.BottomCenter).offset(x = x.dp, y = if (center) 0.dp else (-12).dp)
 				.size(if (center) 177.dp else 121.dp, if (center) 77.dp else 52.dp)
 				.graphicsLayer { alpha = when (kotlin.math.abs(slot)) { 3 -> .54f; 2 -> .75f; else -> 1f } }
 				.clip(shape).background(Color(0xff17191d))
@@ -167,12 +167,12 @@ internal fun SeekStrip(
 				} else if (fallback != null) {
 					Image(fallback, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
 				}
-				if (center) Text(playerTime(time),
-					Modifier.padding(bottom = 7.dp).background(Color(0xbd040508), RoundedCornerShape(4.dp))
-						.padding(horizontal = 6.dp, vertical = 2.dp),
-					fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = CinemaIvory)
 			}
 		}
+		// Keep the timestamp stable while the center sprite is loading or unavailable.
+		Text(playerTime(time), Modifier.align(Alignment.TopCenter)
+			.background(Color(0xe418191b), RoundedCornerShape(10.dp)).padding(horizontal = 9.dp, vertical = 2.dp),
+			fontSize = 12.sp, lineHeight = 15.sp, maxLines = 1, fontWeight = FontWeight.SemiBold, color = CinemaIvory)
 		Canvas(Modifier.fillMaxSize()) {
 			drawRect(Brush.horizontalGradient(0.025f to Color.Transparent, .19f to Color.Black, .81f to Color.Black, .975f to Color.Transparent),
 				blendMode = BlendMode.DstIn)

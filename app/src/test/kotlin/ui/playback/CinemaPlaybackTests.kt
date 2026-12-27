@@ -20,6 +20,36 @@ import org.jellyfin.sdk.model.api.MediaSegmentType.OUTRO
 class CinemaPlaybackTests : FunSpec({
 	fun chapter(ms: Long, name: String) = ChapterInfo(ms * 10_000, name, null, java.time.LocalDateTime.MIN, null)
 
+	test("Spoiler mode keeps chapter positions without scene names or previews") {
+		val episode = BaseItemDto(id = UUID.randomUUID(), type = BaseItemKind.EPISODE,
+			chapters = listOf(chapter(0, "Opening"), chapter(24_000, "The big reveal")))
+		val hidden = episode.playbackChapters(true)
+		hidden.map { it.startPositionTicks } shouldBe listOf(0L, 240_000_000L)
+		hidden.map { it.name } shouldBe listOf("Chapter 1", "Chapter 2")
+		hidden.all { it.image == null } shouldBe true
+	}
+
+	test("An end card can start only its still-current playable queue entry") {
+		val queue = VideoQueueManager()
+		val previous = BaseItemDto(id = UUID.randomUUID(), type = BaseItemKind.EPISODE)
+		val next = previous.copy(id = UUID.randomUUID())
+		queue.setCurrentVideoQueue(listOf(previous, next))
+		queue.setCurrentMediaPosition(1)
+		val target = QueueTarget(queue, next.id)
+		target.canStart(next) shouldBe true
+		target.canStart(null) shouldBe false
+		target.canStart(previous) shouldBe false
+		target.canStart(next.copy(mediaSourceCount = 0)) shouldBe false
+		queue.setCurrentMediaPosition(0)
+		target.canStart(next) shouldBe false
+		queue.setCurrentVideoQueue(listOf(previous, next))
+		queue.setCurrentMediaPosition(1)
+		target.canStart(next) shouldBe false
+		val replacement = QueueTarget(queue, next.id)
+		queue.sleepTimer.set(-1, 0)
+		replacement.canStart(next) shouldBe false
+	}
+
 	test("Skip labels and bounds follow real playback, including a seek into an intro") {
 		val intro = SkipPrompt(INTRO, 5_000, 30_000)
 		intro.label shouldBe "Skip Intro"

@@ -65,6 +65,7 @@ import org.jellyfin.androidtv.ui.presentation.CardPresenter;
 import org.jellyfin.androidtv.ui.presentation.ChannelCardPresenter;
 import org.jellyfin.androidtv.ui.presentation.MutableObjectAdapter;
 import org.jellyfin.androidtv.ui.presentation.PositionableListRowPresenter;
+import org.jellyfin.androidtv.ui.settings.SilkfinPrefs;
 import org.jellyfin.androidtv.util.CoroutineUtils;
 import org.jellyfin.androidtv.util.DateTimeExtensionsKt;
 import org.jellyfin.androidtv.util.ImageHelper;
@@ -780,8 +781,8 @@ public class CustomPlaybackOverlayFragment extends Fragment implements LiveTvGui
         int inset = 0;
         if (mPopupPanelVisible || (usesCinemaTransport() && binding.cinemaTransport.getHasPreview())) {
             inset = Utils.convertDpToPixel(requireContext(), PlaybackTrackKt.CHAPTER_INSET_DP);
-        } else if (mIsVisible) {
-            // Two 48dp rows, seek bar, Leanback bottom margin and space for descenders.
+        } else if (mIsVisible || (binding != null && binding.skipOverlay.getVisible())) {
+            // Reserve the transport or end card, including the first-use Back hint.
             inset = Utils.convertDpToPixel(requireContext(), PlaybackTrackKt.CONTROLS_INSET_DP);
         }
         controller.mVideoManager.setSubtitleClearance(inset);
@@ -1224,7 +1225,7 @@ public class CustomPlaybackOverlayFragment extends Fragment implements LiveTvGui
         }
         if (shownChapter == index) return;
         shownChapter = index;
-        String name = chapters.get(index).getName();
+        String name = SilkfinPrefs.hideEpisode(requireContext(), item) ? null : chapters.get(index).getName();
         binding.currentChapter.setText("Current chapter   " + (index + 1) + " of " + chapters.size()
                 + (name == null || name.trim().isEmpty() ? "" : "   ·   " + name));
         binding.currentChapter.setVisibility(View.VISIBLE);
@@ -1356,7 +1357,9 @@ public class CustomPlaybackOverlayFragment extends Fragment implements LiveTvGui
 
         if (chapters != null && !chapters.isEmpty()) {
             // create chapter row for later use
-            ItemRowAdapter chapterAdapter = new ItemRowAdapter(requireContext(), BaseItemExtensionsKt.buildChapterItems(item), new CardPresenter(true, 110), new MutableObjectAdapter<Row>());
+            ItemRowAdapter chapterAdapter = new ItemRowAdapter(requireContext(),
+                    PlayerToolsKt.playbackChapters(item, SilkfinPrefs.hideEpisode(requireContext(), item)),
+                    new CardPresenter(true, 110), new MutableObjectAdapter<Row>());
             chapterAdapter.Retrieve();
             if (mChapterRow != null) mPopupRowAdapter.remove(mChapterRow);
             mChapterRow = new ListRow(new HeaderItem(requireContext().getString(R.string.chapters)), chapterAdapter);

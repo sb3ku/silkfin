@@ -56,6 +56,7 @@ import org.jellyfin.androidtv.ui.composable.FixedMotionDurationScale
 import org.jellyfin.androidtv.ui.composable.modifier.overscan
 import org.jellyfin.androidtv.ui.navigation.Destinations
 import org.jellyfin.androidtv.ui.navigation.NavigationRepository
+import org.jellyfin.androidtv.ui.playback.QueueTarget
 import org.jellyfin.androidtv.ui.playback.VideoQueueManager
 import org.jellyfin.androidtv.ui.playback.nextup.concealEpisode
 import org.jellyfin.androidtv.ui.settings.SilkfinPrefs
@@ -85,6 +86,7 @@ fun StillWatchingScreen(
 	}
 
 	val queue = koinInject<VideoQueueManager>()
+	val target = remember(queue, itemId) { QueueTarget(queue, itemId) }
 	LaunchedEffect(queue) { queue.sleepTimer.watch { viewModel.close() } }
 	val loaded by viewModel.item.collectAsState()
 	val item = loaded ?: return
@@ -96,7 +98,7 @@ fun StillWatchingScreen(
 	LaunchedEffect(state) {
 		when (state) {
 			// Open next item
-			StillWatchingState.STILL_WATCHING -> if (queue.sleepTimer.stopAfterItem()) navigationRepository.goBack()
+			StillWatchingState.STILL_WATCHING -> if (!target.canStart(item.baseItem)) navigationRepository.goBack()
 			else navigationRepository.navigate(Destinations.videoPlayer(0), true)
 			// Close activity
 			StillWatchingState.CLOSE -> navigationRepository.goBack()

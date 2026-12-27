@@ -38,7 +38,7 @@ internal val HomeSectionType.tvLabel: String
 		HomeSectionType.RESUME_AUDIO -> "Continue listening"
 		HomeSectionType.RESUME_BOOK -> "Continue reading"
 		HomeSectionType.ACTIVE_RECORDINGS -> "Recordings"
-		HomeSectionType.NEXT_UP -> "Up Next"
+		HomeSectionType.NEXT_UP -> "Next up"
 		HomeSectionType.LIVE_TV -> "Live TV"
 		HomeSectionType.NONE -> "Empty slot"
 	}
@@ -80,7 +80,7 @@ fun SettingsHomeScreen() {
 	val activity = LocalActivity.current as? FragmentActivity
 	val loaded = remember(activity) { activity?.supportFragmentManager?.loadedHomeRows() }
 	val configured = userSettingPreferences.activeHomesections.filter { it.hiddenReason(liveTv) == null }
-		.ifEmpty { listOf(HomeSectionType.LATEST_MEDIA) }.map { it.tvLabel }
+		.ifEmpty { listOf(HomeSectionType.LATEST_MEDIA) }.map { if (it == HomeSectionType.NEXT_UP) HomeSectionType.RESUME.tvLabel else it.tvLabel }.distinct()
 
 	SettingsColumn {
 		item {
@@ -97,6 +97,7 @@ fun SettingsHomeScreen() {
 		itemsIndexed(userSettingPreferences.homesections) { index, section ->
 			val type = userSettingPreferences[section]
 			val status = type.hiddenReason(liveTv) ?: when {
+				type == HomeSectionType.NEXT_UP -> "Included in Continue Watching"
 				loaded == null -> "Shown when populated"
 				type == HomeSectionType.LATEST_MEDIA && loaded.any { it.startsWith("New in ") } -> "On Home"
 				type.tvLabel in loaded -> "On Home"

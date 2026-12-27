@@ -3,9 +3,50 @@ package org.jellyfin.androidtv.ui.playback
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 import org.jellyfin.androidtv.ui.playback.overlay.*
+import org.jellyfin.androidtv.ui.playback.overlay.action.restartMenu
+import org.jellyfin.sdk.model.api.BaseItemDto
+import org.jellyfin.sdk.model.api.BaseItemKind
 import java.util.UUID
 
 class CinemaTransportTests : FunSpec({
+	test("A tap, timer or delayed release wins exactly once on Rewind") {
+		val tap = RewindPress(23, 1000)
+		tap.finish(23, 999) shouldBe false
+		tap.finish() shouldBe null
+		val hold = RewindPress(23, 1000)
+		hold.finish() shouldBe true
+		hold.finish(23, 1500) shouldBe null
+		RewindPress(23, 1000).finish(23, 1000) shouldBe true
+		val cancelled = RewindPress(23, 1000)
+		cancelled.finish(23, 1100, cancelled = true) shouldBe null
+		cancelled.finish() shouldBe null
+	}
+
+	test("Pause actions flank ten-second controls only when available and conceal unwatched titles") {
+		val episode = BaseItemDto(id = UUID.randomUUID(), type = BaseItemKind.EPISODE,
+			parentIndexNumber = 2, indexNumber = 3, name = "The next story")
+		val base = listOf(TransportButton.CHAPTERS, TransportButton.REWIND, TransportButton.PLAY,
+			TransportButton.FORWARD, TransportButton.CC)
+		val position = TransportPosition(20_000, 40_000, true, 1f)
+		position.controls(base) shouldBe base
+		position.copy(restart = true, next = episode).controls(base) shouldBe listOf(
+			TransportButton.CHAPTERS, TransportButton.RESTART, TransportButton.REWIND, TransportButton.PLAY,
+			TransportButton.FORWARD, TransportButton.NEXT, TransportButton.CC)
+		position.copy(restart = true).controls(base).contains(TransportButton.NEXT) shouldBe false
+		nextEpisodeLabel(episode, true) shouldBe "Next episode   ·   S2 E3"
+		nextEpisodeLabel(episode, false) shouldBe "Next episode   ·   S2 E3   ·   The next story"
+	}
+
+	test("Restart opens on Cancel and only an explicit choice starts over") {
+		var starts = 0
+		val menu = restartMenu { starts++ }
+		menu.choices[menu.initialFocus].title shouldBe "Cancel"
+		menu.choices[menu.initialFocus].select()
+		starts shouldBe 0
+		menu.choices.last().select()
+		starts shouldBe 1
+	}
+
 	test("Down opens captions directly, audio when alone, or the timeline with no track menus") {
 		val both = listOf(TransportButton.CC, TransportButton.AUDIO)
 		hiddenVerticalTarget(true, both) shouldBe TransportButton.CC
@@ -20,6 +61,13 @@ class CinemaTransportTests : FunSpec({
 		remainingLabel(60_000L) shouldBe "1m left"
 		remainingLabel(TransportPosition(1000L, 7_201_000L, true, 2f).realRemaining) shouldBe "1h left"
 		remainingLabel(3_600_001L) shouldBe "1h 1m left"
+	}
+
+	test("Transport keeps chapter names without repeating generated labels") {
+		chapterHeading(2, 4, "Chapter 02") shouldBe ("CHAPTERS" to "2 of 4")
+		chapterHeading(2, 4, "Capitolo 02") shouldBe ("CHAPTERS" to "2 of 4")
+		chapterHeading(2, 4, "The walk") shouldBe ("CHAPTER 2 OF 4" to "The walk")
+		chapterHeading(0, 4, null) shouldBe ("CHAPTERS" to "Browse chapters")
 	}
 
 	test("Chapter transitions use the exact chapter start and allow missing opening chapters") {

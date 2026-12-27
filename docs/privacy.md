@@ -1,6 +1,6 @@
 # Silkfin data and privacy
 
-This page describes the Android TV app distributed at [sb3ku/silkfin](https://github.com/sb3ku/silkfin) in version 2.5.0. Updated 27 December 2026.
+This page describes the Android TV app distributed at [sb3ku/silkfin](https://github.com/sb3ku/silkfin) in version 2.6.0. Updated 27 December 2026.
 
 ## Connecting to Jellyfin
 
@@ -41,6 +41,8 @@ Opening a season or episode can send episode IMDb IDs to your paired Jellyfin se
 For a new movie, **Request** sends the selected quality profile with the request and may start a download immediately. A configured TV PIN still applies. Series requests still require confirmation.
 
 The optional library calendar, episode gaps and collection guide can fetch series, season and movie details by TMDB ID through your companion and Seerr. The Ready to watch row matches completed requests with recent library additions.
+
+Continue Watching combines the current profile’s resume items, next episodes and recent completed episodes from Jellyfin. Replay uses available subtitle tracks without starting an online search. Ready to watch checks completed requests against the current profile’s Jellyfin library, including season availability, before listing matches.
 
 Silkfin keeps My List (including available ratings for saved titles), per-series track preferences and an availability snapshot on the TV. While Home is open it can refresh the latest 50 requests to announce newly available titles. The snapshot contains request identifiers associated with the profile. The normal Jellyfin library works without Seerr. Muted trailer previews are off by default. When enabled they stream local trailers from your Jellyfin server.
 
