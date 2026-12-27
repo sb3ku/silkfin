@@ -167,8 +167,6 @@ class HomeRowsFragment : RowsSupportFragment(), AudioEventListener, View.OnKeyLi
 				userRepository.currentUser.filterNotNull().first()
 			}
 
-			// Start out with default sections
-			val homesections = userSettingPreferences.activeHomesections
 			val views = userViewsRepository.views.catch { emit(emptyList()) }.first()
 			val genre = arguments?.getString(HomeFragment.GENRE)
 			val favorites = arguments?.getBoolean(HomeFragment.FAVORITES) == true
@@ -192,9 +190,10 @@ class HomeRowsFragment : RowsSupportFragment(), AudioEventListener, View.OnKeyLi
 			else if (genre != null || favorites) rows.addAll(helper.browseVideos(genre, favorites))
 			var deferredPicks = emptyList<String>()
 			val home = !favorites && libraryId == null && genre == null
-			val profile = SilkfinPrefs.store(requireContext())
-			val saved = if (home) profile.getString(HOME_LAYOUT, null) else null
-			val layout = HomeLayout.decode(homeSections(homesections), saved)
+			// Library, favorite and genre pages never use the Home configuration.
+			val profile by lazy { SilkfinPrefs.store(requireContext()) }
+			val homesections by lazy { userSettingPreferences.activeHomesections }
+			val layout by lazy { HomeLayout.decode(homeSections(homesections), profile.getString(HOME_LAYOUT, null)) }
 			suspend fun picks() = api.homePicks(layout.hidden, profile) {
 				// Reuse the session and pairing checks already made by the drawer. Other shelves
 				// stay usable even if the optional companion is slow or missing.

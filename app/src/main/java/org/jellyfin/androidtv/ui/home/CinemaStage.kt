@@ -160,7 +160,7 @@ internal fun CinemaBackdrop(stage: HomeStage, drawer: CinemaDrawer, feature: Boo
 			try { ambientColor(image) } catch (_: RuntimeException) { CinemaNight }
 		}
 	}
-	val ambient by animateColorAsState(tint, tween(if (reduced) 0 else 225), label = "Ambient color")
+	val ambient by animateColorAsState(tint, tween(if (reduced || covered) 0 else 225), label = "Ambient color")
 	val shared = LocalHomeTint.current
 	SideEffect { shared.value = ambient }
 	val motion = if (reduced) 0 else 210
@@ -188,7 +188,7 @@ internal fun CinemaBackdrop(stage: HomeStage, drawer: CinemaDrawer, feature: Boo
 				LaunchedEffect(image, featured, reduced) {
 					if (reduced) zoom.snapTo(1f)
 					else if (featured) zoom.animateTo(1.03f, tween(23000, easing = LinearEasing))
-					else zoom.animateTo(1f, tween(motion))
+					else if (zoom.value != 1f) zoom.animateTo(1f, tween(motion))
 				}
 				Image(
 					image, null, contentScale = ContentScale.Crop,

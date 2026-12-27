@@ -16,6 +16,14 @@ Built on [Jellyfin for Android TV 0.20.2](https://github.com/jellyfin/jellyfin-a
 
 [Explore the gallery and installation guide](https://sb3ku.github.io/silkfin/) · [Release history](CHANGES.md)
 
+## New in 2.6.3 · Smoother first visit
+
+- **Movies and TV Shows** keep the preview still while the first row gets ready. The row that slides into place already responds to your remote.
+- **The first poster** arrives already highlighted. Moving to another title still gives you the subtle focus zoom. The extra full-screen fade is gone.
+- **Fast navigation** still opens the highlighted library with Right or OK. Older previews refresh before you browse, and Reduce Motion skips the slide.
+
+The first library visit after installation can still pause briefly while Android prepares the screen. If you press Right twice immediately, the second press may arrive before the first poster has focus.
+
 ## New in 2.6.2 · Smoother section changes
 
 - **Movies and TV Shows** reuse the preview you see in the sidebar. Press Right or OK and the poster row slides into place while the library opens.

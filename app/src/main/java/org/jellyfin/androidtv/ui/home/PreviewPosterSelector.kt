@@ -76,7 +76,7 @@ internal class PreviewPosterSelector(
 				hold(item)
 				true
 			}
-			card.setOnFocusChangeListener { _, focused -> style(focused, !reduced) }
+			card.setOnFocusChangeListener { _, focused -> style(focused, !reduced && posters.animateFocus(focused)) }
 		}
 
 		private fun style(focused: Boolean, animate: Boolean) {

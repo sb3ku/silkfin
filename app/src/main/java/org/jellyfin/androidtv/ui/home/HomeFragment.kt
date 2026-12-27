@@ -2,11 +2,14 @@
 package org.jellyfin.androidtv.ui.home
 
 import android.content.SharedPreferences
+import android.os.Build
 import android.os.Bundle
 import org.jellyfin.androidtv.ui.settings.*
 import org.jellyfin.androidtv.ui.shared.toolbar.LocalCinemaAmbient
 import org.jellyfin.androidtv.util.apiclient.itemBackdropImages
 import org.jellyfin.androidtv.util.apiclient.getUrl
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.jellyfin.androidtv.ui.base.CinemaNight
@@ -120,9 +123,9 @@ class HomeFragment : Fragment() {
 		}
 		val profile = SilkfinPrefs.store(requireContext())
 		var featureRevision by remember(profile) { mutableIntStateOf(0) }
-		val features by produceState<List<BaseItemDto>?>(null, page, profile, featureRevision) {
-			value = if (page == CinemaPage.Home) api.featuredMovies(profile) else emptyList()
-		}
+		val features = if (page == CinemaPage.Home) produceState<List<BaseItemDto>?>(null, profile, featureRevision) {
+			value = api.featuredMovies(profile)
+		}.value else emptyList()
 		var index by rememberSaveable { mutableIntStateOf(0) }
 		var featureId by rememberSaveable { mutableStateOf<String?>(null) }
 		var preferHero by rememberSaveable { mutableStateOf(page == CinemaPage.Home && returnCard == null) }
@@ -130,7 +133,14 @@ class HomeFragment : Fragment() {
 		val selected = selections.indexOfFirst { it.id.toString() == featureId }.takeIf { it >= 0 }
 			?: index.coerceIn(0, selections.lastIndex.coerceAtLeast(0))
 		val spotlight = selections.getOrNull(selected).takeIf { preferHero && restoring == null }
-		val libraries = rowsSupportFragment?.libraries.orEmpty()
+		// The menu already knows the heading and active shortcut. Use them for
+		// the initial layout only, while HomeRowsFragment refreshes the server list.
+		val handoff = (activity as? org.jellyfin.androidtv.ui.browsing.MainActivity)?.railHandoff
+		val entering = handoff?.current?.takeIf { it.matches(page, libraryId, genre) }
+		val libraries = rowsSupportFragment?.libraries.orEmpty().ifEmpty {
+			if (entering != null && handoff.liveShelf === entering && rowsSupportFragment?.emptyLibrary != true)
+				entering.libraries else emptyList()
+		}
 		val section = libraries.firstOrNull { it.id.toString() == libraryId }
 		val gridFocus = remember { FocusRequester() }
 		val emptyFocus = remember { FocusRequester() }
@@ -192,8 +202,6 @@ class HomeFragment : Fragment() {
 				val drawer = LocalCinemaDrawer.current
 				val open = drawer != CinemaDrawer.Closed
 				val current = rowsSupportFragment?.currentItem.takeIf { restoring == null }
-				val handoff = (activity as? org.jellyfin.androidtv.ui.browsing.MainActivity)?.railHandoff
-				val entering = handoff?.current?.takeIf { it.matches(page, libraryId, genre) }
 				val initialTitle = restoring?.item ?: entering?.titles?.firstOrNull()?.takeIf { !empty && current == null && spotlight == null }
 				val ambient = LocalCinemaAmbient.current
 				val view = androidx.compose.ui.platform.LocalView.current
@@ -259,10 +267,19 @@ class HomeFragment : Fragment() {
 				CinemaBackdrop(stage, drawer, spotlight != null,
 					covered = entering?.libraryPreview != null,
 					allowPreview = !ambient && heroFocused && versions.isEmpty() && !open)
-				// Keep the grid at its final measured width, even while the menu is open.
-				val shift = animateFloatAsState(if (open) 155.5f else 0f,
-					tween(if (SilkfinPrefs.reduceMotion(view.context)) 0 else 165), label = "Shelf inset")
-				Box(Modifier.fillMaxSize().graphicsLayer { translationX = shift.value.dp.toPx() }) {
+				// Match the still preview underneath the cover. The first visible frame
+				// belongs to the interactive row, so no fragment swap can interrupt its slide.
+				val reduced = SilkfinPrefs.reduceMotion(view.context)
+				val staged = !reduced && entering != null && handoff.liveShelf === entering
+				var firstFrame by remember { mutableStateOf(staged) }
+				LaunchedEffect(staged, open, reduced, view) {
+					if (staged || !firstFrame) return@LaunchedEffect
+					if (!open && !reduced) view.awaitShelfDraw()
+					firstFrame = false
+				}
+				val shift = animateFloatAsState(if (open || (!reduced && firstFrame)) 155.5f else 0f,
+					tween(if (reduced) 0 else 165), label = "Shelf inset")
+				Box(Modifier.fillMaxSize().graphicsLayer { translationX = shift.value.dp.roundToPx().toFloat() }) {
 					val featureMode = spotlight != null
 					val wide = page == CinemaPage.Home && (restoring?.landscape ?: rowsSupportFragment?.landscapeRow) != false
 					val shelfTop = shelfTopDp(wide, LocalDensity.current.fontScale).dp
@@ -397,6 +414,24 @@ class HomeFragment : Fragment() {
 				notificationRepository.updateServerNotifications(server)
 			}
 			.launchIn(viewLifecycleOwner.lifecycleScope)
+	}
+}
+
+// A Compose frame can begin while the TV is still rendering the preceding
+// frame. Don't spend the slide's animation clock preparing that first buffer.
+// Only motion waits here. The shelf already has focus and handles remote input.
+private suspend fun View.awaitShelfDraw() {
+	if (Build.VERSION.SDK_INT < 29 || !isHardwareAccelerated || !isAttachedToWindow) return
+	val observer = viewTreeObserver
+	val submitted = CompletableDeferred<Unit>()
+	val callback = Runnable { submitted.complete(Unit) }
+	observer.registerFrameCommitCallback(callback)
+	try {
+		invalidate()
+		// A paused or hidden window may never submit a buffer.
+		withTimeoutOrNull(150L) { submitted.await() }
+	} finally {
+		if (observer.isAlive) observer.unregisterFrameCommitCallback(callback)
 	}
 }
 

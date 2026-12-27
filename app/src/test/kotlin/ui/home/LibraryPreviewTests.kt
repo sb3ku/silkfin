@@ -64,6 +64,15 @@ class LibraryPreviewTests : FunSpec({
 		posters[movie] shouldBe null
 	}
 
+	test("First poster enters already focused, then remote focus changes animate") {
+		val posters = PreviewPosters<String>(listOf(movie))
+		posters.put(movie, "visible")
+		posters.seal()
+		posters.animateFocus(true) shouldBe false
+		posters.animateFocus(false) shouldBe true
+		posters.animateFocus(true) shouldBe true
+	}
+
 	test("Empty and incomplete responses cannot seed a live row") {
 		fun take(result: BaseItemDtoQueryResult) = LibraryPreview(request, "server/user", result).take(request, "server/user")
 		take(page.copy(items = emptyList(), totalRecordCount = 0)) shouldBe null

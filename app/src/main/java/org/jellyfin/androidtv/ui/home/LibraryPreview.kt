@@ -44,6 +44,15 @@ internal class PreviewPosters<T : Any>(titles: List<BaseItemDto>) {
 	}
 	private var accepting = true
 
+	// The first highlight is part of the shelf entrance. Don't run an image
+	// zoom on top of it. Later moves with the remote still animate normally.
+	private var receivedFocus = false
+	fun animateFocus(focused: Boolean): Boolean {
+		if (!focused || receivedFocus) return true
+		receivedFocus = true
+		return false
+	}
+
 	fun put(item: BaseItemDto, image: T) {
 		if (accepting && images.containsKey(item)) images[item] = image
 	}
@@ -64,12 +73,14 @@ internal class LibraryPreview(
 	val posters = PreviewPosters<android.graphics.Bitmap>(titles)
 	private var firstPage: BaseItemDtoQueryResult? = page
 
+	fun freshFor(currentProfile: String?) = profile == currentProfile && loaded.elapsedNow() < 5.seconds
+
 	fun take(query: GetItemsRequest, currentProfile: String?): BaseItemDtoQueryResult? {
 		val page = firstPage ?: return null
 		firstPage = null
 		posters.seal()
 		return page.takeIf {
-			profile == currentProfile && request == query && loaded.elapsedNow() < 5.seconds &&
+			freshFor(currentProfile) && request == query &&
 				it.startIndex == 0 && it.items.isNotEmpty() && it.totalRecordCount >= it.items.size
 		}.also { if (it == null) posters.clear() }
 	}

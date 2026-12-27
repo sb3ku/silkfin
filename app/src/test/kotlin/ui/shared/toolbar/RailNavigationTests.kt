@@ -3,13 +3,70 @@ package org.jellyfin.androidtv.ui.shared.toolbar
 import androidx.compose.ui.input.key.Key
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
+import org.jellyfin.androidtv.ui.home.LibraryPreview
+import org.jellyfin.androidtv.ui.home.videoLibraryRequest
 import org.jellyfin.sdk.model.api.BaseItemDto
+import org.jellyfin.sdk.model.api.BaseItemDtoQueryResult
+import org.jellyfin.sdk.model.api.CollectionType
+import org.jellyfin.sdk.model.api.ItemSortBy
+import kotlin.time.TestTimeSource
+import kotlin.time.Duration.Companion.seconds
 import org.jellyfin.sdk.model.api.BaseItemKind
 import java.util.UUID
 
 class RailNavigationTests : FunSpec({
-	val movieView = BaseItemDto(id = UUID.randomUUID(), name = "Movies", type = BaseItemKind.USER_VIEW)
+	val movieView = BaseItemDto(id = UUID.randomUUID(), name = "Movies", type = BaseItemKind.USER_VIEW, collectionType = CollectionType.MOVIES)
 	val movies = RailTarget(CinemaPage.Library, movieView)
+	fun preview(clock: TestTimeSource = TestTimeSource()): RailFrame {
+		val movie = BaseItemDto(id = UUID.randomUUID(), type = BaseItemKind.MOVIE)
+		val page = BaseItemDtoQueryResult(items = listOf(movie), startIndex = 0, totalRecordCount = 1)
+		val preview = LibraryPreview(movieView.videoLibraryRequest(ItemSortBy.DATE_CREATED), "account", page, clock.markNow())
+		return RailFrame(movies, null, preview.titles, listOf(movieView), preview)
+	}
+	test("An expired preview or a different account falls back to a normal reveal") {
+		val handoff = RailHandoff()
+		val clock = TestTimeSource()
+		val old = preview(clock)
+		handoff.stage(old)
+		clock += 5.seconds
+		handoff.show(old, "account")
+		handoff.liveShelf shouldBe null
+		handoff.clear()
+		val fresh = preview()
+		handoff.stage(fresh)
+		handoff.show(fresh, "other")
+		handoff.liveShelf shouldBe null
+	}
+	test("Only the mounted preview hands motion over to the live shelf") {
+		val handoff = RailHandoff()
+		val frame = preview()
+		handoff.stage(frame)
+		handoff.show(frame, "account")
+		handoff.unstage(frame)
+		handoff.liveShelf shouldBe frame
+		handoff.arrived(CinemaPage.Library, movieView.id.toString(), null)
+		handoff.liveShelf shouldBe frame
+		handoff.dismiss(frame)
+		handoff.liveShelf shouldBe null
+	}
+
+	test("Quick entry, interruption and profile changes cannot slide an unrelated shelf") {
+		val handoff = RailHandoff()
+		val frame = preview()
+		val other = RailFrame(movies, null, null, listOf(movieView))
+		handoff.stage(frame)
+		handoff.show(other)
+		handoff.liveShelf shouldBe null
+		handoff.clear()
+		handoff.stage(frame)
+		handoff.show(frame, "account")
+		handoff.show(other)
+		handoff.liveShelf shouldBe null
+		handoff.stage(frame)
+		handoff.clear()
+		handoff.show(frame, "account")
+		handoff.liveShelf shouldBe null
+	}
 	test("A warm preview stays mounted when the originating rail leaves the screen") {
 		val handoff = RailHandoff()
 		val frame = RailFrame(movies, null, listOf(movieView), listOf(movieView))

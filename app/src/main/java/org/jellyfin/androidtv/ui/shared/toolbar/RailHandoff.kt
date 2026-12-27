@@ -58,6 +58,10 @@ internal class RailHandoff {
 
 	private var staged by mutableStateOf<RailFrame?>(null)
 	val overlay get() = current ?: staged
+	// A mounted preview and the first live shelf use the same geometry. Leave
+	// the former still while Leanback binds, then move only the focused shelf.
+	private var mounted = false
+	val liveShelf get() = current?.takeIf { mounted }
 
 	fun stage(frame: RailFrame) {
 		if (current == null) staged = frame
@@ -67,7 +71,8 @@ internal class RailHandoff {
 		if (staged === frame) staged = null
 	}
 
-	fun show(frame: RailFrame) {
+	fun show(frame: RailFrame, profile: String? = null) {
+		mounted = staged === frame && frame.libraryPreview?.freshFor(profile) == true
 		current = frame
 		staged = null
 	}
@@ -95,7 +100,8 @@ internal class RailHandoff {
 			val context = LocalContext.current
 			val reduced = SilkfinPrefs.reduceMotion(context)
 			val alpha = remember { Animatable(1f) }
-			val slide = !reduced && !frame.titles.isNullOrEmpty()
+			val live = liveShelf === frame
+			val slide = entering && !live && !reduced && !frame.titles.isNullOrEmpty()
 			val distance = with(LocalDensity.current) { (frame.startInset - 87.dp).toPx() }
 			val started = remember { CompletableDeferred<Unit>() }
 			if (entering) LaunchedEffect(frame) {
@@ -107,7 +113,7 @@ internal class RailHandoff {
 					snapshotFlow { frame.ready }.first { it }
 				}
 				withFrameNanos { }
-				if (!reduced) alpha.animateTo(0f, tween(105))
+				if (!live && !reduced) alpha.animateTo(0f, tween(105))
 				dismiss(frame)
 			}
 			Box(Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha.value }
@@ -117,7 +123,7 @@ internal class RailHandoff {
 					else clipRect(left = 201.dp.toPx()) { this@drawWithContent.drawContent() }
 				}.background(CinemaNight).clearAndSetSemantics { }) {
 				DrawerBackdrop(frame)
-				if (!slide) DrawerPreview(frame, if (entering) 87.dp else frame.startInset)
+				if (!slide) DrawerPreview(frame, if (entering && (!live || reduced)) 87.dp else frame.startInset)
 				else AndroidView(
 					modifier = Modifier.fillMaxSize(),
 					factory = { host ->

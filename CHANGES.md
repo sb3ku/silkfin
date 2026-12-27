@@ -1,3 +1,15 @@
+# Silkfin 2.6.3
+
+27 December 2026
+
+- **Movies and TV Shows** keep the preview still while the first row gets ready. The row that slides into place already responds to your remote.
+- **The first poster** arrives already highlighted. Moving to another title still gives you the subtle focus zoom. The extra full-screen fade is gone.
+- **Fast navigation** still opens the highlighted library with Right or OK. Older previews refresh before you browse, and Reduce Motion skips the slide.
+
+The first library visit after installation can still pause briefly while Android prepares the screen. If you press Right twice immediately, the second press may arrive before the first poster has focus.
+
+Install the signed APK over the previous public release. The optional Seerr companion is unchanged.
+
 # Silkfin 2.6.2
 
 27 December 2026

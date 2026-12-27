@@ -217,7 +217,8 @@ internal fun CinemaShell(
 	fun enterShelf(target: RailTarget, genre: String? = null, navigate: () -> Unit) {
 		val host = activity as? org.jellyfin.androidtv.ui.browsing.MainActivity
 		if (host != null && !personal && (target == highlighted || genre != null)) {
-			host.railHandoff.show(rendered.value.forSelection(target, genre, items))
+			host.railHandoff.show(rendered.value.forSelection(target, genre, items),
+				org.jellyfin.androidtv.ui.settings.SilkfinPrefs.current())
 			backgrounds.clearBackgrounds()
 		}
 		navigate()
